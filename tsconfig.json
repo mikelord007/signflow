@@ -1,0 +1,4 @@
+{
+ "compilerOptions":{"strict":true,"target":"ES2022","moduleResolution":"Bundler","module":"ESNext","lib":["DOM","DOM.Iterable","ES2022"],"types":["react","react-dom"],"jsx":"react-jsx","skipLibCheck":true,"noEmit":true,"allowImportingTsExtensions":true},
+ "include":["apps/**/*.tsx","packages/**/*.ts","packages/**/*.tsx"]
+}

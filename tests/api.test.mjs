@@ -1,0 +1,166 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {once} from 'node:events'
+import {mkdtempSync, rmSync} from 'node:fs'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
+import {server} from '../apps/api/server.mjs'
+
+// The HTTP client talks only to this test process. Sign-Speak is always a stub.
+const origin = 'https://practice.example'
+const access = randomUUID(), judge = randomUUID(), key = randomUUID()
+const ice = [{urls:['turn:relay.example'], username:'test', credential:'example'}]
+const success = () => Response.json({
+  client_secret: {value:'temporary', extra:'omit'},
+  ice_servers:[{...ice[0], extra:'omit'}], extra:'omit'
+})
+
+async function setup(t, overrides = {}, provider = success) {
+  const calls = []
+  const app = server({
+    SIGNFLOW_ORIGIN:origin,
+    SIGNFLOW_ALLOWED_ORIGINS:'chrome-extension://test',
+    SIGNFLOW_LEDGER:':memory:',
+    SIGNFLOW_PROVIDER_CAP_CONFIRMED:'yes',
+    SIGNFLOW_ACCESS_CODE:access,
+    SIGNFLOW_JUDGE_CODE:judge,
+    SIGNFLOW_TAKES:10,
+    SIGNFLOW_JUDGE_TAKES:2,
+    SIGN_SPEAK_API_KEY:key, ...overrides
+  }, async (url, opts) => {
+    calls.push({url,...opts})
+    return provider()
+  })
+  app.listen(0, '127.0.0.1')
+  await once(app,'listening')
+  const stop = () => new Promise(resolve => app.close(resolve))
+  t.after(async () => { if(app.listening) await stop() })
+  const post = (token=access, path='/api/session', options={}) => {
+    const headers = {Origin:origin, Authorization:'Bearer '+token, ...options.headers}
+    return fetch('http://127.0.0.1:'+app.address().port+path, {method:'POST', ...options, headers})
+  }
+  const release = token => post(token, '/api/session/release')
+  return {post, release, calls, stop}
+}
+
+async function expectError(request, status, error) {
+  const res = await request
+  assert.equal(res.status,status)
+  assert.deepEqual(await res.json(),{error})
+}
+
+test('sessions require origin, access code and an empty POST', async t => {
+  const {post, calls} = await setup(t)
+  const preflight = await post('',undefined,{method:'OPTIONS'})
+  assert.equal(preflight.status,204)
+  assert.equal(preflight.headers.get('Access-Control-Allow-Origin'),origin)
+  await expectError(post('',undefined,{headers:{Origin:'https://unlisted.example'}}),403,'origin')
+  await expectError(post(''),401,'access')
+  await expectError(post(access,undefined,{method:'GET'}),400,'invalid_request')
+  await expectError(post(access,undefined,{body:'{"session":{"modalities":["asr"]}}'}),400,'invalid_request')
+  assert.equal(calls.length,0)
+})
+
+test('the server fixes model settings and exposes only one-use material', async t => {
+  const {post, calls} = await setup(t)
+  const res = await post(access,undefined,{headers:{Origin:'chrome-extension://test'}})
+  assert.equal(res.status,200)
+  assert.equal(res.headers.get('Cache-Control'),'no-store')
+  assert.equal(calls.length,1)
+  const [call] = calls
+  assert.equal(call.url,'https://api.sign-speak.com/v1/realtime/client_secrets')
+  assert.equal(call.method,'POST')
+  assert.equal(call.redirect,'error')
+  assert.equal(call.headers.Authorization,'Bearer '+key)
+  assert.deepEqual(JSON.parse(call.body), {session:{
+    modalities:['slr'], slr:{model:'iris.5.glance',fps:30,interim:{model:'iris.5.glimpse',rate_hz:3}}
+  }})
+  const data = await res.json()
+  assert.match(data.lease,/^[a-f0-9-]{36}$/)
+  assert.deepEqual(data,{secret:'temporary',ice,lease:data.lease})
+})
+
+test('missing key, unconfirmed provider cap, or invalid allowance never contacts provider', async t => {
+  for (const config of [{SIGN_SPEAK_API_KEY:''},{SIGNFLOW_PROVIDER_CAP_CONFIRMED:'no'}]) {
+    const {post,calls} = await setup(t,config)
+    await expectError(post(),503,'configuration')
+    assert.equal(calls.length,0)
+  }
+  for (const limit of [0,-1,1.5,'',NaN]) {
+    const {post,calls} = await setup(t,{SIGNFLOW_TAKES:limit})
+    await expectError(post(),429,'budget')
+    assert.equal(calls.length,0)
+  }
+})
+
+test('single-flight leases free a slot once, preserve the budget and isolate judge capacity', async t => {
+  const {post,release,calls} = await setup(t,{SIGNFLOW_TAKES:3})
+  const pair = await Promise.all([post(),post()])
+  const [first,denied] = pair.sort((a,b)=>a.status-b.status)
+  assert.equal(first.status,200)
+  await expectError(denied,429,'busy')
+  const {lease} = await first.json()
+  assert.equal((await post(judge)).status,200)
+  assert.equal((await release(randomUUID())).status,204)
+  await expectError(post(),429,'busy')
+  assert.equal((await release(lease)).status,204)
+  const next = await (await post()).json()
+  assert.ok(next.lease && next.lease!==lease)
+  await release(lease)
+  await expectError(post(),429,'busy')
+  await release(next.lease)
+  const last = await (await post()).json()
+  await release(last.lease)
+  await expectError(post(),429,'budget')
+  assert.equal(calls.length,4)
+})
+
+test('the SQLite ledger survives restart and expired leases recover without refunds', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'signflow-ledger-'))
+  const config = {SIGNFLOW_LEDGER:join(dir,'usage.sqlite'), SIGNFLOW_TAKES:2}
+  t.mock.timers.enable({apis:['Date'], now:Date.now()})
+  try {
+    const first = await setup(t,config)
+    assert.equal((await first.post()).status,200)
+    await first.stop()
+    const next = await setup(t,config)
+    await expectError(next.post(),429,'busy')
+    t.mock.timers.tick(136000)
+    assert.equal((await next.post()).status,200)
+    t.mock.timers.tick(136000)
+    await expectError(next.post(),429,'budget')
+    await next.stop()
+  } finally {
+    rmSync(dir,{recursive:true,force:true})
+  }
+})
+
+test('pool throttling applies even after release, and auth attempts are separately limited', async t => {
+  const {post,release,calls} = await setup(t)
+  for(let i=0;i<3;i++) await release((await (await post()).json()).lease)
+  await expectError(post(),429,'rate_limited')
+  assert.equal((await post(judge)).status,200)
+  for(let i=0;i<10;i++)await expectError(post(''),401,'access')
+  await expectError(post(''),429,'rate_limited')
+  assert.equal(calls.length,4)
+})
+
+test('malformed upstream responses and billing errors are distinguished without forwarding details', async t => {
+  const cases = [
+    [()=>Response.json({error:{code:'quota_exceeded',message:key}},{status:429}),429,'quota_exceeded'],
+    [()=>new Response('busy',{status:429}),429,'rate_limited'],
+    [()=>new Response('billing',{status:402}),402,'insufficient_credits'],
+    [()=>Response.json({error:key},{status:500}),502,'provider'],
+    [()=>Response.json({client_secret:{value:{}},ice_servers:[]}),502,'contract'],
+    [()=>Response.json({client_secret:{value:'x'},ice_servers:[{urls:'https://example.com'}]}),502,'contract'],
+    [()=>{throw Error(key)},503,'unavailable']
+  ]
+  for (const [failure,status,error] of cases) {
+    let retry=false
+    const {post} = await setup(t,{},()=>retry?success():failure())
+    await expectError(post(),status,error)
+    retry=true
+    assert.equal((await post()).status,200)
+  }
+})

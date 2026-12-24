@@ -1,0 +1,50 @@
+# SignFlow
+
+**Sign in ASL. Write where you work.**
+
+Review an English draft, resolve a reference from context you choose, correct just one sentence and insert the result without sending it. This repository contains the shared React editor, a Chrome MV3 side panel, a Windows overlay, a practice website and a Node session service.
+
+### Try it locally
+
+Use Node 22.14 or newer and npm. Run these commands from the project root.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [the inbox](http://127.0.0.1:4173/try) or [the homepage](http://127.0.0.1:4173/). The default build runs scripted practice without a camera, API account or credits. You can also open `release/SignFlow-0.1.0-Practice.html` directly after building. Rebuild after changes.
+
+Turn on **Use context**, click the highlighted time and choose **Re-sign last sentence** to simulate a correction. Try **Undo**, **Redo** and **Insert into Maya’s reply**. Choose **AI prompt** to compare two pinned products. [Judge guide](docs/judges.md)
+
+### Run checks and package
+
+```sh
+npm run check
+npm run package:chrome
+npm run package:win
+```
+
+- The first command runs TypeScript, offline tests, a build, Chrome field tests, browser automation and a simulated camera session. Set `CHROME_PATH` to a recent Chrome executable that supports the DevTools Extensions domain. The Windows default is Chrome in Program Files. Tests use separate disposable profiles.
+- Packaging uses PowerShell 7 on Windows. The Chrome task extracts and checks its ZIP. To repeat the UI tests against those exact files set `$env:EXTENSION_DIR='.work/verified-extension'` in PowerShell and run `npm run test:browser`.
+- The Windows task also builds the Chrome ZIP. It needs x64 Windows with .NET Framework 4.x, Electron 32.3.3 and NSIS 3. Set `MAKENSIS` to the compiler path if necessary. It verifies the native helper and checks the installer payload against staging. Run `./scripts/desktop.ps1 -Smoke -SkipInstaller` for the optional hidden renderer check. The cached Electron version is for a local preview. Update it and retest before distribution.
+- Release files and SHA-256 digests are in `release/`. The generated packages, browser profiles, credentials, SQLite ledger and node_modules stay outside source control. [Verification and release gates](docs/release.md)
+
+### Install previews
+
+**Chrome** — Extract the ZIP. Visit `chrome://extensions`, enable Developer mode if permitted and choose **Load unpacked**. Select the folder containing manifest.json. Focus a plain text field, click the toolbar action and choose **Target field**. Type or paste a draft, or choose the explicitly scripted example in an offline build. Select ordinary page text for context and approve each pin. Invoke the toolbar action on each new tab. Remove the extension from the same extensions page.
+
+**Windows** — The unsigned per-user setup creates a Start menu shortcut and uninstall entry. Focus a supported Windows Edit field, press Ctrl+Shift+Space and check the destination before inserting. Remap the shortcut in Settings. Quit from the tray before upgrading or removing it through Installed apps. Use Copy for rich editors or whenever target validation fails.
+
+### Enable connected camera builds
+
+1. Review the [privacy and release checks](docs/release.md). Confirm authorization for video processing and a hard provider-side spending limit. Use a dedicated key. Never put a key or access code in a client bundle.
+2. Copy `.env.example` to `.env` on the server. Configure the exact HTTPS origin without a trailing slash. Set comma-separated allowed client origins, including the final Chrome extension origin and `app://signflow` when required. Use separate private random access codes of at least 16 characters. Set reservation allowances, persistent SQLite storage and the provider cap confirmation only after verifying the cap.
+3. Build clients with only the public `SIGNFLOW_ORIGIN` setting. Run `npm start` on the server behind an HTTPS reverse proxy on the same host. Keep logs free of access codes, bodies, session material and sensitive query strings. Serve the website and API together. Verify access and retention terms before a real test.
+4. After camera consent, the server reserves capacity and requests a one-use Sign-Speak session. Video goes directly to Sign-Speak. The client sends no microphone track. The sign-only data channel starts after admission. Stop ends video capture while awaiting the final translation. A completed or canceled session releases its slot. Failed reservations still count toward the configured take allowance.
+
+### Scope
+
+This preview uses npm, esbuild and direct NSIS packaging to support a locally available Windows toolchain. One TypeScript project shares code across clients. Context resolution is conservative and template-based. The browser snapshot is a local reference with manual masking and transcription. No continuous monitoring, remote writing model or batch video fallback is implemented. The camera integration was exercised with mocks. It needs real contract and consented signing tests before release. The Windows renderer could not start in the restricted build host. Full installer, native interaction and macOS checks remain pending.
+
+See the [Chrome listing kit](docs/store.md), [release log](docs/release.md) and [contest materials](docs/submission.md).

@@ -1,0 +1,31 @@
+# Try SignFlow in two minutes
+
+Open **/try** on the supplied site. In a local build, run `npm run dev` and open [the practice inbox](http://127.0.0.1:4173/try). The website writes only to its fictional destination. No email or prompt is sent.
+
+### 1. Reply to Maya
+
+**Scripted practice** works without ASL, a camera or credits. The opening sentence is prepared text. It shows what happens after translation.
+
+1. In **Email reply**, read the two proposed times. With context off, the draft keeps “the second one.”
+2. Turn on **Use context**. The draft should read “Hi Maya, Thursday at 3 PM works for me. Could we meet online?” Choose the highlighted time to inspect Maya’s line. **Restore** brings back the original wording.
+3. Choose **Re-sign last sentence** to simulate a request for the meeting link. You can also choose **Edit**, select a phrase and use **Re-sign selection**. Inspect the change and try **Undo** and **Redo**.
+4. Choose **Insert into Maya’s reply**. The reply box should contain one copy. To try the safeguard, change the reply box before inserting, then check the retarget prompt.
+5. **Reset** and try **Change times** and **Two invitations** with context on. The second time should change with the source. Where both invitations fit, choose the intended one. Changing context can rebuild your draft, so make edits after choosing the source.
+
+### 2. Compare two products
+
+Choose **AI prompt**. These two fictional tabs simulate separate sources. Choose **Pin A** and **Pin B**, inspect both highlighted names and prices, then insert into the sample prompt. Check that the prices are exactly $129.99 and $159.00. No assistant runs.
+
+### 3. If live recognition is configured
+
+Choose **Live IRIS** only with permission from everyone visible. Video goes to Sign-Speak, whose [terms](https://www.sign-speak.com/legal/customer) allow training. Enter the private SignFlow code. Select **Start take**, allow camera access and wait for **Signing**. Keep face, hands and torso visible. Choose **Finish** and compare the final translation with your intended meaning. Cancel to discard a take. Recognition can vary. Simple invitation and comparison patterns support local rewriting. Other phrases can remain literal.
+
+The offline preview has no live camera path. Scripted practice and typed edits cannot establish recognition quality. No signer study has been conducted.
+
+### Optional client checks
+
+- **Chrome on Mac or Windows** — Extract `SignFlow-0.1.0-Chrome.zip`. If allowed, open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the folder containing `manifest.json`. Place the caret in an ordinary webpage text box, invoke the SignFlow toolbar action and choose **Target field**. Type or paste a draft in the offline preview, then choose **Insert at cursor**. On unsupported pages, use **Copy draft**. To remove it, select **Remove** on the extensions page.
+- **Real tabs in Chrome** — Select a product name and price on an ordinary webpage, invoke the extension there, expand **Context**, choose **Preview selection**, check it and pin A. Repeat for B on the other tab. Target a plain field on the destination tab. In the offline preview type “Compare these two products.” and choose **Apply context**. Review before inserting. No product page instruction should be treated as an action.
+- **Windows preview** — The per-user installer is unsigned. Verify the supplied checksum and follow device policy. Focus a supported standard Win32 Edit field and press **Ctrl+Shift+Space**. Check the captured destination and insert a reviewed draft. Use **Settings & privacy** to remap a conflicting shortcut. Rich editors may require Copy. Closing the overlay hides it. Choose **Quit SignFlow** in the tray before uninstalling through Windows Installed apps.
+
+For a problem report, include client version, OS and action taken. Omit access codes, signed links, screenshots of private messages, and camera footage.

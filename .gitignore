@@ -1,0 +1,13 @@
+node_modules/
+dist/
+release/
+.work/
+.env*
+!.env.example
+*.log
+*.sqlite*
+*.webm
+*.mp4
+*.mov
+*.pfx
+*.pem
