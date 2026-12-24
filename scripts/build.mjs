@@ -13,11 +13,11 @@ for(const dir of ['extension','desktop','web']){
   const web=dir==='web',ext=dir==='extension'
   put(dir,'app.js',await bundle(web,origin))
   copyFileSync('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2',path+'/inter.woff2')
-  copyFileSync('packages/ui/style.css',path+'/style.css')
+  put(dir,'style.css',['style','review','form','phone'].map(name=>readFileSync('packages/ui/'+name+'.css','utf8')).join('\n'))
   put(dir,'licenses.txt',credits)
   const prefix=web?'/':'./'
-  const csp=web?'':'<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; object-src \'none\'; base-uri \'none\'; style-src \'self\' \'unsafe-inline\'; connect-src \'self\' '+(origin?origin+' https://api.sign-speak.com':'')+'; img-src \'self\' data:">'
-  put(dir,'index.html','<!doctype html><html lang="en"><head><meta charset="utf-8">'+csp+'<meta name="viewport" content="width=device-width, initial-scale=1"><title>SignFlow · Sign in ASL. Write where you work.</title>'+(web?'<link rel="icon" href="/icon32.png">':'')+'<link href="'+prefix+'style.css" rel="stylesheet"></head><body><div id="root"></div>'+(ext?'<script src="./platform.js"></script>':'')+'<script src="'+prefix+'app.js"></script></body></html>')
+  const csp=web?'':'<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; object-src \'none\'; base-uri \'none\'; style-src \'self\' \'unsafe-inline\'; connect-src \'self\' '+(origin?origin+' https://api.sign-speak.com':'')+'; media-src \'self\' blob:; img-src \'self\' data:">'
+  put(dir,'index.html','<!doctype html><html lang="en"><head><meta charset="utf-8">'+csp+'<meta name="viewport" content="width=device-width, initial-scale=1"><title>SignFlow · Sign in ASL. Write where you work.</title>'+(web?'<link rel="icon" href="/icon32.png">':'')+'<link href="'+prefix+'style.css" rel="stylesheet"></head><body><div id="root"></div>'+(ext?'<script src="./platform.js"></script><script src="./form.js"></script>':'')+'<script src="'+prefix+'app.js"></script></body></html>')
 }
 const artwork=icons()
 if(!origin){
@@ -29,7 +29,7 @@ if(!origin){
     .replace('<script src="/app.js"></script>',()=>'<script>'+asset('app.js').toString().replaceAll('</script','<\\/script')+'</script>')
   writeFileSync('release/SignFlow-'+pkg.version+'-Practice.html',html+'\n<!--'+credits.replaceAll('--','–')+'-->')
 }
-for(const script of ['platform.js','worker.js','target.js','camera.html','camera.js'])copyFileSync('apps/extension/'+script,'dist/extension/'+script)
+for(const script of ['platform.js','worker.js','form.js','target.js','camera.html','camera.js'])copyFileSync('apps/extension/'+script,'dist/extension/'+script)
 put('extension','manifest.json',JSON.stringify({
  manifest_version:3,name:'SignFlow',version:pkg.version,minimum_chrome_version:'116',
  description:'Review English drafts and insert approved text into supported fields. Use selected details for times and product comparisons.',

@@ -1,4 +1,16 @@
-# Chrome Web Store kit · 0.1.0
+# Chrome Web Store kit
+
+## 0.2.0 reviewer addendum
+
+Keep the original item and any pending review intact. Submit a versioned update only with owner authorization after connected-package testing. Current ZIPs are private offline previews.
+
+**Proposed update description** — Review changed translations, add missing thoughts and fill selected support fields after checking each answer. Save spellings for a specific destination or choose when to include a communication preference. Connected builds also offer temporary local replay, an optional phone camera and generated ASL for a selected passage.
+
+**Permissions and privacy** — The toolbar action grants temporary active-tab access. Scripting reads a selected passage, a chosen destination or individually selected supported form controls. It rechecks target identity and prior values before writing. The side panel runs locally. No background page scan or submission is required. Local storage holds only explicitly saved spellings and preferences. Declare site content, user-provided communications and video processing according to the final build. Local framing, movement estimates and optional five-minute replay need no additional service. Camera takes go directly to Sign-Speak. A paired phone relays temporary transcript text through SignFlow. A confirmed short ASL selection goes through SignFlow to Sign-Speak. Include both HTTPS service origins only for connected packages.
+
+**Reviewer checks** — Follow the [judge walkthrough](judges.md). On a disposable support page select one ordinary control at a time with **Add focused field**. Confirm that a changed destination stops filling. Test guarded undo, denied camera access and cancellation. Try a short page selection via **Context** and **Preview selection**. Check the exact English before confirming **View in ASL**. Switch pages to invalidate it. Check **Delete recording**, local saved-entry removal and [pairing and disconnect](phone.md). Supply private reviewer access out of band.
+
+## 0.1.0 archive
 
 **Local preview. Hold submission.** Publish the first tested recognition build as soon as the [release checks](release.md) pass and the owner authorizes publication. The Windows release can follow independently. The current offline package is for reviewing editing and insertion.
 

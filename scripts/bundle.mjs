@@ -4,7 +4,7 @@ import {createRequire} from 'node:module'
 import {resolve,dirname,extname} from 'node:path'
 // Resolve through Node, including on Windows machines that deny directory
 // enumeration above the checkout. Use Lucide's ES modules for tree shaking.
-const localModules={name:'local-modules',setup(builder){
+export const localModules={name:'local-modules',setup(builder){
   builder.onResolve({filter:/.*/},({path,importer})=>{
     const dir=importer?dirname(importer):process.cwd()
     let file

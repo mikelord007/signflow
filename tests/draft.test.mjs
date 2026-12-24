@@ -28,6 +28,7 @@ test('the ordered source determines the time, exact line, and span', () => {
 })
 
 test('two invitations require an explicit, valid choice', () => {
+  assert.equal(compose('The second works for me. Can we meet online?',maya).text,expected)
   const kai = times('Kai', 'Wednesday at 2 PM\nFriday at 9 AM')
   const evidence = [...maya, ...kai]
   for (const source of [undefined, 'missing']) {

@@ -108,7 +108,7 @@ function register(value) {
 }
 
 function configure() {
-  const ses = session.fromPartition('signflow-memory')
+  const ses = session.fromPartition('persist:signflow', {cache:false})
   const assets = new Map([
     ['/index.html','text/html; charset=utf-8'], ['/app.js','text/javascript; charset=utf-8'],
     ['/style.css','text/css'], ['/inter.woff2','font/woff2'], ['/icon.ico','image/x-icon']

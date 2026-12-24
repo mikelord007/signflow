@@ -1,7 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {Live} from '../packages/media/live.ts'
+import {Live,iceFragment} from '../packages/media/live.ts'
+
+test('late ICE candidates retain their media section and finish once',()=>{
+  const offer='a=ice-ufrag:one\r\na=ice-pwd:two\r\nm=audio 9 UDP 111\r\na=mid:0\r\nm=video 9 UDP 99\r\na=mid:1\r\n'
+  const patch=iceFragment(offer,[{sdpMid:'1',candidate:'candidate:example'}],false)
+  assert.equal(patch,'a=ice-ufrag:one\r\na=ice-pwd:two\r\nm=video 9 UDP 99\r\na=mid:1\r\na=candidate:example\r\n')
+  assert.equal(iceFragment(offer,[],true).match(/a=end-of-candidates/g).length,2)
+  assert.equal(iceFragment(offer,[],false),'')
+})
 
 const origin = 'https://signflow.example'
 const calls = 'https://api.sign-speak.com/v1/realtime/calls'
@@ -117,6 +125,57 @@ test('a manual take uses camera-only consent, audio-first SDP, admission, interi
     ['POST',origin+'/api/session/release','Bearer '+session.lease]
   ])
 })
+
+test('an immediately active session starts once even if admission is repeated',async t=>{
+  const f=mockTake(t)
+  await f.start()
+  f.channel.open()
+  f.channel.emit('session.created',{session:{status:'active'}})
+  assert.deepEqual(f.sent.map(m=>m.type),['slr.start'])
+  f.channel.emit('session.admitted',{session:{status:'active'}})
+  f.take.stop()
+  f.channel.emit('slr.transcript.done',{item_id:'one',text:'Confirmed'})
+  f.channel.emit('session.ended',{reason:'expired'})
+  assert.deepEqual(f.sent.map(m=>m.type),['slr.start','slr.stop'])
+  assert.deepEqual(f.finals,['Confirmed'])
+  assert.deepEqual(f.errors,[])
+})
+
+test('a waiting session shows queue status and does not sign until admitted',async t=>{
+  const f=mockTake(t)
+  await f.start()
+  f.channel.emit('session.created',{session:{status:'waiting'}})
+  f.channel.open()
+  assert.equal(f.status.at(-1),'Waiting in queue')
+  f.channel.emit('session.waiting',{queue_position:2})
+  assert.equal(f.status.at(-1),'Waiting in queue 2')
+  assert.deepEqual(f.sent,[])
+  f.channel.emit('session.admitted',{session:{status:'active'}})
+  assert.deepEqual(f.sent.map(m=>m.type),['slr.start'])
+  f.take.cancel()
+})
+
+for(const [reason,message] of [
+  ['waiting_timeout',/queue timed out/],['quota_exceeded',/quota/],['expired',/expired/],
+  ['worker_error',/interrupted/],['hung_up',/ended/]
+]){
+  test('session.ended '+reason+' releases the camera and lease exactly once',async t=>{
+    const f=mockTake(t)
+    await f.start()
+    f.channel.open()
+    f.channel.emit('session.created',{session:{status:reason==='waiting_timeout'?'waiting':'active'}})
+    f.channel.emit('session.ended',{reason})
+    f.channel.emit('session.ended',{reason})
+    f.channel.emit('slr.transcript.done',{item_id:'one',text:'Late'})
+    assert.equal(f.errors.length,1)
+    assert.match(f.errors[0],message)
+    assert.deepEqual(f.finals,[])
+    assert.equal(f.track.stops,1)
+    assert.equal(f.channel.readyState,'closed')
+    assert.equal(f.peers[0].closed,true)
+    assert.deepEqual(f.requests.slice(2).map(r=>r.url),[origin+'/api/session/release'])
+  })
+}
 
 test('camera permission denied incurs no API request', async t=>{
   const f=mockTake(t,{camera(){ throw new DOMException('denied','NotAllowedError') }})

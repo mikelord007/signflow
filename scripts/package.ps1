@@ -19,7 +19,7 @@ if (-not $SkipBuild) {
 
 # This package is flat by design. Review changes to its contents explicitly.
 $expected = @('app.js','camera.html','camera.js','icon16.png','icon32.png','icon48.png','icon128.png',
-    'index.html','inter.woff2','licenses.txt','manifest.json','platform.js','style.css','target.js','worker.js')
+    'index.html','inter.woff2','licenses.txt','manifest.json','platform.js','style.css','target.js','form.js','worker.js')
 foreach ($folder in $work,$verified,$release) {
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
     if ((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint) {

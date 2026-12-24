@@ -4,13 +4,33 @@ const errors:Record<string,string>={
   access:'Check your SignFlow access code.',origin:'This client is not registered.',
   configuration:'Live recognition is not configured.',contract:'Unexpected session format.',
   quota_exceeded:'Sign-Speak quota reached.',insufficient_credits:'Sign-Speak credits exhausted.',
+  waiting_timeout:'The queue timed out. Start a new take.',session_expired:'The session expired. Start a new take.',
+  worker_error:'Recognition service interrupted. Try again.',hung_up:'The session ended. Start a new take.',
   rate_limited:'Too many requests. Wait before retrying.',NotAllowedError:'Camera access denied. Check camera permissions.',
   NotFoundError:'No camera found.',NotReadableError:'Camera unavailable or in use.',
   TimeoutError:'Connection timed out.',AbortError:'Take canceled.'
 }
+export type Segment={start:number,end:number,text:string}
 type Hooks={
   status:(status:string)=>void, preview:(stream:MediaStream|null)=>void,
-  delta:(text:string)=>void, final:(text:string)=>void, failed:(message:string)=>void
+  delta:(text:string,item:string)=>void, final:(text:string,item:string,segments?:Segment[])=>void, failed:(message:string)=>void
+}
+// Send only candidates discovered after the original offer. Chrome can take
+// tens of seconds to finish probing unreachable TURN transports.
+export function iceFragment(offer:string,candidates:RTCIceCandidate[],complete:boolean){
+  const lines=offer.split(/\r?\n/)
+  const sections=lines.filter(v=>v.startsWith('m='))
+  const mids=lines.filter(v=>v.startsWith('a=mid:'))
+  const header=['a=ice-ufrag:','a=ice-pwd:'].map(prefix=>lines.find(l=>l.startsWith(prefix))).filter(Boolean)
+  const fragment:string[]=[]
+  sections.forEach((section,i)=>{
+    const mid=mids[i]
+    const added=candidates.filter(c=>c.sdpMLineIndex===i||mid==='a=mid:'+c.sdpMid)
+    if(!mid||(!added.length&&!complete))return
+    fragment.push(section,mid,...added.map(c=>'a='+c.candidate))
+    if(complete)fragment.push('a=end-of-candidates')
+  })
+  return fragment.length?[...header,...fragment,''].join('\r\n'):''
 }
 export class Live {
   private hooks:Hooks
@@ -90,22 +110,29 @@ export class Live {
     try{
       const m=JSON.parse(ev.data)
       if(m.type==='error'||m.type==='session.error')return this.fail(errors[m.error?.code]||'Recognition stopped.')
-      if(m.type==='session.waiting'&&this.state==='setup')this.hooks.status('Waiting in queue '+(m.queue_position??''))
-      if(m.type==='session.admitted'){this.admitted=true;this.begin()}
+      if(m.type==='session.ended'){
+        this.location='' // The server already ended the call. Release the app lease only.
+        return this.fail(errors[m.reason==='expired'?'session_expired':m.reason]||'Recognition stopped.')
+      }
+      const initial=m.type==='session.created'?m.session?.status:undefined
+      if(this.state==='setup'&&(initial==='waiting'||m.type==='session.waiting')){
+        this.hooks.status('Waiting in queue'+(m.queue_position?' '+m.queue_position:''))
+      }
+      if(initial==='active'||m.type==='session.admitted'){this.admitted=true;this.begin()}
       if(this.state==='setup'||!m.item_id||!['slr.transcript.delta','slr.transcript.done'].includes(m.type))return
       if(this.item && this.item!==m.item_id)return
       this.item=m.item_id
       const text=m.text??m.transcript??m.delta
       if(typeof text!=='string')return this.fail('Unexpected translation format.')
-      if(m.type==='slr.transcript.delta')this.hooks.delta(text)
+      if(m.type==='slr.transcript.delta')this.hooks.delta(text,m.item_id)
       else{
         if(!text.trim())return this.fail('No translation received. Check framing and retry.')
         this.cancel()
-        this.hooks.final(text)
+        this.hooks.final(text,m.item_id,Array.isArray(m.segments)?m.segments:undefined)
       }
     }catch{this.fail('Could not read a recognition event.')}
   }
-  async start(origin:string,code:string){
+  async start(origin:string,code:string,preview?:MediaStream){
     if(this.started||this.closed())return
     this.started=true
     this.origin=origin
@@ -116,7 +143,7 @@ export class Live {
     this.timeout(60000,()=>this.fail('Setup timed out.'))
     try{
       status('Waiting for camera permission')
-      const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:640,height:480,frameRate:30}})
+      const stream=preview??await navigator.mediaDevices.getUserMedia({audio:false,video:{width:640,height:480,frameRate:30}})
       if(this.closed()){stream.getTracks().forEach(t=>t.stop());return}
       this.media=stream
       const [track]=stream.getVideoTracks()
@@ -141,12 +168,34 @@ export class Live {
       pc.addTrack(track,stream)
       await pc.setLocalDescription(await pc.createOffer())
       if(pc.iceGatheringState!=='complete')await new Promise<void>((ok,reject)=>{
-        pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete')ok()}
-        signal.addEventListener('abort',()=>reject(signal.reason),{once:true})
+        const early=setTimeout(ok,1450)
+        pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete'){clearTimeout(early);ok()}}
+        signal.addEventListener('abort',()=>{clearTimeout(early);reject(signal.reason)},{once:true})
         signal.throwIfAborted()
       })
       signal.throwIfAborted()
-      const response=await fetch(base+'/realtime/calls',{method:'POST',signal,redirect:'error',body:pc.localDescription!.sdp,
+      const offer=pc.localDescription!.sdp
+      const more:RTCIceCandidate[]=[]
+      let finished=false, sending=false
+      const sendMore=async()=>{
+        if(!this.location||sending||signal.aborted||(!more.length&&!finished))return
+        const body=iceFragment(offer,more.splice(0),finished)
+        finished=false
+        if(!body)return
+        sending=true
+        try{
+          const patch=await fetch(this.location,{method:'PATCH',signal,redirect:'error',body,
+            headers:{Authorization:'Bearer '+this.secret,'Content-Type':'application/trickle-ice-sdpfrag'}})
+          if(!patch.ok&&pc.connectionState==='failed')this.fail('Connection lost.')
+        }catch{if(pc.connectionState==='failed')this.fail('Connection lost.')}
+        finally{sending=false;void sendMore()}
+      }
+      if(pc.iceGatheringState!=='complete')pc.onicecandidate=({candidate})=>{
+        if(!candidate)finished=true
+        else if(candidate.candidate&&!offer.includes('a='+candidate.candidate))more.push(candidate)
+        void sendMore()
+      }
+      const response=await fetch(base+'/realtime/calls',{method:'POST',signal,redirect:'error',body:offer,
         headers:{Authorization:'Bearer '+this.secret,'Content-Type':'application/sdp'}})
       if(response.status!==201){
         if(response.status===402)return this.fail(errors.insufficient_credits)
@@ -160,6 +209,7 @@ export class Live {
       if(url.origin!==new URL(base).origin||url.username||url.password||!/^\/v1\/realtime\/calls\/[a-zA-Z0-9_-]+\/?$/.test(url.pathname))return this.fail('Missing call location.')
       this.location=url.href
       if(this.closed())return this.cleanup()
+      void sendMore()
       const sdp=await response.text()
       signal.throwIfAborted()
       await pc.setRemoteDescription({type:'answer',sdp})

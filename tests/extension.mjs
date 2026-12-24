@@ -138,6 +138,18 @@ test('protected, read-only and unsupported fields cannot become a destination',a
   assert.deepEqual(await events(),[])
 })
 
+test('avatar source is invalidated by a thread change or a new selection',async()=>{
+  await page.evaluate(()=>getSelection().selectAllChildren(invitation))
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))))
+  assert.equal(await page.evaluate(()=>signflowTarget('selection','passage')),'Meet on Thursday at 3 PM')
+  assert.equal(await page.evaluate(()=>signflowTarget('verify','passage')),true)
+  assert.equal(await page.evaluate(()=>signflowTarget('verify','unrelated')),false)
+  await page.evaluate(()=>{reply.form.dataset.threadId='9'})
+  assert.equal(await page.evaluate(()=>signflowTarget('verify','passage')),false)
+  await page.evaluate(()=>{signflowTarget('selection','passage');getSelection().removeAllRanges()})
+  await page.waitForFunction(()=>signflowTarget('verify','passage')===false)
+})
+
 test('only explicitly selected page text can be pinned',async()=>{
   const chosen=await page.evaluate(()=>{
     const selected=window.getSelection()

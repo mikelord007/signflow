@@ -29,7 +29,9 @@ The SignFlow server requests one-use credentials from POST /v1/realtime/client_s
 
 The session endpoint is in apps/api/server.mjs, WebRTC handling in packages/media/live.ts, evidence checks in packages/core/draft.ts and Chrome insertion in apps/extension/target.js. To verify a live run, open the frozen demo, grant camera access with consent, and compare the final translation with the reviewed draft. Changing the invitation alters the selected evidence locally. The same movement through scripted practice tests editing and insertion only.
 
-**Add after testing** — Include the tested revision, URL, UTC time of an authorized live request, resolved model and observed outcome. Never include a bearer token, personal transcript or video in a verification record. The four long answers have a 1,000-character limit each.
+On December 24 a local test sent a synthetic avatar through real IRIS 5 Glance and Glimpse. The final run returned one final reading, matched an invitation time and inserted a reply in the fictional inbox. This verifies the test path only. No human signing or deployed judge session has been evaluated.
+
+**Add after deployment testing** — Include the tested revision, URL, UTC time of an authorized live request, resolved model and observed outcome. Never include a bearer token, personal transcript or video in a verification record. The four long answers have a 1,000-character limit each.
 
 ## Captioned demo plan · 2 min 45 s
 

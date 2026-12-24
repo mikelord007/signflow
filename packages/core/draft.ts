@@ -47,10 +47,10 @@ export function compose(raw:string,evidence:Evidence[],chosen?:string):Draft{
     append(b)
     draft.text+='). What are the trade-offs for the price?'
   }else{
-    const match=raw.trim().match(/^the (first|second) (?:one|time|option) works for me[.!]?(?:\s+(ask if we can meet online|could we meet online|can we meet online)[.?]?)?$/i)
+    const match=raw.trim().match(/^the (first|second)(?: (?:one|time|option))? works for me[.!]?(?:\s+(ask if we can meet online|could we meet online|can we meet online)[.?]?)?$/i)
     if(!match)return direct(raw)
     const order=match[1].toLowerCase()==='first'?1:2
-    const choices=evidence.filter(e=>e.order===order && times('check',e.lock)[0]?.lock===e.lock)
+    const choices=evidence.filter(e=>e.id!=='vocab'&&e.order===order && times('check',e.lock)[0]?.lock===e.lock)
     if(!choices.length)return direct(raw)
     const selected=choices.length===1?choices[0]:choices.find(e=>e.id===chosen)
     if(!selected)return {...direct(raw),choices}
@@ -68,7 +68,7 @@ export function replace(d:Draft,start:number,end:number,value:string):Draft{
   return {text:d.text.slice(0,start)+value+d.text.slice(end),spans,choices:[]}
 }
 export function changes(before:string,after:string){
-  const tokens=(s:string)=>s.match(/\b(?:not|no|never|might|maybe|possibly|only|if|unless|don['’]t|can['’]t)\b|[$€£]?\d+(?:[.:]\d+)*|\b[A-Z][a-z]*\b/g)??[]
+  const tokens=(s:string)=>s.match(/\b(?:not|no|never|will|would|can|could|must|may|should|might|maybe|possibly|only|if|unless|don['’]t|can['’]t)\b|[$€£]?\d+(?:[.:]\d+)*|\b[A-Z][a-z]*\b/g)??[]
   const a=tokens(before),b=tokens(after)
   return [...new Set([...a,...b].filter(t=>a.filter(x=>x===t).length!==b.filter(x=>x===t).length))]
 }

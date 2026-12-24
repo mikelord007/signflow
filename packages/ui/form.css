@@ -1,0 +1,22 @@
+.supportForm .practiceField,.supportForm .answer,.supportForm .formPin label,.supportForm .formTarget,.supportForm .formAnswers{display:grid;gap:6px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.supportForm .formAnswers{gap:12px}
+.supportForm .answer{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff}
+.supportForm .answer .sectionTitle{min-height:24px}
+.supportForm .answer label,.supportForm .practiceField label,.supportForm .formPin label{font-size:14px;font-weight:600}
+.supportForm .answer .confirmBefore{color:var(--ink);font-size:13px;font-weight:500;padding:6px;background:#fff1dd;border-radius:8px}
+.supportForm select,.supportForm input[type=text],.supportForm textarea{width:100%;min-width:0;padding:8px 10px;background:white;border:1px solid var(--line);border-radius:8px;font-weight:400;font-size:14px}
+.supportForm .transcript textarea{margin-top:8px}
+.supportForm .answer .link,.supportForm .formPin .link{justify-self:start;font-size:12px;padding:4px 3px}
+.supportForm .answer .row{gap:4px;justify-content:flex-start}
+.supportForm .formEvidence,.supportForm .formTarget{font-size:14px;background:var(--soft);border-radius:10px;padding:12px}
+.supportForm .formEvidence{font-size:13px;white-space:pre-wrap}
+.supportForm .notice button[aria-pressed=true]{background:var(--ink);color:white}
+.supportForm input[type=checkbox]{flex:none;margin:0}
+.supportForm .actions{flex-wrap:wrap}
+.supportForm .actions button{flex:1 0 auto;max-width:100%}
+.supportForm .formTarget p{margin:0 0 6px}
+.supportForm .source .practiceField:first-of-type{margin-top:10px}
+.supportForm button{overflow-wrap:anywhere;white-space:normal}
+.supportForm .answer .sectionTitle label{min-width:0;overflow-wrap:anywhere}
+.supportForm .answer .notice button{max-width:calc(100% - 8px)}
+.supportForm .formCamera{border:none;min-width:0;margin:0;padding:0}

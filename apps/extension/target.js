@@ -1,7 +1,10 @@
 // Injected only on request in the active tab's isolated world. No page bridge.
 (() => {
   if(globalThis.signflowTarget)return
-  let saved
+  let saved,selected
+  function invalidate(){selected?.observer.disconnect();selected=undefined}
+  addEventListener('pagehide',invalidate)
+  document.addEventListener('selectionchange',invalidate)
   const sensitive=el=>{
     if(!el || el.closest('[inert],[hidden],[aria-disabled=true],[aria-readonly=true]') ||
        el.matches(':disabled,[readonly]') || !el.getClientRects().length)return true
@@ -35,11 +38,17 @@
   globalThis.signflowTarget=(action,id,text)=>{
     const el=document.activeElement
     if(action==='forget'){forget();return}
+    if(action==='verify')return !!selected&&selected.id===id&&selected.url===location.href&&!selected.observer.takeRecords().length
     if(action==='selection'){
+      invalidate()
       const s=getSelection()
       if(!s?.rangeCount||s.isCollapsed||el.matches('input,textarea')||el.isContentEditable)return
       const r=s.getRangeAt(0)
       if(r.cloneContents().querySelector('input,textarea,select,[contenteditable]'))return
+      const observer=new MutationObserver(invalidate)
+      observer.observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributeFilter:['data-thread-id','data-conversation-id','data-recipient','data-channel-id','data-chat-id']})
+      selected={id,url:location.href,observer}
+      setTimeout(()=>{if(selected?.id===id)invalidate()},300000)
       return s.toString().trim().slice(0,1000)
     }
     if(action==='target'){

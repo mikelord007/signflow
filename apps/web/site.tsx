@@ -43,8 +43,12 @@ function Privacy(){return <>
   <h2>What stays on your device?</h2>
   <p>Practice uses fictional messages. You can try it without a camera, account or access code. SignFlow keeps drafts, selected text, pins and local reference images in memory. They are never sent for rewriting. Only choose text you have permission to use.</p>
   <h3>When you turn on a camera</h3>
-  <p>{enabled?'Camera takes are enabled with a SignFlow access code.':'Live takes are disabled in this preview.'} On connected builds, starting a take sends video directly to Sign-Speak over WebRTC. SignFlow requests no microphone. The session service verifies access and keeps reservation times and allowance counts. It temporarily counts requests by network address. It never receives your video or draft.</p>
+  <p>{enabled?'Camera takes are enabled with a SignFlow access code.':'Live takes are disabled in this preview.'} On connected builds, starting a take sends video directly to Sign-Speak over WebRTC. SignFlow requests no microphone. The session service verifies access and keeps reservation times and allowance counts. It temporarily counts requests by network address. The session service receives no camera video. When using a paired phone, SignFlow temporarily relays provisional and final text to the computer. Pair only your devices and confirm matching names and digits on both screens.</p>
   <p>Sign-Speak’s <a href="https://www.sign-speak.com/legal/customer">customer terms</a> allow use of content for model training. Check their <a href="https://www.sign-speak.com/legal/privacy">privacy policy</a> before sharing. Use the camera only with everyone’s permission. We cannot promise a deletion date for provider data.</p>
+  <h3>Optional review tools</h3>
+  <p>Framing checks and movement cues run locally. Closing preview stops the camera. If you choose Keep this take, up to three short recordings stay in memory for up to five minutes. Delete them separately or clear the session. Phone takes have no replay. A movement cue may have other causes.</p>
+  <p>View in ASL lets you check a short passage before sending it through SignFlow to Sign-Speak. Generated signing can be inaccurate. Cancel stops local playback and asks the service to stop pending work when possible. Completed work may still count toward your allowance.</p>
+  <p>Page selections, form evidence and spelling suggestions stay local. Only spellings and preferences you choose to save persist in this client. Spellings are limited to the target site or app. Contact preferences are available across tasks. Remove them under Spellings & preferences.</p>
   <h3>You decide what leaves</h3>
   <p>Chrome reads a chosen field locally to check for changes. An optional screen picker captures one frame for reference, then stops. The Windows helper checks supported plain text boxes and remembers the shortcut on your device. Insert shares your text with the chosen app. Copy uses your system clipboard. Destination apps can sync or save edits.</p>
   <p>Cancel a take to close the camera. Clear a draft, reset practice or close the page to discard local work. This does not remove text you inserted, clipboard history or provider records. SignFlow includes no advertising or analytics.</p>
@@ -54,6 +58,8 @@ function Help(){return <>
   <h2>Questions & support</h2>
   {[
     ['Can I try it without knowing ASL?','Yes. Choose Scripted practice. Turn on Use context, select the highlighted time and try Re-sign last sentence. These English examples simulate a take and a correction.'],
+    ['How do I try the form?','Open Support form and pin the order line. Check the source for each proposal, exclude any you do not want, then choose Fill selected fields. Undo works only while a field still matches. Nothing is submitted.'],
+    ['Can I use a phone?','On a connected build enter the access code, select Use phone camera, and open the displayed address on your own phone. Match both device names and verification digits. Disconnect if they differ.'],
     ['Where can I install SignFlow?','The clients are private previews. With a supplied Chrome ZIP on Mac or Windows, extract it, open chrome://extensions, enable Developer mode and choose Load unpacked. Select the folder containing manifest.json. Choose Remove to uninstall. For Windows, run the supplied unsigned setup only if you trust its source. Remove it through Installed apps.'],
     ['How do I target a field?','In Chrome, click an ordinary text box and open SignFlow from its toolbar icon. Choose Target field. After switching tabs, open it again. In Windows, focus a standard Edit control and use Ctrl+Shift+Space. If a field changes or is unsupported, check the destination and use Copy.'],
     ['Why is my camera unavailable?',enabled?'Check the access code, browser camera permission and operating system privacy settings. Close other video apps and retry.':'This preview runs offline. Camera mode needs a connected SignFlow build. You can still use the practice inbox.'],
@@ -66,7 +72,7 @@ export function Site({children}:{children:ReactNode}){
   return <><Nav/><main>
     {here==='/privacy'?<article className="read"><Privacy/></article>:here==='/support'?<article className="read"><Help/></article>:<>
     {practice?<header className="practice"><h1>Try SignFlow</h1>
-      <p>No ASL needed. Turn on context to see which time “the second one” means. Try a correction, then insert it in this fictional inbox.</p>
+      <p>Turn on context to see which time “the second one” means. Try a correction, or fill the support form from one explanation.</p>
       </header>:<header className="hero">
         <Waves/>
         <div className="intro">
@@ -77,7 +83,7 @@ export function Site({children}:{children:ReactNode}){
         </div>
       </header>}
     {children}
-    <p className="caption"><ShieldCheck/> Practice stays in this page. No camera or ASL experience needed.</p>
+    <p className="caption"><ShieldCheck/> Scripted examples run locally. No camera or ASL experience needed.</p>
     {!practice&&<>
       <section id="how" className="below">
         <div className="overline">How it works</div><h2>From a thought to a reply.</h2>

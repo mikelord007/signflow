@@ -1,15 +1,19 @@
-# Release record · SignFlow 0.1.0
+# SignFlow release record
+
+See [0.2.0 follow-up and release checks](follow-up.md) for the current private preview. The following record documents the earlier 0.1.0 build at `98e64c3`.
+
+## SignFlow 0.1.0
 
 **December 24, 2026 · Local development preview.** A fresh workspace was initialized from the SignFlow brief and prior research. The earlier context lab and synthetic avatar checker are independent references. The avatar checker passed its offline self-test. No live credits were used. There is no verified authorized footage, human recognition result, signer study, deployed endpoint or store listing.
 
 | Record | Status or expected location after packaging |
 | --- | --- |
-| Source revision | Unfrozen working tree. Record the immutable commit at release. |
+| Source revision | Private source commit `98e64c398efb9033ce7f2eb275f735842248318b`. |
 | Web app | `dist/web/` · proposed frozen path `/v0.1.0/try` |
 | Chrome package | `release/SignFlow-0.1.0-Chrome.zip` |
 | Windows package | `release/SignFlow-0.1.0-Setup.exe` · unsigned preview |
 | Artifact digests | `release/SHA256SUMS.txt` · verify against actual files after each rebuild |
-| Captures | `release/screenshots/` · inspect for private content and confirm client shown |
+| Captures | `release/v0.1.0-screenshots/` · inspect for private content and confirm client shown |
 | Store ID, dashboard state, URL | Unknown. No submission or publication by this build process. |
 | Contest revision and receipt | No final submission. Reserved for the owner. |
 

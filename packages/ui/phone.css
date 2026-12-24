@@ -1,0 +1,15 @@
+.phoneWriter.isActive ~ .localCamera,.capture:has(.phoneWriter.isActive)>.localCamera{display:none}
+.phoneWriter:not(.isActive){margin:8px 0}
+.phoneWriter:not(.isActive) button{font-size:13px}
+.phonePage{max-width:490px;width:92%;margin:clamp(14px,5vh,46px) auto}
+.phonePage h1{font-size:clamp(28px,7vw,36px);margin:12px 0 18px;letter-spacing:-.035em}
+.phonePage>.pairCard{background:white;border:1px solid var(--line);padding:18px;border-radius:18px;margin:12px 0}
+.phonePage button{min-height:44px}
+.phonePage input:not([type=checkbox]){font-size:18px;letter-spacing:.14em;width:100%;margin-top:7px}
+.phonePage .capture input{letter-spacing:normal}
+.phonePage .frame video{max-height:42svh;object-fit:contain;background:#14362d}
+.pairCard{display:flex;flex-direction:column;align-items:stretch;gap:12px;overflow-wrap:anywhere}
+.pairCard>b{display:flex;gap:8px;align-items:center}
+.pairCard>p{margin:0}
+.pairDigits{align-self:start;color:var(--ink);background:#ffead4;font:650 clamp(20px,6vw,28px)/1.3 Inter,sans-serif;letter-spacing:.125em;padding:8px 14px;border-radius:10px;font-variant-numeric:tabular-nums}
+.pairInterim{border-left:3px solid var(--green);padding:0 10px}

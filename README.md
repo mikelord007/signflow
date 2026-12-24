@@ -13,9 +13,11 @@ npm ci
 npm run dev
 ```
 
-Open [the inbox](http://127.0.0.1:4173/try) or [the homepage](http://127.0.0.1:4173/). The default build runs scripted practice without a camera, API account or credits. You can also open `release/SignFlow-0.1.0-Practice.html` directly after building. Rebuild after changes.
+Open [the inbox](http://127.0.0.1:4173/try) or [the homepage](http://127.0.0.1:4173/). The default build runs scripted practice without a camera, API account or credits. You can also open `release/SignFlow-0.2.0-Practice.html` directly after building. Rebuild after changes.
 
 Turn on **Use context**, click the highlighted time and choose **Re-sign last sentence** to simulate a correction. Try **Undo**, **Redo** and **Insert into Maya’s reply**. Choose **AI prompt** to compare two pinned products. [Judge guide](docs/judges.md)
+
+Choose **Try a translation change** to resolve a simulated disagreement or **Add a missing thought** to preview an edit. **Support form** maps a single explanation and an order line into five proposed answers. Pin the line, inspect the source of each answer, then fill or undo. **Spellings & preferences** offers local corrections and optional saved contact instructions. See [0.2.0 platform results](docs/follow-up.md).
 
 ### Run checks and package
 
@@ -42,9 +44,10 @@ npm run package:win
 2. Copy `.env.example` to `.env` on the server. Configure the exact HTTPS origin without a trailing slash. Set comma-separated allowed client origins, including the final Chrome extension origin and `app://signflow` when required. Use separate private random access codes of at least 16 characters. Set reservation allowances, persistent SQLite storage and the provider cap confirmation only after verifying the cap.
 3. Build clients with only the public `SIGNFLOW_ORIGIN` setting. Run `npm start` on the server behind an HTTPS reverse proxy on the same host. Keep logs free of access codes, bodies, session material and sensitive query strings. Serve the website and API together. Verify access and retention terms before a real test.
 4. After camera consent, the server reserves capacity and requests a one-use Sign-Speak session. Video goes directly to Sign-Speak. The client sends no microphone track. The sign-only data channel starts after admission. Stop ends video capture while awaiting the final translation. A completed or canceled session releases its slot. Failed reservations still count toward the configured take allowance.
+5. To enable **View in ASL**, set separate positive request allowances in `SIGNFLOW_AVATARS` and `SIGNFLOW_JUDGE_AVATARS`. Both default to zero. The server accepts only a confirmed short selection and returns MP4 bytes. [Phone setup](docs/phone.md) uses the existing recognition allowance.
 
 ### Scope
 
-This preview uses npm, esbuild and direct NSIS packaging to support a locally available Windows toolchain. One TypeScript project shares code across clients. Context resolution is conservative and template-based. The browser snapshot is a local reference with manual masking and transcription. No continuous monitoring, remote writing model or batch video fallback is implemented. The camera integration was exercised with mocks. It needs real contract and consented signing tests before release. The Windows renderer could not start in the restricted build host. Full installer, native interaction and macOS checks remain pending.
+This preview uses npm, esbuild and direct NSIS packaging to support a locally available Windows toolchain. One TypeScript project shares code across clients. Context resolution is conservative and template-based. The browser snapshot is a local reference with manual masking and transcription. No continuous monitoring, remote writing model or batch video fallback is implemented. Real IRIS WebRTC and avatar generation were exercised with synthetic input in an isolated harness. The production endpoint, consented human signing, macOS, physical phones and installed Windows app remain unverified. The Windows renderer could not launch under this host’s restricted token.
 
 See the [Chrome listing kit](docs/store.md), [release log](docs/release.md) and [contest materials](docs/submission.md).

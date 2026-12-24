@@ -1,9 +1,11 @@
+import {createPhoneBroker} from './phone.mjs'
 import {createServer} from 'node:http'
 import {readFileSync,existsSync,mkdirSync} from 'node:fs'
 import {dirname,extname,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {DatabaseSync} from 'node:sqlite'
 import {createHash, randomUUID, timingSafeEqual} from 'node:crypto'
+import {readSelection,renderAvatar} from './avatar.mjs'
 
 export const session={modalities:['slr'],slr:{model:'iris.5.glance',interim:{model:'iris.5.glimpse',rate_hz:3},fps:30}}
 function matches(value,expected){
@@ -42,7 +44,8 @@ export function server(env,request=fetch){
   // A completed or canceled take frees its slot, never its lifetime allowance.
   // The timeout recovers abandoned slots when a client goes offline.
   function reserve(pool,lease){
-    const limit=Number(pool==='judge'?env.SIGNFLOW_JUDGE_TAKES:env.SIGNFLOW_TAKES)
+    const limit=Number(({judge:env.SIGNFLOW_JUDGE_TAKES,general:env.SIGNFLOW_TAKES,
+      judgeAvatar:env.SIGNFLOW_JUDGE_AVATARS,generalAvatar:env.SIGNFLOW_AVATARS})[pool])
     if(!Number.isSafeInteger(limit)||limit<1)return 'budget'
     db.exec('BEGIN IMMEDIATE')
     try{
@@ -59,6 +62,8 @@ export function server(env,request=fetch){
   function release(lease){
     db.prepare('DELETE FROM leases WHERE id=?').run(leaseId(lease))
   }
+  const access=token=>matches(token,env.SIGNFLOW_ACCESS_CODE)?'general':matches(token,env.SIGNFLOW_JUDGE_CODE)?'judge':null
+  const phone=createPhoneBroker(env,access)
   const app=createServer(async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Cache-Control','no-store')
@@ -67,8 +72,10 @@ export function server(env,request=fetch){
     const reply=(status,data)=>res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(data))
     try{
       const path=new URL(req.url,'http://internal').pathname
+      if(path==='/api/phone')return await phone.handle(req,res)
       if(path==='/health')return reply(200,{ok:true})
-      if(path==='/api/session'||path==='/api/session/release'){
+      const avatar=path==='/api/avatar'
+      if(path==='/api/session'||path==='/api/session/release'||avatar){
         const origin=req.headers.origin
         if(!origin||!origins.includes(origin))return reply(403,{error:'origin'})
         res.setHeader('Access-Control-Allow-Origin',origin)
@@ -76,7 +83,7 @@ export function server(env,request=fetch){
         res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type')
         res.setHeader('Access-Control-Allow-Methods','POST')
         if(req.method==='OPTIONS')return res.writeHead(204).end()
-        if(req.method!=='POST'||Number(req.headers['content-length']||0)>0||req.headers['transfer-encoding'])return reply(400,{error:'invalid_request'})
+        if(req.method!=='POST'||Number(req.headers['content-length']||0)>(avatar?2048:0)||req.headers['transfer-encoding'])return reply(400,{error:'invalid_request'})
         const ip=req.socket.remoteAddress+path
         const now=Date.now()
         for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k)
@@ -89,11 +96,26 @@ export function server(env,request=fetch){
           release(token.slice(7))
           return res.writeHead(204).end()
         }
-        const pool=matches(token,env.SIGNFLOW_ACCESS_CODE)?'general':matches(token,env.SIGNFLOW_JUDGE_CODE)?'judge':null
+        const pool=access(token)??(path==='/api/session'?phone.consume(token,origin):null)
         if(!pool)return reply(401,{error:'access'})
         // Only the provider can enforce a dollar limit on direct WebRTC calls.
         if(!env.SIGN_SPEAK_API_KEY||env.SIGNFLOW_PROVIDER_CAP_CONFIRMED!=='yes')return reply(503,{error:'configuration'})
         const lease=randomUUID()
+        if(avatar){
+          const text=await readSelection(req)
+          if(!text||res.destroyed)return reply(400,{error:'invalid_text'})
+          const problem=reserve(pool+'Avatar',lease)
+          if(problem)return reply(429,{error:problem})
+          const cancel=new AbortController()
+          res.on('close',()=>cancel.abort())
+          try{
+            const media=await renderAvatar(text,env.SIGN_SPEAK_API_KEY,cancel.signal,request)
+            if(!res.destroyed)res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':media.length}).end(media)
+          }catch(e){
+            if(!res.destroyed)reply(502,{error:['limited','credits'].includes(e.message)?e.message:'avatar'})
+          }finally{release(lease)}
+          return
+        }
         const error=reserve(pool,lease)
         if(error)return reply(429,{error})
         let issued=false
@@ -120,13 +142,14 @@ export function server(env,request=fetch){
         }
       }
       if(req.method!=='GET')return reply(405,{error:'method'})
-      const name=['/','/try','/try/','/v0.1.0/try','/support','/privacy'].includes(path)?'index.html':path.slice(1)
+      const name=['/','/try','/try/','/v0.1.0/try','/v0.2.0/try','/phone','/support','/privacy'].includes(path)?'index.html':path.slice(1)
       if(!/^[\w.-]+\.(html|js|css|woff2|png|svg|txt)$/.test(name)||!existsSync('dist/web/'+name))return reply(404,{error:'missing'})
       const type={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.woff2':'font/woff2','.png':'image/png','.svg':'image/svg+xml','.txt':'text/plain'}
-      res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.sign-speak.com "+(env.SIGNFLOW_ORIGIN||'')+"; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+      res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.sign-speak.com "+(env.SIGNFLOW_ORIGIN||'')+"; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
       res.writeHead(200,{'Content-Type':type[extname(name)]}).end(readFileSync('dist/web/'+name))
     }catch{if(!res.headersSent)reply(503,{error:'unavailable'});else res.end()}
   })
+  app.on('close',phone.close)
   app.on('close',()=>db.close())
   return app
 }

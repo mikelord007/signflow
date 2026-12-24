@@ -141,7 +141,20 @@ footer .brand{margin-right:auto;font-size:22px}
 .panel canvas{width:100%;touch-action:none}
 .frame{position:relative;margin-top:12px}
 .frame video{display:block;border-radius:8px;width:100%}
-.frame:after{position:absolute;content:"";inset:7% 12%;border:1px dashed white;border-radius:15%;pointer-events:none}
+.frame{outline:2px dashed #53897c;outline-offset:3px;border-radius:8px;margin-bottom:12px}
+.cameraState{position:sticky;top:0;bottom:0;z-index:2;background:#ebf3ed;padding:4px 0}
+.cameraState .latest{overflow-wrap:anywhere;color:var(--ink)}
+.writing fieldset,.wordChoice{display:grid;min-width:0;gap:8px;grid-template-columns:minmax(0,1fr);border:0;padding:0;margin:0;overflow-wrap:anywhere}
+.writing fieldset{padding-top:12px}
+.writing strong{font-size:14px;margin-top:6px}
+.writing p{font-size:14px;margin:0}
+.wordChoice{padding:10px;background:var(--soft);border-radius:10px}
+.writing input:not([type=checkbox]),.review input:not([type=checkbox]){padding:10px;border:1px solid var(--line);border-radius:9px;background:white;width:100%;min-width:0}
+.writing button,.panel .tabs button{font-size:13px;padding:8px 10px;overflow-wrap:anywhere;white-space:normal}
+.panel .tabs{margin:12px 16px}
+.panel .tabs button{flex:1}
+@media(max-width:530px){.tabs button svg{display:none}.tabs button{white-space:normal}.bar .tabs{min-width:0}.cameraState .row{gap:6px}}
+
 .capture [role=status]{color:var(--ink);font-weight:650}
 .capture label{font-size:13px}
 input[type=checkbox]{accent-color:var(--green);height:18px;width:18px}
