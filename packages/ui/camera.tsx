@@ -27,7 +27,8 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
   const [stream,setStream]=useState<MediaStream|null>(null)
   const [checking,check]=useState(false)
   const [cue,guide]=useState('')
-  const [remaining,setRemaining]=useState<number>()
+  const [waiting,setWaiting]=useState('')
+  const [remaining,setRemaining]=useState<number|null>()
   useEffect(()=>{
     if(!localLive||busy)return
     let alive=true
@@ -40,7 +41,11 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
         const info=await response.json()
         if(!alive)return
         setRemaining(info.remaining)
-        timer=setTimeout(()=>setRemaining(-1),Math.max(0,info.expires-Date.now()))
+        const delay=info.retryAt-Date.now()
+        const blocked=delay>0&&info.remaining!==0
+        setWaiting(blocked?(info.waiting==='busy'?'Finishing the previous session…':'Three starts per minute. Try again in '+Math.ceil(delay/1000)+'s.'):'')
+        if(blocked)timer=setTimeout(refresh,Math.min(1500,delay+100))
+        else timer=setTimeout(()=>setRemaining(-1),Math.max(0,info.expires-Date.now()))
       }catch{if(alive)setRemaining(-1)}
     }
     void refresh()
@@ -48,7 +53,7 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
     window.addEventListener('signflow:allowance',refresh)
     return ()=>{alive=false;clearTimeout(timer);window.removeEventListener('focus',refresh);window.removeEventListener('signflow:allowance',refresh)}
   },[busy])
-  const locked=localLive&&(remaining===undefined||remaining<=0)
+  const locked=localLive&&(!!waiting||remaining===undefined||(remaining!==null&&remaining<=0))
   const credential=localLive?'local':mobileToken||code.trim()
   const blocked=review?.blocked&&!review.replacing
   function end(message:string){
@@ -125,7 +130,7 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
   return <div className="capture" data-active={busy||checking}>
     {!tour&&<b>Live camera → IRIS</b>}
     {localLive&&!busy&&<div className="takeCount" role="note">
-      {remaining===undefined?'Checking your live session…':remaining<0?'Live session unavailable. Quit SignFlow Live from the tray, then reopen it from Start.':remaining===0?'No live takes left. You can still check framing and use the practice lessons.':remaining+(remaining===1?' live take left':' live takes left')+' · Framing is free'}
+      {remaining===undefined?'Checking your live session…':remaining===-1?'Live session unavailable. Quit SignFlow from the tray, then reopen it from Start.':waiting?waiting:remaining===null?'Unlimited takes · Provider charges apply':remaining===0?'No live takes left. You can still check framing and use the practice lessons.':remaining+(remaining===1?' live take left':' live takes left')+' · Framing is free'}
     </div>}
     {enabled&&!busy&&<p>Start only with everyone’s permission. Sign-Speak receives video for translation and may use it for training. No microphone.</p>}
     {hosted&&!busy&&!mobileToken&&<input type="password" autoComplete="off" aria-label="SignFlow access code" placeholder="SignFlow access code" value={code} onChange={e=>setCode(e.target.value)}/>}

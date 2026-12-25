@@ -65,8 +65,10 @@ function connectLocal(pipe, request=fetch) {
           return failure(upstream.status,reason)
         }
         if(status){
-          if(!Number.isSafeInteger(data?.remaining)||data.remaining<0||!endpoint)return unavailable()
-          return Response.json({remaining:data.remaining,expires},{headers:{'Cache-Control':'no-store'}})
+          if(!endpoint||(data?.remaining!==null&&(!Number.isSafeInteger(data?.remaining)||data.remaining<0)))return unavailable()
+          const wait=['busy','rate'].includes(data.waiting)&&Number.isSafeInteger(data.retryAt)
+            ?{waiting:data.waiting,retryAt:data.retryAt}:{}
+          return Response.json({remaining:data.remaining,expires,...wait},{headers:{'Cache-Control':'no-store'}})
         }
         if(release||!endpoint||!leaseFormat.test(data?.lease)||typeof data.secret!=='string'||
             !data.secret||data.secret===capability||!Array.isArray(data.ice))return unavailable()

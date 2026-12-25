@@ -19,6 +19,7 @@ const session = {secret:'one-use',ice,lease:randomUUID()}
 const call = () => new Response('answer',{status:201,headers:{Location:'/v1/realtime/calls/call_1'}})
 
 function mockTake(t,opts={}) {
+  const endpoint=opts.origin??origin
   const requests=[], sent=[], order=[], constraints=[], status=[], previews=[], deltas=[], finals=[], errors=[]
   const track = {stops:0,stop(){ this.stops++ }}
   const stream = {getTracks:()=>[track],getVideoTracks:()=>[track]}
@@ -36,18 +37,18 @@ function mockTake(t,opts={}) {
   const peers=[]
   class Peer {
     iceGatheringState=opts.gathering?'gathering':'complete'
-    constructor(config){ this.config=config; peers.push(this) }
+    constructor(config){ opts.ice?.(); this.config=config; peers.push(this) }
     createDataChannel(label){ this.label=label; return channel }
     addTransceiver(kind,config){ order.push([kind,config]) }
     addTrack(track,stream){ order.push([track,stream]) }
-    async createOffer(){ return {type:'offer',sdp:'offer'} }
+    async createOffer(){ opts.offer?.(); return {type:'offer',sdp:'offer'} }
     async setLocalDescription(desc){ this.localDescription=desc }
-    async setRemoteDescription(desc){ this.remoteDescription=desc }
+    async setRemoteDescription(desc){ opts.answer?.(); this.remoteDescription=desc }
     close(){ this.closed=true }
   }
   const api = async (url,request)=>{
     requests.push({url,...request})
-    if(url===origin+'/api/session') return opts.mint?opts.mint():Response.json(session)
+    if(url===endpoint+'/api/session') return opts.mint?opts.mint():Response.json(session)
     if(url===calls) return opts.call?opts.call():call()
     return new Response(null,{status:204})
   }
@@ -68,7 +69,8 @@ function mockTake(t,opts={}) {
     delta:value=>deltas.push(value), final:value=>finals.push(value), failed:value=>errors.push(value)
   })
   // Ensure a failed assertion can't leave a take timer running.
-  const start=()=>take.start(origin,access)
+  const start=()=>take.start(endpoint,access)
+  t.after(()=>take.cancel())
   return {take,start,requests,sent,order,constraints,status,previews,deltas,finals,errors,track,stream,channel,peers,win}
 }
 
@@ -184,6 +186,38 @@ test('camera permission denied incurs no API request', async t=>{
   assert.deepEqual(f.requests,[])
   assert.deepEqual(f.finals,[])
 })
+
+const local='app://signflow'
+const interrupt=()=>{throw new TypeError('private detail')}
+for(const [step,options,message,releases] of [
+  ['session service',{mint:interrupt},/SignFlow session service/,0],
+  ['malformed session',{mint:()=>new Response('private detail')},/invalid session/,0],
+  ['provider rejection',{mint:()=>Response.json({error:'provider'},{status:502})},/session request/,0],
+  ['expired local access',{mint:()=>Response.json({error:'configuration'},{status:503})},/reopen it from Start/,0],
+  ['ICE configuration',{ice:interrupt},/ICE server/,1],
+  ['local offer',{offer:interrupt},/prepare the video connection/,1],
+  ['unreachable call service',{call:interrupt},/Sign-Speak call service/,1],
+  ['rejected offer',{call:()=>new Response('private detail',{status:403})},/video call .*403/,1],
+  ['invalid answer',{answer:interrupt},/returned by Sign-Speak/,1]
+]){
+  test('Windows reports '+step+' safely and releases only issued leases',async t=>{
+    const f=mockTake(t,{origin:local,...options})
+    await f.start()
+    assert.equal(f.errors.length,1)
+    assert.match(f.errors[0],message)
+    assert.doesNotMatch(f.errors[0],/private detail|one-use/)
+    assert.equal(f.track.stops,1)
+    const sent=f.requests.filter(r=>r.url===local+'/api/session/release')
+    assert.equal(sent.length,releases)
+    if(releases){
+      const [request]=sent
+      assert.equal(request.keepalive,true)
+      assert.equal(request.method,'POST')
+      assert.equal(request.signal.aborted,false)
+      assert.equal(request.headers.Authorization,'Bearer '+session.lease)
+    }
+  })
+}
 
 test('cancel before permission resolves stops the late stream before minting', async t=>{
   const f=mockTake(t)

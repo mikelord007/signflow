@@ -92,3 +92,37 @@ test('failed rebind preserves Caps, unexpected exit retains the fallback, quit c
   assert.equal(keys.size,0)
   assert.equal(await manager.current(),'')
 })
+
+test('a failed Windows launch and disconnected readline pipe preserve the fallback',async()=>{
+  const {manager,children,fired}=fixture()
+  const registering=manager.register(caps)
+  children[0].emit('error',new Error('spawn ENOENT'))
+  children[0].stdout.emit('error',new Error('read ENOTCONN'))
+  assert.equal(await registering,false)
+  assert.equal(await manager.current(),fallback)
+  const retry=manager.register(caps)
+  const child=children[1]
+  child.pid=123
+  child.exitCode=null
+  child.stdout.write('ready\n')
+  assert.ok(await retry)
+  child.stdout.emit('error',new Error('read ENOTCONN'))
+  assert.ok(child.killed)
+  assert.equal(await manager.current(),fallback)
+  child.stdout.write('tap\n')
+  assert.equal(fired.length,0)
+  manager.close()
+})
+
+test('the field helper handles errors on the process and both pipes',()=>{
+  const child=new EventEmitter()
+  child.stdin=new PassThrough()
+  child.stdout=new PassThrough()
+  const errors=[]
+  const reader=shortcuts.helperLines(child,error=>errors.push(error.message))
+  child.emit('error',new Error('spawn ENOENT'))
+  child.stdout.emit('error',new Error('read ENOTCONN'))
+  child.stdin.emit('error',new Error('write EPIPE'))
+  assert.deepEqual(errors,['spawn ENOENT','read ENOTCONN','write EPIPE'])
+  reader.close()
+})

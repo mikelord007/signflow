@@ -1,22 +1,14 @@
 'use strict'
 const { app, BrowserWindow, globalShortcut, ipcMain, Menu, protocol, session, Tray } = require('electron')
 const { spawn } = require('node:child_process')
-const { createInterface } = require('node:readline')
 const { readFileSync, writeFileSync } = require('node:fs')
 const path = require('node:path')
 const { shortcutName, safeText, doubleCaps } = require('./guard.cjs')
-const { createShortcuts } = require('./shortcuts.cjs')
+const { createShortcuts, helperLines } = require('./shortcuts.cjs')
 
 const page = 'app://signflow/index.html'
 const localLive = process.argv.includes('--signflow-local-live')
 let localProxy
-if (localLive) {
-  // Use a separate app lock and partition even when normal SignFlow is open.
-  const dir = path.join(app.getPath('appData'), 'SignFlow Local')
-  require('node:fs').mkdirSync(dir, {recursive:true})
-  app.setPath('userData', dir)
-  app.setPath('sessionData', dir)
-}
 const icon = path.join(__dirname, 'icon.ico')
 const pref = path.join(app.getPath('userData'), 'shortcut.txt')
 let panel, tray, capture, shortcuts, quitting = false, inserting = false
@@ -38,7 +30,7 @@ function start() {
     activate()
     if (localLive) {
       panel.on('page-title-updated', e => e.preventDefault())
-      panel.setTitle('SignFlow Live')
+      panel.setTitle('SignFlow')
     }
     panel.once('ready-to-show', show)
     return panel.loadURL(page)
@@ -64,9 +56,12 @@ function pickTarget() {
   if (inserting) return
   reset()
   // The helper alone holds the snapshot. Never send the field value to Electron.
-  const helper = spawn(path.join(__dirname, 'SignFlowTarget.exe'), [String(process.pid)], {
-    windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore']
-  })
+  let helper
+  try {
+    helper = spawn(path.join(__dirname, 'SignFlowTarget.exe'), [String(process.pid)], {
+      windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore']
+    })
+  } catch { return notify() }
   const rec = capture = { process: helper, label: '' }
   function notify() {
     show()
@@ -78,10 +73,8 @@ function pickTarget() {
     if (!rec.label) notify()
   }
   rec.timer = setTimeout(expired, 3500)
-  helper.once('error', expired)
   helper.once('exit', expired)
-  helper.stdin.on('error', expired)
-  createInterface({ input: helper.stdout }).once('line', label => {
+  helperLines(helper, expired).once('line', label => {
     if (capture !== rec) return
     if (!label || label.length > 120) return expired()
     rec.label = label
@@ -184,7 +177,7 @@ function activate() {
     { label: 'Quit SignFlow', click: () => app.quit() }
   ]))
   tray.on('click', show)
-  shortcuts = createShortcuts(globalShortcut, pickTarget, label => tray.setToolTip((localLive?'SignFlow Live':'SignFlow')+' · '+label))
+  shortcuts = createShortcuts(globalShortcut, pickTarget, label => tray.setToolTip('SignFlow · '+label))
   let saved = doubleCaps
   try { saved = shortcutName(readFileSync(pref, 'utf8')) || saved } catch {}
   void shortcuts.register(saved)

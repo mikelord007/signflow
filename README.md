@@ -6,7 +6,7 @@ Review an English draft, resolve a reference from context you choose, correct ju
 
 ### Start with the guided tour
 
-**SignFlow 0.3.0** introduces webcam signing, selected context, spelling suggestions, meaning review and insertion one step at a time. Choose **Quick tour** to start again. The [first-run guide](docs/onboarding.md) includes three starter signs, setup for a private Windows live session and the distinction between the live launcher and offline packages.
+**SignFlow 0.3.0** introduces webcam signing, selected context, spelling suggestions, meaning review and insertion one step at a time. Choose **Quick tour** to start again. The [first-run guide](docs/onboarding.md) includes three starter signs, setup for a private Windows live session and instructions for enabling it in the existing SignFlow app.
 
 ### Try it locally
 
@@ -52,6 +52,6 @@ npm run package:win
 
 ### Scope
 
-This preview uses npm, esbuild and direct NSIS packaging to support a locally available Windows toolchain. One TypeScript project shares code across clients. Context resolution is conservative and template-based. The browser snapshot is a local reference with manual masking and transcription. No continuous monitoring, remote writing model or batch video fallback is implemented. Real IRIS WebRTC and avatar generation were exercised with synthetic input in an isolated harness. The production endpoint, consented human signing, macOS, physical phones and installed Windows app remain unverified. A Windows 0.2.0 install opened successfully outside the restricted shell. Native field tests passed, but automatic focus restoration sometimes failed. Use Copy when a destination cannot be verified.
+This preview uses npm, esbuild and direct NSIS packaging to support a locally available Windows toolchain. One TypeScript project shares code across clients. Context resolution is conservative and template-based. The browser snapshot is a local reference with manual masking and transcription. No continuous monitoring, remote writing model or batch video fallback is implemented. Real IRIS WebRTC and avatar generation were exercised with synthetic input in an isolated harness. The Windows tour reached a final English result with a synthetic signer in a test build. The production endpoint, consented human signing, macOS and physical phones remain unverified. Native field tests passed, but automatic focus restoration sometimes failed. Use Copy when a destination cannot be verified.
 
 See the [Chrome listing kit](docs/store.md), [release log](docs/release.md) and [contest materials](docs/submission.md).

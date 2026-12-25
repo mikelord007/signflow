@@ -6,7 +6,6 @@ import {existsSync,readFileSync} from 'node:fs'
 import {randomBytes} from 'node:crypto'
 import {once} from 'node:events'
 import {dirname,join,resolve} from 'node:path'
-import {userInfo} from 'node:os'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {parseEnv} from 'node:util'
 import {server} from '../api/server.mjs'
@@ -14,10 +13,10 @@ import {server} from '../api/server.mjs'
 const root=fileURLToPath(new URL('../../',import.meta.url))
 const duration=60*60*1000
 export function localSettings(env){
-  const count=Number(env.SIGNFLOW_TAKES)
+  const count=env.SIGNFLOW_TAKES==='unlimited'?'unlimited':Number(env.SIGNFLOW_TAKES)
   if(!env.SIGN_SPEAK_API_KEY?.trim())throw Error('missing_key')
   if(env.SIGNFLOW_PROVIDER_CAP_CONFIRMED!=='yes')throw Error('provider_cap')
-  if(!Number.isSafeInteger(count)||count<=0)throw Error('allowance')
+  if(count!=='unlimited'&&(!Number.isSafeInteger(count)||count<=0))throw Error('allowance')
   const ledger=env.SIGNFLOW_LEDGER?.trim()||'.work/usage.sqlite'
   if(/^(:memory:|file:)/i.test(ledger))throw Error('ledger')
   return {
@@ -34,16 +33,18 @@ export function clientEnvironment(env){
   const keys=['APPDATA','LOCALAPPDATA','USERPROFILE','SYSTEMROOT','SYSTEMDRIVE',
     'WINDIR','TEMP','TMP','PROGRAMDATA','PROGRAMFILES','PROGRAMFILES(X86)',
     'COMMONPROGRAMFILES','PROCESSOR_ARCHITECTURE','OS','NUMBER_OF_PROCESSORS']
-  return Object.fromEntries(Object.entries(env).filter(([key])=>keys.includes(key.toUpperCase())))
+  const safe=Object.fromEntries(Object.entries(env).filter(([key])=>keys.includes(key.toUpperCase())))
+  // libuv on Windows needs PATH even for an absolute native helper path.
+  const system=Object.entries(safe).find(([key])=>key.toUpperCase()==='SYSTEMROOT')?.[1]
+  if(system)safe.PATH=join(system,'System32')
+  return safe
 }
 
-// The GUI launcher can select only the versioned sibling. No executable path,
+// The GUI launcher can select only the installed app. No executable path,
 // working directory or script argument from a shortcut is used as an override.
 export function installedClient(flags){
-  if(flags[0]!=='--live')throw Error('opt_in')
-  if(flags.length===1)return join(process.env.LOCALAPPDATA,'Programs','SignFlow','SignFlow.exe')
-  if(flags.length!==2||flags[1]!=='--side-by-side')throw Error('opt_in')
-  return join(userInfo().homedir,'AppData','Local','Programs','SignFlow Live','0.3.0','SignFlow.exe')
+  if(flags.length!==1||flags[0]!=='--live')throw Error('opt_in')
+  return join(process.env.LOCALAPPDATA,'Programs','SignFlow','SignFlow.exe')
 }
 
 // Windows GUI apps can start with stdin already closed. Accept one authenticated

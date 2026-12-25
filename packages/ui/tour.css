@@ -53,6 +53,15 @@ dialog.tour{color:var(--ink);background:#fffef9;box-sizing:border-box;padding:0;
 .framingGuide{border-radius:12px;background:#fbfdfa;display:flex;align-items:center;gap:13px;padding:12px;color:var(--green);font-size:14px;margin:8px 0}
 .framingGuide svg{width:31%;max-width:112px}
 .tour .tourStep .capture .cameraState{background:#ebf3ed}
+.tour .capture:not([data-active=true]) .cameraState{position:static}
+.tourStep.camera:has(.takeCount) .framingGuide{display:none}
+.tourStep.camera:has(.takeCount) h2{font-size:30px}
+.tourStep.camera:has(.takeCount) .practiceSigns{margin:8px 0;padding:10px}
+.tourStep.camera:has(.takeCount) .capture details{margin:0;padding:4px 0}
+.tourStep.camera:has(.takeCount) .capture .row{gap:5px}
+.tourStep.camera:has(.takeCount) .capture .row button{padding-inline:9px}
+.tour .capture:not([data-active=true]) .framingGuide{margin-bottom:2px}
+.tour .capture:not([data-active=true]) .framingGuide svg{max-width:68px}
 .tour .tourStep .capture:has(.frame){padding:10px}
 .tour .tourStep:has(.frame) .tourIntro{margin-bottom:8px}
 @media(max-height:660px){.tour .tourStep:has(.frame) h2{font-size:26px}.tour .tourStep:has(.frame) .tourIntro{display:none}}

@@ -1,6 +1,6 @@
 # SignFlow 0.3.0 · First run
 
-Open SignFlow Live on Windows, the Chrome panel, or the practice inbox at `/try`. The greeting appears on the first visit. **Skip tour** and **Open editor** remember completion for this client. **Quick tour** reopens it. The homepage stays accessible without a modal. Tour examples never read your screen or insert text into another app.
+Open SignFlow on Windows, the Chrome panel, or the practice inbox at `/try`. The greeting appears on the first visit. **Skip tour** and **Open editor** remember completion for this client. **Quick tour** reopens it. The homepage stays accessible without a modal. Tour examples never read your screen or insert text into another app.
 
 1. **Try the camera.** Choose a practice sign. Check framing locally with everyone’s permission. With a live connection, choose **Start take**, wait for **Signing**, sign, then choose **Finish**. Live recognition sends video directly to Sign-Speak, which permits training. Audio is never captured. The practice choice stays on-device and does not hint the answer to IRIS. A take can count even if canceled or unsuccessful. Local preview uses no takes.
 2. **Use selected context.** Resolve “the second one” using a fictional invitation. In the real editor, select a passage in Chrome or supply specific details in Windows. Nothing automatically scans every window.
@@ -19,7 +19,7 @@ Use your preferred hand. For an easy first phrase, try **Yes, thank you**. Pause
 
 ## Private Windows live preview
 
-The regular offline installer and local practice HTML cannot translate webcam video. The local owner launcher is separate and uses a protected loopback broker. It needs Node 22.14+, this trusted checkout, a private provider key, a confirmed provider spending ceiling without additional allocations, a positive general take allowance and a durable local ledger. Keep the checkout and Node at their original paths. Do not share the local launcher or credentials.
+SignFlow installs in practice mode. To enable live translation on the same Start menu shortcut, configure a local broker with Node 22.14+, this trusted checkout, a private provider key, a confirmed provider spending ceiling without additional allocations and a durable local ledger. Set SIGNFLOW_TAKES to a positive number or choose `unlimited` for manual local takes without a lifetime count. Provider charges and limits still apply. SignFlow allows one session at a time and three starts per minute. Keep the checkout and Node at their original paths. Do not share the local launcher or credentials.
 
 From PowerShell 7 on Windows, after configuring the private environment as described in the README, use the following commands.
 
@@ -27,12 +27,13 @@ From PowerShell 7 on Windows, after configuring the private environment as descr
 npm run check
 npm run package:win
 ./scripts/install-local.ps1 -CheckOnly
+Start-Process ./release/SignFlow-0.3.0-Setup.exe -Wait
 ./scripts/install-local.ps1 -Install
 ```
 
-Open **SignFlow Live** from Start. The separate shortcut and profile preserve an existing installation. The key stays in the checkout-side Node process. The app receives a short-lived local capability over a private pipe. It can check the remaining general allowance, mint a one-use credential and release its reservation. No avatar or phone routing is available in local mode. Access lasts up to one hour. Quit the live app through its tray menu and reopen it from Start to renew. Restarting does not refill the allowance. A second instance may own the fallback shortcut.
+Open **SignFlow** from Start. Live and practice modes use the same installation and profile. The key stays in the checkout-side Node process. The app receives a short-lived local capability over a private pipe. It can check the remaining general allowance, mint a one-use credential and release its reservation. No avatar or phone routing is available in local mode. Access lasts up to one hour. Quit the live app through its tray menu and reopen it from Start to renew. Restarting does not refill the allowance.
 
-To remove the local preview, quit it through the tray and run `./scripts/install-local.ps1 -Uninstall`. The separately installed SignFlow application, preferences and ledger are retained.
+To disable local recognition, quit SignFlow through the tray and run `./scripts/install-local.ps1 -Uninstall`. SignFlow, preferences and the usage ledger are retained.
 
 ## Verification
 

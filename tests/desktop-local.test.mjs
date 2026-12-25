@@ -29,6 +29,8 @@ test('Windows launcher rejects unconfirmed limits, zero allowances and temporary
     assert.throws(()=>localSettings({...env,...bad}))
   }
   const cfg=localSettings(env)
+  assert.equal(localSettings({...env,SIGNFLOW_TAKES:'unlimited'}).SIGNFLOW_TAKES,'unlimited')
+  assert.match(clientEnvironment({SystemRoot:'Windows',Path:'untrusted'}).PATH,/Windows[\\/]System32$/)
   assert.equal(cfg.SIGNFLOW_ORIGIN,origin)
   assert.equal(cfg.SIGNFLOW_LOCAL_ONLY,'yes')
   assert(!cfg.SIGNFLOW_JUDGE_CODE&&!cfg.SIGNFLOW_ALLOWED_ORIGINS&&!cfg.SIGNFLOW_AVATARS)

@@ -41,18 +41,23 @@ export function server(env,request=fetch){
   db.exec('CREATE TABLE IF NOT EXISTS uses(pool TEXT, issued INTEGER)')
   db.exec('CREATE TABLE IF NOT EXISTS leases(id TEXT PRIMARY KEY, pool TEXT UNIQUE, expires INTEGER)')
   const attempts=new Map()
+  // Only the local owner's general pool can opt out of the lifetime count.
+  // Provider billing limits, rate limits and the active lease still apply.
+  const unlimitedLocal=env.SIGNFLOW_LOCAL_ONLY==='yes'&&env.SIGNFLOW_PROVIDER_CAP_CONFIRMED==='yes'&&
+    env.SIGNFLOW_TAKES==='unlimited'
   // A completed or canceled take frees its slot, never its lifetime allowance.
   // The timeout recovers abandoned slots when a client goes offline.
   function reserve(pool,lease){
     const limit=Number(({judge:env.SIGNFLOW_JUDGE_TAKES,general:env.SIGNFLOW_TAKES,
       judgeAvatar:env.SIGNFLOW_JUDGE_AVATARS,generalAvatar:env.SIGNFLOW_AVATARS})[pool])
-    if(!Number.isSafeInteger(limit)||limit<1)return 'budget'
+    const unlimited=unlimitedLocal&&pool==='general'
+    if(!unlimited&&(!Number.isSafeInteger(limit)||limit<1))return 'budget'
     db.exec('BEGIN IMMEDIATE')
     try{
       const now=Date.now()
       db.prepare('DELETE FROM leases WHERE expires<=?').run(now)
       const {total,recent}=db.prepare('SELECT count(*) total, sum(issued>?) recent FROM uses WHERE pool=?').get(now-60000,pool)
-      if(total>=limit)return 'budget'
+      if(!unlimited&&total>=limit)return 'budget'
       if(recent>=3)return 'rate_limited'
       if(db.prepare('SELECT 1 FROM leases WHERE pool=?').get(pool))return 'busy'
       db.prepare('INSERT INTO leases VALUES(?,?,?)').run(leaseId(lease),pool,now+135000)
@@ -78,8 +83,16 @@ export function server(env,request=fetch){
           !['/api/session','/api/session/release','/api/local/status'].includes(req.url))return reply(403,{error:'origin'})
         if(path==='/api/local/status'){
           if(access(req.headers.authorization)!=='general')return reply(401,{error:'access'})
+          const now=Date.now()
+          const slot=db.prepare("SELECT expires FROM leases WHERE pool='general' AND expires>?").get(now)
+          const oldest=db.prepare("SELECT issued FROM uses WHERE pool='general' AND issued>? ORDER BY issued DESC LIMIT 1 OFFSET 2").get(now-60000)
+          const wait=slot?{waiting:'busy',retryAt:slot.expires}:oldest?{waiting:'rate',retryAt:oldest.issued+60000}:{}
+          if(unlimitedLocal)return reply(200,{remaining:null,...wait})
+          const limit=Number(env.SIGNFLOW_TAKES)
+          // Invalid settings must never serialize NaN as the unlimited marker.
+          if(!Number.isSafeInteger(limit)||limit<0)return reply(503,{error:'configuration'})
           const {used}=db.prepare("SELECT count(*) used FROM uses WHERE pool='general'").get()
-          return reply(200,{remaining:Math.max(0,Number(env.SIGNFLOW_TAKES)-used)})
+          return reply(200,{remaining:Math.max(0,limit-used),...wait})
         }
       }
       if(path==='/api/phone')return await phone.handle(req,res)

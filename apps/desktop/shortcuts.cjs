@@ -5,6 +5,14 @@ const path = require('node:path')
 const { shortcutName, doubleCaps } = require('./guard.cjs')
 const fallback = 'Ctrl+Shift+Space'
 
+// A failed Windows spawn can emit ENOENT on the process and ENOTCONN on
+// its pipes. Readline forwards the input error on the interface itself.
+function helperLines(child, failed) {
+  child.on('error', failed)
+  child.stdin?.on('error', failed)
+  return createInterface({input:child.stdout}).on('error', failed)
+}
+
 function createShortcuts(globalShortcut, trigger, label, launch = spawn) {
   let caps, pending, starting, accelerator = '', closed = false
   function update() {
@@ -47,10 +55,12 @@ function createShortcuts(globalShortcut, trigger, label, launch = spawn) {
         }
         resolve(false)
       }
-      child.once('error', unavailable)
       child.once('exit', unavailable)
-      child.stdout.once('error', unavailable)
-      createInterface({input:child.stdout}).on('line', line => {
+      helperLines(child, () => {
+        if (child !== starting && child !== caps) return
+        unavailable()
+        if (child.pid && child.exitCode === null && !child.killed) child.kill()
+      }).on('line', line => {
         if (closed) return
         if (line === 'ready' && starting === child) {
           starting = undefined
@@ -94,4 +104,4 @@ function createShortcuts(globalShortcut, trigger, label, launch = spawn) {
   }
   return {register, current, close}
 }
-module.exports = {createShortcuts}
+module.exports = {createShortcuts, helperLines}

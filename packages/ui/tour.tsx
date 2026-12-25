@@ -15,7 +15,7 @@ const steps=['welcome','camera','context','spelling','review','shortcut','finish
 type Page=typeof steps[number]|'form'|'pins'|'preferences'|'phone'|'avatar'|'gap'
 const copy:Record<Page,[string,string]>={
   welcome:['Hi, I’m SignFlow.','Sign in ASL and turn your thoughts into English you can edit. Let’s try it together.'],
-  camera:enabled?['Sign your first line.','Pick a sign to practice. Wait for “Signing” before you begin, then choose Finish.']:['Find your frame.','Check that your face, hands and upper body fit. This preview stays on your device.'],
+  camera:enabled?['Sign your first line.','Keep your face and hands in view. Wait for “Signing”, then sign and choose Finish.']:['Find your frame.','Check that your face, hands and upper body fit. This preview stays on your device.'],
   context:['Choose what I see.','Give me one invitation and I can turn “the second one” into the exact time.'],
   spelling:['Check a spelling.','I can spot a likely match in text you choose. You decide whether to correct it.'],
   review:['Catch a change.','One word can reverse a reply. Compare the two readings and choose what you meant.'],
@@ -77,7 +77,7 @@ function LiveLesson({phone,result,accept}:{phone:boolean,result:string,accept:(s
   const [busy,setBusy]=useState(false)
   return <>
     {!enabled&&<div className="tourHint"><Video/><div><b>Live translation is off</b>
-      <p>{window.platform?.name==='Windows'?'Open a configured SignFlow Live session to translate with your webcam.':'Live ASL translation needs a connected SignFlow build.'} You can try the next lesson without a camera.</p>
+      <p>{window.platform?.name==='Windows'?'Enable live translation in SignFlow to translate with your webcam.':'Live ASL translation needs a connected SignFlow build.'} You can try the next lesson without a camera.</p>
     </div></div>}
     {!phone&&!busy&&!result&&!review.pending&&<PracticeSigns/>}
     <CameraPanel tour={phone?'phone':'camera'} busy={busy} setBusy={setBusy} replacing={false} abort={()=>{}}

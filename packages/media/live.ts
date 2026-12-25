@@ -2,13 +2,26 @@ const base='https://api.sign-speak.com/v1'
 const errors:Record<string,string>={
   budget:'Take allowance exhausted.',busy:'A take is reserved. Try again in about two minutes.',
   access:'Check your SignFlow access code.',origin:'This client is not registered.',
-  configuration:'Live recognition is not configured.',contract:'Unexpected session format.',
+  configuration:'Live recognition is not configured.',contract:'SignFlow received an invalid session. Check the Sign-Speak integration.',
+  provider:'Sign-Speak declined the session request. Check the provider key and account.',
+  unavailable:'SignFlow could not obtain a session. Check the connection to Sign-Speak.',
   quota_exceeded:'Sign-Speak quota reached.',insufficient_credits:'Sign-Speak credits exhausted.',
   waiting_timeout:'The queue timed out. Start a new take.',session_expired:'The session expired. Start a new take.',
   worker_error:'Recognition service interrupted. Try again.',hung_up:'The session ended. Start a new take.',
   rate_limited:'Too many requests. Wait before retrying.',NotAllowedError:'Camera access denied. Check camera permissions.',
   NotFoundError:'No camera found.',NotReadableError:'Camera unavailable or in use.',
   TimeoutError:'Connection timed out.',AbortError:'Take canceled.'
+}
+// Show only the failed step. Exceptions and response bodies can contain private
+// credentials, candidate addresses or the full session description.
+const setupFailures={
+  camera:'Could not open the camera. Check it with the local framing preview.',
+  session:'Could not reach the SignFlow session service.',
+  ice:'WebRTC could not use the ICE server settings supplied by Sign-Speak.',
+  offer:'WebRTC could not prepare the video connection.',
+  call:'Could not reach the Sign-Speak call service. Check network access.',
+  answer:'WebRTC could not use the connection details returned by Sign-Speak.',
+  admission:'The Sign-Speak connection did not open. Check that WebRTC is allowed on this network.'
 }
 export type Segment={start:number,end:number,text:string}
 type Hooks={
@@ -140,7 +153,8 @@ export class Live {
     const status=this.hooks.status
     window.addEventListener('pagehide',this.cancel)
     window.addEventListener('offline',this.offline)
-    this.timeout(60000,()=>this.fail('Setup timed out.'))
+    let stage:keyof typeof setupFailures='camera'
+    this.timeout(60000,()=>this.fail('Setup timed out. '+setupFailures[stage]))
     try{
       status('Waiting for camera permission')
       const stream=preview??await navigator.mediaDevices.getUserMedia({audio:false,video:{width:640,height:480,frameRate:30}})
@@ -149,21 +163,32 @@ export class Live {
       const [track]=stream.getVideoTracks()
       track.onended=()=>{if(this.media)this.fail('Camera disconnected.')}
       this.hooks.preview(stream)
-      status('Connecting to IRIS')
+      stage='session'
+      status('Requesting a session')
       const result=await fetch(origin+'/api/session',{method:'POST',signal,redirect:'error',headers:{Authorization:'Bearer '+code}})
-      const data=await result.json()
-      if(!result.ok)return this.fail(errors[data.error]||'Session unavailable. Retry later.')
+      const data=await result.json().catch(()=>null)
+      if(!data||typeof data!=='object')return this.fail(errors.contract)
+      if(!result.ok){
+        const code=data.error
+        if(origin==='app://signflow'&&['configuration','access'].includes(code))
+          return this.fail('Local session unavailable. Quit SignFlow from the tray and reopen it from Start.')
+        return this.fail(typeof code==='string'&&Object.hasOwn(errors,code)?errors[code]:errors.unavailable)
+      }
       if(typeof data.lease==='string')this.lease=data.lease
       if(this.closed())return this.cleanup()
       if(typeof data.secret!=='string'||!data.secret.trim()||!Array.isArray(data.ice))return this.fail(errors.contract)
       this.secret=data.secret
+      stage='ice'
       const pc=this.pc=new RTCPeerConnection({iceServers:data.ice})
+      stage='offer'
+      status('Preparing the video connection')
       const channel=this.channel=pc.createDataChannel('sign-speak-events')
       channel.onmessage=this.event
       channel.onopen=this.begin
       channel.onclose=()=>this.fail('Connection closed.')
       channel.onerror=()=>this.fail('Connection lost.')
-      pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')this.fail('Connection lost.')}
+      const peerFailed=()=>this.fail('Connection lost. Check that WebRTC is allowed on this network.')
+      pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')peerFailed()}
       pc.addTransceiver('audio',{direction:'recvonly'})
       pc.addTrack(track,stream)
       await pc.setLocalDescription(await pc.createOffer())
@@ -186,8 +211,8 @@ export class Live {
         try{
           const patch=await fetch(this.location,{method:'PATCH',signal,redirect:'error',body,
             headers:{Authorization:'Bearer '+this.secret,'Content-Type':'application/trickle-ice-sdpfrag'}})
-          if(!patch.ok&&pc.connectionState==='failed')this.fail('Connection lost.')
-        }catch{if(pc.connectionState==='failed')this.fail('Connection lost.')}
+          if(!patch.ok&&pc.connectionState==='failed')peerFailed()
+        }catch{if(pc.connectionState==='failed')peerFailed()}
         finally{sending=false;void sendMore()}
       }
       if(pc.iceGatheringState!=='complete')pc.onicecandidate=({candidate})=>{
@@ -195,6 +220,8 @@ export class Live {
         else if(candidate.candidate&&!offer.includes('a='+candidate.candidate))more.push(candidate)
         void sendMore()
       }
+      stage='call'
+      status('Connecting to IRIS')
       const response=await fetch(base+'/realtime/calls',{method:'POST',signal,redirect:'error',body:offer,
         headers:{Authorization:'Bearer '+this.secret,'Content-Type':'application/sdp'}})
       if(response.status!==201){
@@ -203,8 +230,9 @@ export class Live {
           const detail=await response.json().catch(()=>null)
           return this.fail(detail?.error?.code==='quota_exceeded'?errors.quota_exceeded:errors.rate_limited)
         }
-        return this.fail('Call setup failed.')
+        return this.fail('Sign-Speak could not start the video call (HTTP '+response.status+').')
       }
+      stage='answer'
       const url=new URL(response.headers.get('location')||'',base+'/realtime/calls')
       if(url.origin!==new URL(base).origin||url.username||url.password||!/^\/v1\/realtime\/calls\/[a-zA-Z0-9_-]+\/?$/.test(url.pathname))return this.fail('Missing call location.')
       this.location=url.href
@@ -213,9 +241,12 @@ export class Live {
       const sdp=await response.text()
       signal.throwIfAborted()
       await pc.setRemoteDescription({type:'answer',sdp})
+      stage='admission'
     }catch(e){
-      const name=(e as Error).name
-      this.fail(errors[name]||(!navigator.onLine?'Offline. Reconnect and retry.':'Could not connect. Check camera and network access.'))
+      const name=(e as Error)?.name
+      if(stage==='camera'&&Object.hasOwn(errors,name))return this.fail(errors[name])
+      if(!navigator.onLine)return this.offline()
+      this.fail(setupFailures[stage])
     }
   }
 }
