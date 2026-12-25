@@ -6,13 +6,15 @@ import {KeepTake,type ReviewController} from './review'
 import {framing} from '../core/writing'
 import type {FormCapture} from './form'
 declare const API_ORIGIN:string
-export const enabled=!!API_ORIGIN
+const localLive=!!window.platform?.localLive
+export const enabled=!!API_ORIGIN||localLive
+export const hosted=!!API_ORIGIN&&!localLive
 type Props=FormCapture & {
   review?:ReviewController,piece?:{a:number,b:number,revision:number},
-  mobileToken?:string,onDelta?:(s:string)=>void,onStatus?:(s:string)=>void,finishRequested?:boolean
+  tour?:'camera'|'phone',mobileToken?:string,onDelta?:(s:string)=>void,onStatus?:(s:string)=>void,finishRequested?:boolean
 }
 function release(s?:MediaStream){s?.getTracks().forEach(t=>t.stop())}
-export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,piece,mobileToken,onDelta,onStatus,finishRequested}:Props){
+export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,piece,tour,mobileToken,onDelta,onStatus,finishRequested}:Props){
   const video=useRef<HTMLVideoElement>(null)
   const live=useRef<Live>()
   const local=useRef<MediaStream>()
@@ -25,7 +27,29 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
   const [stream,setStream]=useState<MediaStream|null>(null)
   const [checking,check]=useState(false)
   const [cue,guide]=useState('')
-  const credential=mobileToken||code.trim()
+  const [remaining,setRemaining]=useState<number>()
+  useEffect(()=>{
+    if(!localLive||busy)return
+    let alive=true
+    let timer:ReturnType<typeof setTimeout>
+    const refresh=async()=>{
+      try{
+        clearTimeout(timer)
+        const response=await fetch('app://signflow/api/local/status',{method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(4000)})
+        if(!response.ok)throw Error()
+        const info=await response.json()
+        if(!alive)return
+        setRemaining(info.remaining)
+        timer=setTimeout(()=>setRemaining(-1),Math.max(0,info.expires-Date.now()))
+      }catch{if(alive)setRemaining(-1)}
+    }
+    void refresh()
+    window.addEventListener('focus',refresh)
+    window.addEventListener('signflow:allowance',refresh)
+    return ()=>{alive=false;clearTimeout(timer);window.removeEventListener('focus',refresh);window.removeEventListener('signflow:allowance',refresh)}
+  },[busy])
+  const locked=localLive&&(remaining===undefined||remaining<=0)
+  const credential=localLive?'local':mobileToken||code.trim()
   const blocked=review?.blocked&&!review.replacing
   function end(message:string){
     sequence.current++
@@ -77,7 +101,7 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
     }catch{if(id===sequence.current)end('Preview unavailable. Check camera access.')}
   }
   function start(){
-    if(live.current||!credential||blocked)return
+    if(!enabled||live.current||!credential||blocked||locked)return
     const camera=local.current
     local.current=undefined;check(false)
     setBusy(true)
@@ -96,17 +120,28 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
         if(value)onText(value)
       },failed:fail})
     live.current=take
-    void take.start(API_ORIGIN,credential,camera)
+    void take.start(localLive?'app://signflow':API_ORIGIN,credential,camera)
   }
-  return <div className="capture">
-    <b>Live camera → IRIS</b>
-    <p>With everyone’s permission, start a take to share camera video with Sign-Speak for translation. No microphone. Their terms allow training. Keep your face, hands and torso visible.</p>
-    {!busy&&!mobileToken&&<input type="password" autoComplete="off" aria-label="SignFlow access code" placeholder="SignFlow access code" value={code} onChange={e=>setCode(e.target.value)}/>}
-    {!mobileToken&&<PhoneWriter code={checking||blocked?'':code} busy={busy} setBusy={setBusy}
+  return <div className="capture" data-active={busy||checking}>
+    {!tour&&<b>Live camera → IRIS</b>}
+    {localLive&&!busy&&<div className="takeCount" role="note">
+      {remaining===undefined?'Checking your live session…':remaining<0?'Live session unavailable. Quit SignFlow Live from the tray, then reopen it from Start.':remaining===0?'No live takes left. You can still check framing and use the practice lessons.':remaining+(remaining===1?' live take left':' live takes left')+' · Framing is free'}
+    </div>}
+    {enabled&&!busy&&<p>Start only with everyone’s permission. Sign-Speak receives video for translation and may use it for training. No microphone.</p>}
+    {hosted&&!busy&&!mobileToken&&<input type="password" autoComplete="off" aria-label="SignFlow access code" placeholder="SignFlow access code" value={code} onChange={e=>setCode(e.target.value)}/>}
+    {hosted&&tour!=='camera'&&!mobileToken&&<PhoneWriter code={checking||blocked?'':code} busy={busy} setBusy={setBusy}
       abort={()=>{review?.cancel();abort()}} onBegin={()=>review?.begin()} onDelta={s=>review?.delta(s,'phone')}
       onText={s=>{const value=review?review.finish(s,'phone',[],piece):s;if(value)onText(value)}}/>}
-    <div className="localCamera">
-    {review&&<KeepTake review={review} disabled={busy}/>}
+    {tour!=='phone'&&<div className="localCamera">
+    {review&&enabled&&(tour?<details><summary>Optional replay</summary><KeepTake review={review} disabled={busy}/></details>:<KeepTake review={review} disabled={busy}/>)}
+    {tour==='camera'&&!stream&&!busy&&<div className="framingGuide" aria-hidden="true">
+      <svg viewBox="0 0 112 82" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round">
+        <path d="M5 19V6H20M92 6h15v13M107 63v13H92M20 76H5V63" stroke="#de672f"/>
+        <circle cx="56" cy="28" r="13"/><path d="M32 70v-7q0-15 24-15t24 15v7M18 55l4 8 10 4m62-12-4 8-10 4"/>
+        <path d="M14 48v-8m5 8V36m5 12v-9m74 9v-8m-5 8V36m-5 12v-9"/>
+      </svg>
+      <span>Keep your face, hands and upper body in view.</span>
+    </div>}
     {stream&&<div className="frame"><video autoPlay muted playsInline ref={video} style={{transform:mirror?'scaleX(-1)':'none'}}/></div>}
     <div className="cameraState">
     <p role="status">{status}</p>
@@ -114,12 +149,12 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
     {interim&&!stable&&<p className="latest">Provisional · {interim.slice(-180)}</p>}
     <div className="row">
       {busy?<><button className="primary" disabled={!status.startsWith('Signing')} onClick={()=>live.current?.stop()}><Square/>Finish</button><button onClick={cancel}>Cancel</button></>:
-        <><button className="primary" disabled={!credential||blocked||checking&&!stream} onClick={start}><Camera/>{replacing||review?.replacing?'Sign replacement':'Start take'}</button>
-        {checking?<button onClick={()=>end('Preview closed')}>Close preview</button>:<button disabled={blocked} onClick={preview}>Check framing locally</button>}</>}
+        <>{enabled&&<button className="primary" disabled={!credential||blocked||checking&&!stream||locked} onClick={start}><Camera/>{replacing||review?.replacing?'Sign replacement':'Start take'}</button>}
+        {checking?<button onClick={()=>end('Preview closed')}>Close preview</button>:<button className={enabled?'':'primary'} disabled={blocked} onClick={preview}>Check framing locally</button>}</>}
       <button onClick={()=>setMirror(!mirror)} aria-pressed={mirror}><FlipHorizontal/>Mirror</button>
-      <label><input type="checkbox" checked={stable} onChange={()=>setStable(!stable)}/>Final only</label>
+      {enabled&&!tour&&<label><input type="checkbox" checked={stable} onChange={()=>setStable(!stable)}/>Final only</label>}
     </div></div>
     {help&&!busy&&<button className="link" onClick={help}>Camera permission help</button>}
-    </div>
+    </div>}
   </div>
 }

@@ -108,6 +108,7 @@ try {
     await status('Translation ready')
   }
   await p.goto(origin+'/try')
+  await click('Skip tour')
   await click('Live IRIS')
   assert.equal(await draft.inputValue(),'')
   await p.getByLabel('SignFlow access code').fill('test-access')

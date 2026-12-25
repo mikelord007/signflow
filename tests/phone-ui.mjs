@@ -95,6 +95,7 @@ try{
   const writer=await open(false),phone=await open(true)
   const emit=(type,text)=>phone.evaluate(e=>fixture.peers.at(-1).emit(e),{type,text,item_id:'sample'})
   const end=()=>phone.waitForFunction(()=>fixture.tracks.at(-1).readyState==='ended')
+  await click(writer,'Skip tour')
   await click(writer,'Live IRIS')
   await writer.getByLabel('SignFlow access code').fill(access)
   const draft=writer.getByLabel('Your draft')

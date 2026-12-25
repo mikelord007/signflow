@@ -4,6 +4,10 @@
 
 Review an English draft, resolve a reference from context you choose, correct just one sentence and insert the result without sending it. This repository contains the shared React editor, a Chrome MV3 side panel, a Windows overlay, a practice website and a Node session service.
 
+### Start with the guided tour
+
+**SignFlow 0.3.0** introduces webcam signing, selected context, spelling suggestions, meaning review and insertion one step at a time. Choose **Quick tour** to start again. The [first-run guide](docs/onboarding.md) includes three starter signs, setup for a private Windows live session and the distinction between the live launcher and offline packages.
+
 ### Try it locally
 
 Use Node 22.14 or newer and npm. Run these commands from the project root.
@@ -13,7 +17,7 @@ npm ci
 npm run dev
 ```
 
-Open [the inbox](http://127.0.0.1:4173/try) or [the homepage](http://127.0.0.1:4173/). The default build runs scripted practice without a camera, API account or credits. You can also open `release/SignFlow-0.2.0-Practice.html` directly after building. Rebuild after changes.
+Open [the inbox](http://127.0.0.1:4173/try) or [the homepage](http://127.0.0.1:4173/). The default build runs scripted practice without a camera, API account or credits. You can also open `release/SignFlow-0.3.0-Practice.html` directly after building. Rebuild after changes.
 
 Turn on **Use context**, click the highlighted time and choose **Re-sign last sentence** to simulate a correction. Try **Undo**, **Redo** and **Insert into Maya’s reply**. Choose **AI prompt** to compare two pinned products. [Judge guide](docs/judges.md)
 
@@ -36,7 +40,7 @@ npm run package:win
 
 **Chrome** — Extract the ZIP. Visit `chrome://extensions`, enable Developer mode if permitted and choose **Load unpacked**. Select the folder containing manifest.json. Focus a plain text field, click the toolbar action and choose **Target field**. Type or paste a draft, or choose the explicitly scripted example in an offline build. Select ordinary page text for context and approve each pin. Invoke the toolbar action on each new tab. Remove the extension from the same extensions page.
 
-**Windows** — The unsigned per-user setup creates a Start menu shortcut and uninstall entry. Focus a supported Windows Edit field, press Ctrl+Shift+Space and check the destination before inserting. Remap the shortcut in Settings. Quit from the tray before upgrading or removing it through Installed apps. Use Copy for rich editors or whenever target validation fails.
+**Windows** — The unsigned per-user setup creates a Start menu shortcut and uninstall entry. Focus a supported Windows Edit field, quickly tap Caps Lock twice and check the destination before inserting. Remap the shortcut in Settings. Quit from the tray before upgrading or removing it through Installed apps. Use Copy for rich editors or whenever target validation fails.
 
 ### Enable connected camera builds
 
@@ -48,6 +52,6 @@ npm run package:win
 
 ### Scope
 
-This preview uses npm, esbuild and direct NSIS packaging to support a locally available Windows toolchain. One TypeScript project shares code across clients. Context resolution is conservative and template-based. The browser snapshot is a local reference with manual masking and transcription. No continuous monitoring, remote writing model or batch video fallback is implemented. Real IRIS WebRTC and avatar generation were exercised with synthetic input in an isolated harness. The production endpoint, consented human signing, macOS, physical phones and installed Windows app remain unverified. The Windows renderer could not launch under this host’s restricted token.
+This preview uses npm, esbuild and direct NSIS packaging to support a locally available Windows toolchain. One TypeScript project shares code across clients. Context resolution is conservative and template-based. The browser snapshot is a local reference with manual masking and transcription. No continuous monitoring, remote writing model or batch video fallback is implemented. Real IRIS WebRTC and avatar generation were exercised with synthetic input in an isolated harness. The production endpoint, consented human signing, macOS, physical phones and installed Windows app remain unverified. A Windows 0.2.0 install opened successfully outside the restricted shell. Native field tests passed, but automatic focus restoration sometimes failed. Use Copy when a destination cannot be verified.
 
 See the [Chrome listing kit](docs/store.md), [release log](docs/release.md) and [contest materials](docs/submission.md).

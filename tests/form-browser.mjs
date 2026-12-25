@@ -158,6 +158,7 @@ try{
     await run(buttonExpr(name)+'.click()')
     await wait(140)
   }
+  if(await run('!!'+buttonExpr('Skip tour')))await panelClick('Skip tour')
   if(await run('!!'+buttonExpr('Support form')))await panelClick('Support form')
   if(await run('!!'+buttonExpr('Use scripted support example'))){
     await panelClick('Use scripted support example')

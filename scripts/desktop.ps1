@@ -48,13 +48,19 @@ New-Item -ItemType Directory -Path $appDir | Out-Null
 foreach ($asset in 'index.html','icon.ico','app.js','style.css','inter.woff2','licenses.txt') {
     Copy-Item -LiteralPath "$built\$asset" -Destination $appDir
 }
-foreach ($file in 'guard.cjs','main.cjs','preload.cjs','start.cjs','package.json') {
+foreach ($file in 'guard.cjs','shortcuts.cjs','local-proxy.cjs','main.cjs','preload.cjs','start.cjs','package.json') {
     Copy-Item -LiteralPath "$src\$file" -Destination $appDir
 }
 $common = @('/nologo','/platform:x64','/target:exe','/optimize+',"/r:$fw\WPF\WindowsBase.dll",
             "/r:$fw\WPF\UIAutomationClient.dll","/r:$fw\WPF\UIAutomationTypes.dll")
 & "$fw\csc.exe" @common "/out:$appDir\SignFlowTarget.exe" "$src\Target.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile native field adapter.' }
+& "$fw\csc.exe" @common "/out:$appDir\SignFlowCaps.exe" "$src\Caps.cs"
+if ($LASTEXITCODE -ne 0) { throw 'Could not compile Caps Lock shortcut.' }
+& "$fw\csc.exe" @common "/out:$work\CapsTest.exe" /main:CapsTests "$src\Caps.cs" "$root\tests\caps.cs"
+if ($LASTEXITCODE -ne 0) { throw 'Could not compile Caps Lock tests.' }
+& "$work\CapsTest.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Caps Lock shortcut tests failed.' }
 & "$fw\csc.exe" @common /r:System.Windows.Forms.dll "/out:$work\DesktopTest.exe" /main:DesktopTargetTests "$src\Target.cs" "$root\tests\desktop-target.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile native tests.' }
 & "$work\DesktopTest.exe"

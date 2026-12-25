@@ -3,7 +3,8 @@ const { contextBridge, ipcRenderer } = require('electron')
 const invoke = (method, arg) => ipcRenderer.invoke('signflow:' + method, arg)
 contextBridge.exposeInMainWorld('platform', {
   name: 'Windows',
-  version: '0.2.0',
+  localLive: process.argv.includes('--signflow-local-mode'),
+  version: '0.3.0',
   target: () => invoke('target'),
   insert: text => invoke('insert', text),
   reset: () => { void invoke('reset') },

@@ -1,0 +1,94 @@
+.sfLesson{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  container-type:inline-size;
+  gap:10px;
+  width:100%;
+  color:var(--ink);
+  font:14px/1.46 Inter,Arial,sans-serif;
+  letter-spacing:-.012em;
+  overflow-wrap:anywhere;
+  text-align:left;
+}
+.sfLesson .ls-paper,.sfLesson .ls-result{
+  display:grid;
+  gap:10px;
+  min-width:0;
+  padding:13px 15px;
+  border:1px solid var(--line);
+  border-radius:15px;
+  background:white;
+}
+.sfLesson .ls-result{gap:6px;background:#f3f7f4;font-size:15px}
+.sfLesson .ls-result[data-done=true]{background:var(--soft);border-color:#b6d9ca}
+.sfLesson .ls-top,.sfLesson .ls-line,.sfLesson .ls-options{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  gap:8px;
+}
+.sfLesson .ls-caption,.sfLesson .ls-person,.sfLesson .ls-private,.sfLesson .ls-times div{
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.sfLesson .ls-caption{
+  font-weight:650;
+  font-size:11px;
+  line-height:1.5;
+  color:var(--green);
+  text-transform:uppercase;
+  letter-spacing:.075em;
+}
+.sfLesson .ls-warn{color:#994323}
+.sfLesson svg.lucide{width:16px;height:16px}
+.sfLesson p,.sfLesson dl,.sfLesson dd{font:inherit;margin:0;color:inherit}
+.sfLesson .ls-person>span,.sfLesson .ls-times b{
+  display:grid;
+  place-items:center;
+  background:var(--soft);
+  color:var(--green);
+  font-size:13px;
+  font-weight:650;
+  border-radius:50%;
+  width:38px;
+  height:38px;
+  flex:none;
+}
+.sfLesson .ls-line+.ls-line{padding-top:10px;border-top:1px solid var(--line)}
+.sfLesson .ls-line+.ls-line .ls-person>span{background:#ffead9;color:#85401c}
+.sfLesson .ls-times{display:grid;gap:2px}
+.sfLesson .ls-times div{border-radius:7px;padding:4px 7px 4px 0;width:fit-content}
+.sfLesson .ls-times b{width:24px;height:24px;font-size:12px}
+.sfLesson .ls-times [data-linked=true]{background:#ffedda}
+.sfLesson .ls-times [data-linked=true] b{background:#f9c799;color:#733818}
+.sfLesson mark{
+  background:#ffe3c7;
+  color:#582b13;
+  border-radius:4px;
+  padding:1px 3px;
+  box-decoration-break:clone;
+  -webkit-box-decoration-break:clone;
+}
+.sfLesson .ls-result[data-done=true] mark{background:#c4e9d7;color:#09483b}
+.sfLesson button{font-size:13px;line-height:1.35;padding:8px 11px;min-height:38px;gap:6px}
+.sfLesson .ls-action,.sfLesson button[aria-pressed=true]{background:var(--green);color:white;border-color:var(--green)}
+.sfLesson .ls-action:hover:not(:disabled),.sfLesson button[aria-pressed=true]:hover{background:var(--ink);border-color:var(--ink)}
+.sfLesson .ls-action:disabled{opacity:1;background:#e8efec;color:#4b635e;border-color:#dfe7e1}
+.sfLesson .ls-options button{flex:1}
+.sfLesson dl{display:grid;gap:5px}
+.sfLesson dl div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;font-size:13px}
+.sfLesson dt{color:var(--muted)}
+.sfLesson dd{font-weight:620}
+@container (max-width:330px){
+  .sfLesson .ls-paper,.sfLesson .ls-result{padding:10px;gap:7px}
+  .sfLesson .ls-caption{font-size:10px;letter-spacing:.045em;gap:5px}
+  .sfLesson .ls-person>span{width:29px;height:29px}
+  .sfLesson button{padding:7px 9px}
+  .sfLesson .ls-line,.sfLesson .ls-top{gap:5px}
+}
+@media (prefers-reduced-motion:no-preference){
+  .sfLesson .ls-result[data-done=true] mark{animation:sfLessonSource .35s ease-out}
+  @keyframes sfLessonSource{from{background:#ffd8b1}}
+}

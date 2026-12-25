@@ -1,6 +1,7 @@
 import {useState,useRef,useEffect} from 'react'
 import {Undo2,Redo2,RotateCcw,ArrowRight,Mail,MessagesSquare,Check,Copy,Link2,Pin,Reply,ArrowDownLeft,ScanText,ChevronDown,Pencil,ShieldCheck,Hand,Trash2,MousePointer2,Eye,Video,RefreshCw,Monitor} from 'lucide-react'
 import {compose,direct,History,times,pin,replace,changes,comparison,invitation,correction,type Draft,type Evidence} from '../core/draft'
+import {Tour,firstVisit} from './tour'
 import {Brand,Mark,Avatar,IconButton} from './brand'
 import {CameraPanel,enabled} from './camera'
 import {ReviewPanel,useReview} from './review'
@@ -16,14 +17,22 @@ const mailbox=[
 ]
 const products=['Pine Headphones · $129.99','Cove Headphones · $159.00']
 type Interval={a:number,b:number,revision:number}
-function Settings({app}:{app:Platform}){
+function Settings({app,current,update}:{app:Platform,current:string,update:(v:string)=>void}){
   const [keys,setKeys]=useState('')
+  useEffect(()=>{setKeys(current)},[current])
   const [info,notify]=useState('')
-  useEffect(()=>{app.currentShortcut?.().then(value=>{setKeys(value);if(!value)notify('Shortcut unavailable. Choose another.')})},[])
+  async function save(value:string){
+    if(!await app.shortcut?.(value)){notify('Unavailable. Try another shortcut.');return}
+    const active=await app.currentShortcut?.()||value
+    setKeys(active);update(active);notify('Saved.')
+  }
   return <details><summary>Settings & privacy · v{app.version}</summary>
-    {app.shortcut&&<><p>Use Ctrl + Shift or Alt + a key. Try Ctrl+Shift+Space.</p>
+    {app.shortcut&&<><p>Active shortcut · {current||'Unavailable'}</p>
+      <p>Double Caps Lock checks only the Caps Lock key while SignFlow runs. Use a custom shortcut to turn this off.</p>
+      <button onClick={()=>save('Double Caps Lock')}>Use Double Caps Lock</button>
+      <p>Or try Ctrl+Shift+Space.</p>
       <div className="row"><input value={keys} aria-label="Global shortcut" onChange={e=>setKeys(e.target.value)}/>
-      <button onClick={async()=>notify(await app.shortcut!(keys)?'Saved.':'Unavailable. Try another shortcut.')}>Save shortcut</button></div>
+      <button onClick={()=>save(keys)}>Save shortcut</button></div>
       <p role="status">{info}</p></>}
     <p>Drafts and context stay in memory. Saved spellings and preferences stay on this device until removed. Review recordings are temporary. Phone pairing relays text through SignFlow. Confirmed ASL requests share only the preview with Sign-Speak through SignFlow. Clear them before sharing your screen. Inserting shares text with the destination. Copy puts it on the system clipboard.</p>
     <p>{enabled?'Starting a take sends video to Sign-Speak. Their terms permit training. Stop closes your camera. Clearing a draft cannot delete provider records.':'Live recognition is not configured in this preview. Edit and insert text locally.'}</p>
@@ -92,8 +101,25 @@ export function Workspace(){
   const [reset,setReset]=useState(0)
   const [live,setLive]=useState(!window.platform?false:enabled)
   const app=window.platform
+  const [tour,open]=useState(firstVisit)
+  const [shortcut,update]=useState('')
+  const [warning,warn]=useState('')
+  const take=useRef<(s:string)=>boolean>()
+  useEffect(()=>{
+    const refresh=()=>app?.currentShortcut?.().then(update).catch(()=>update(''))
+    refresh()
+    window.addEventListener('focus',refresh)
+    return ()=>window.removeEventListener('focus',refresh)
+  },[app])
+  function launchTour(){
+    if(document.querySelector('.capture[data-active=true], .phoneWriter.isActive')){
+      warn('Close the preview or finish your take before starting the tour.');return
+    }
+    warn('');open(true)
+  }
+  const tourButton=<button className="link tourButton" onClick={launchTour}>Quick tour</button>
   return <div id="workspace" className={'workspace '+(app?'panel':'demo')}>
-    {app?<><header className="panelHeader"><Brand/><small>{app.name}</small></header>
+    {app?<><header className="panelHeader"><Brand/>{tourButton}</header>
       <div className="tabs"><button aria-pressed={!form} onClick={()=>setForm(false)}>Dictation</button>
         <button aria-pressed={form} onClick={()=>setForm(true)}>Support form</button></div></>:
     <div className="bar">
@@ -104,16 +130,20 @@ export function Workspace(){
         <button aria-pressed={form} onClick={()=>setForm(true)}>Support form</button>
       </div>
       <div className="row">
+      {tourButton}
       {enabled&&<button className="link" onClick={()=>setLive(!live)}><Video/>{live?'Practice':'Live IRIS'}</button>}
       <button className="link" onClick={()=>setReset(reset+1)}><RotateCcw/>Reset</button>
       </div>
     </div>}
-    {form?<FormSession key={String(live)+reset} {...{app,live}}/>:<Session key={String(compare)+live+reset} {...{app,compare,live}}/>}
-    {app&&<Settings app={app}/>}
+    {warning&&<p role="status" className="notice">{warning}</p>}
+    {form?<FormSession key={String(live)+reset} {...{app,live}}/>:<Session key={String(compare)+live+reset} {...{app,compare,live,shortcut,take}}/>}
+    {app&&<Settings app={app} current={shortcut} update={update}/>}
+    {tour&&<Tour shortcut={shortcut} close={()=>{open(false);window.dispatchEvent(new Event('signflow:allowance'))}}
+      acceptDraft={live&&!form?s=>take.current?.(s)??false:undefined}/>}
   </div>
 }
 
-function Session({app,compare,live}:{app?:Platform,compare:boolean,live:boolean}){
+function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean,live:boolean,shortcut:string,take:{current?: (s:string)=>boolean}}){
   const review=useReview()
   const sample=!app&&!live
   const [history]=useState(()=>{const h=new History();if(sample)h.reset(direct(compare?comparison:invitation));return h})
@@ -159,6 +189,13 @@ function Session({app,compare,live}:{app?:Platform,compare:boolean,live:boolean}
     else{setCorrected('');setOriginal(s);commit(compose(s,context))}
     setDone(false)
   }
+  useEffect(()=>{
+    take.current=s=>{
+      if(!editable||done||history.current.text.trim())return false
+      receive(s);return true
+    }
+    return ()=>{take.current=undefined}
+  })
   const slots=(number:number)=>mailbox[number].map((t,i)=>(i+1)+'. '+t).join('\n')
   const sources=(n:number)=>[...times('Maya',slots(n===2?0:n)),...(n===2?times('Kai',slots(2)):[])]
   function redraw(){
@@ -298,7 +335,7 @@ function Session({app,compare,live}:{app?:Platform,compare:boolean,live:boolean}
     <section className="editor" aria-label="SignFlow editor">
       {app?<><div className="target">
         <b><MousePointer2/> {destination||'Choose a destination'}</b>
-        <p>{app.name==='Chrome'?'Focus a text field, open SignFlow from the toolbar, then target the field.':'Focus a plain Windows text box and press your shortcut. The default is Ctrl+Shift+Space.'}</p>
+        <p>{app.name==='Chrome'?'Focus a text field, open SignFlow from the toolbar, then target the field.':shortcut==='Double Caps Lock'?'Focus a plain Windows text field and tap Caps Lock twice.':shortcut?'Focus a plain Windows text field and press '+shortcut+'.':'Set an available shortcut in Settings & privacy.'}</p>
         <button onClick={aim} disabled={!editable}>{app.name==='Windows'?'Check captured field':destination?'Retarget field':'Target field'}</button>
         </div>
         <details><summary>Context {used?'· '+context.length+' details':'· off'}</summary>

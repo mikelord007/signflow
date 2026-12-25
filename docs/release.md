@@ -1,6 +1,6 @@
 # SignFlow release record
 
-See [0.2.0 follow-up and release checks](follow-up.md) for the current private preview. The following record documents the earlier 0.1.0 build at `98e64c3`.
+See the [0.3.0 onboarding and local Windows setup](onboarding.md) and [0.2.0 follow-up and release checks](follow-up.md). The following record documents the earlier 0.1.0 build at `98e64c3`.
 
 ## SignFlow 0.1.0
 

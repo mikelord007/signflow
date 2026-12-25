@@ -1,0 +1,39 @@
+# SignFlow 0.3.0 · First run
+
+Open SignFlow Live on Windows, the Chrome panel, or the practice inbox at `/try`. The greeting appears on the first visit. **Skip tour** and **Open editor** remember completion for this client. **Quick tour** reopens it. The homepage stays accessible without a modal. Tour examples never read your screen or insert text into another app.
+
+1. **Try the camera.** Choose a practice sign. Check framing locally with everyone’s permission. With a live connection, choose **Start take**, wait for **Signing**, sign, then choose **Finish**. Live recognition sends video directly to Sign-Speak, which permits training. Audio is never captured. The practice choice stays on-device and does not hint the answer to IRIS. A take can count even if canceled or unsuccessful. Local preview uses no takes.
+2. **Use selected context.** Resolve “the second one” using a fictional invitation. In the real editor, select a passage in Chrome or supply specific details in Windows. Nothing automatically scans every window.
+3. **Check a spelling.** Compare Myra with Maira in a sample email and choose one. Spelling changes require approval. Remembering a spelling is a separate action in the editor.
+4. **Review meaning.** A simulated disagreement demonstrates why “can” and “can’t” need review. Live comparisons depend on suitable provisional and final text.
+5. **Insert once.** Try the practice field. On Windows, focus a supported plain field and tap Caps Lock twice quickly. Each press must be short, with roughly 25–350 ms between taps. The watcher polls only the Caps Lock key. It does not intercept keystrokes, block normal toggles or type into other apps. Ctrl+Shift+Space also works if available. Setting a custom shortcut stops the Caps watcher. Only one instance can own it. Chrome uses its toolbar action and browser shortcut.
+6. **Explore other tools.** Try forms, missing thoughts, pinned comparisons and contact preferences. On hosted builds, try a paired phone and a confirmed avatar request. With live dictation active and an empty editor, **Use in editor** brings over the tour result. No tour text is stored after closing.
+
+## Practice ASL
+
+Use your preferred hand. For an easy first phrase, try **Yes, thank you**. Pause briefly between signs. Review the meaning of the English result. A matching translation does not establish signing proficiency.
+
+- [Hello · ASL University](https://www.lifeprint.com/asl101/pages-signs/h/hello.htm) shows a natural side-to-side greeting.
+- [Yes · ASL University](https://www.lifeprint.com/asl101/pages-signs/y/yes.htm) shows a fist nodding at the wrist.
+- [Thank you · ASL University](https://www.lifeprint.com/asl101/pages-signs/t/thankyou.htm) shows a flat hand moving from near the lips toward the other person.
+
+## Private Windows live preview
+
+The regular offline installer and local practice HTML cannot translate webcam video. The local owner launcher is separate and uses a protected loopback broker. It needs Node 22.14+, this trusted checkout, a private provider key, a confirmed provider spending ceiling without additional allocations, a positive general take allowance and a durable local ledger. Keep the checkout and Node at their original paths. Do not share the local launcher or credentials.
+
+From PowerShell 7 on Windows, after configuring the private environment as described in the README, use the following commands.
+
+```powershell
+npm run check
+npm run package:win
+./scripts/install-local.ps1 -CheckOnly
+./scripts/install-local.ps1 -Install
+```
+
+Open **SignFlow Live** from Start. The separate shortcut and profile preserve an existing installation. The key stays in the checkout-side Node process. The app receives a short-lived local capability over a private pipe. It can check the remaining general allowance, mint a one-use credential and release its reservation. No avatar or phone routing is available in local mode. Access lasts up to one hour. Quit the live app through its tray menu and reopen it from Start to renew. Restarting does not refill the allowance. A second instance may own the fallback shortcut.
+
+To remove the local preview, quit it through the tray and run `./scripts/install-local.ps1 -Uninstall`. The separately installed SignFlow application, preferences and ledger are retained.
+
+## Verification
+
+Run `node tests/tour-ui.mjs` for first run, repeat visits, synthetic capture, cancellation, late events, draft handoff, practice prompts and optional lessons at 320 pixels. Run `node --test tests/desktop-local.test.mjs tests/caps.test.mjs` for the local session bridge and shortcut lifecycle. Packaging also runs native gesture timing tests. The browser tests use synthetic media and stubbed service calls. Confirm physical webcam behavior and real key timing with the owner. A Windows destination losing focus can block insertion. Check the field and use Copy if that happens.

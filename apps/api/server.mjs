@@ -72,6 +72,16 @@ export function server(env,request=fetch){
     const reply=(status,data)=>res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(data))
     try{
       const path=new URL(req.url,'http://internal').pathname
+      if(env.SIGNFLOW_LOCAL_ONLY==='yes'){
+        if(req.headers.host!=='127.0.0.1:'+req.socket.localPort||req.socket.remoteAddress!=='127.0.0.1'||
+          req.headers.origin!=='app://signflow'||req.method!=='POST'||
+          !['/api/session','/api/session/release','/api/local/status'].includes(req.url))return reply(403,{error:'origin'})
+        if(path==='/api/local/status'){
+          if(access(req.headers.authorization)!=='general')return reply(401,{error:'access'})
+          const {used}=db.prepare("SELECT count(*) used FROM uses WHERE pool='general'").get()
+          return reply(200,{remaining:Math.max(0,Number(env.SIGNFLOW_TAKES)-used)})
+        }
+      }
       if(path==='/api/phone')return await phone.handle(req,res)
       if(path==='/health')return reply(200,{ok:true})
       const avatar=path==='/api/avatar'
@@ -142,7 +152,7 @@ export function server(env,request=fetch){
         }
       }
       if(req.method!=='GET')return reply(405,{error:'method'})
-      const name=['/','/try','/try/','/v0.1.0/try','/v0.2.0/try','/phone','/support','/privacy'].includes(path)?'index.html':path.slice(1)
+      const name=['/','/try','/try/','/v0.1.0/try','/v0.2.0/try','/v0.3.0/try','/phone','/support','/privacy'].includes(path)?'index.html':path.slice(1)
       if(!/^[\w.-]+\.(html|js|css|woff2|png|svg|txt)$/.test(name)||!existsSync('dist/web/'+name))return reply(404,{error:'missing'})
       const type={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.woff2':'font/woff2','.png':'image/png','.svg':'image/svg+xml','.txt':'text/plain'}
       res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.sign-speak.com "+(env.SIGNFLOW_ORIGIN||'')+"; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")

@@ -1,0 +1,251 @@
+// Fresh /try visits with a synthetic canvas track and a mocked RTC peer.
+// All HTTP requests, including the provider's SDP endpoint, stay in Playwright.
+import assert from 'node:assert/strict'
+import {chromium} from 'playwright'
+import {existsSync,mkdirSync,readFileSync} from 'node:fs'
+import {resolve} from 'node:path'
+import {bundle} from '../scripts/bundle.mjs'
+
+const origin='https://tour.invalid'
+const calls='https://api.sign-speak.com/v1/realtime/calls'
+const css=['style','review','form','phone','lessons','tour'].map(name=>readFileSync('packages/ui/'+name+'.css','utf8')).join('\n')
+const script=Buffer.from(await bundle(true,origin))
+const chrome='C:/Program Files/Google/Chrome/Application/chrome.exe'
+mkdirSync('.work',{recursive:true})
+process.env.TMP=process.env.TEMP=process.env.TMPDIR=resolve('.work')
+const browser=await chromium.launch({headless:true,
+  executablePath:process.env.CHROME_PATH||(existsSync(chrome)?chrome:undefined),
+  args:['--disable-background-networking','--disable-accelerated-2d-canvas','--disable-gpu']})
+try{
+  const p=await browser.newPage({serviceWorkers:'block',viewport:{width:320,height:650},reducedMotion:'reduce'})
+  p.setDefaultTimeout(4500)
+  const errors=[],deleted=[],released=[]
+  let sessions=0
+  p.on('pageerror',err=>errors.push(err.message))
+  await p.route('**/*',route=>{
+    const req=route.request(),url=req.url(),method=req.method()
+    const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Expose-Headers':'Location',
+      'Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'POST, DELETE'}
+    if(method==='OPTIONS')return route.fulfill({status:204,headers})
+    if(url===origin+'/'||url===origin+'/try')return route.fulfill({contentType:'text/html',body:
+      '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link href="/style.css" rel="stylesheet"><div id="root"></div><script src="/app.js"></script>'})
+    if(url===origin+'/style.css')return route.fulfill({contentType:'text/css',body:css})
+    if(url===origin+'/app.js')return route.fulfill({contentType:'text/javascript',body:script})
+    if(url===origin+'/inter.woff2')return route.fulfill({path:'node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'})
+    if(url===origin+'/api/session'&&method==='POST'){
+      if(req.headers().authorization!=='Bearer tour-test'||req.postData())errors.push('Unexpected session payload')
+      sessions++
+      return route.fulfill({json:{secret:'test-'+sessions,ice:[],lease:'lease-'+sessions}})
+    }
+    if(url===calls&&method==='POST')return route.fulfill({status:201,headers:{...headers,Location:calls+'/tour_'+sessions},body:'mock-answer'})
+    if(method==='DELETE'&&url.startsWith(calls+'/tour_')){
+      deleted.push(url)
+      return route.fulfill({status:200,headers,json:{deleted:true}})
+    }
+    if(url===origin+'/api/session/release'&&method==='POST'){
+      released.push(req.headers().authorization)
+      return route.fulfill({status:204})
+    }
+    errors.push('Unexpected request '+url)
+    return route.abort()
+  })
+  await p.addInitScript(()=>{
+    const f=window.fixture={tracks:[],peers:[]}
+    navigator.mediaDevices.getUserMedia=async options=>{
+      if(options.audio!==false||!options.video)throw Error('Expected video only')
+      const canvas=document.createElement('canvas')
+      const stream=canvas.captureStream(5)
+      canvas.getContext('2d').fillRect(0,0,300,150)
+      f.tracks.push(stream.getVideoTracks()[0])
+      return stream
+    }
+    window.RTCPeerConnection=class {
+      iceGatheringState='complete'
+      sent=[]
+      constructor(){f.peers.push(this)}
+      createDataChannel(){
+        return this.channel={readyState:'open',send:data=>this.sent.push(JSON.parse(data).type),
+          close:()=>{this.channel.readyState='closed'}}
+      }
+      addTransceiver(){}
+      addTrack(){}
+      async createOffer(){return {type:'offer',sdp:'mock-offer'}}
+      async setLocalDescription(desc){this.localDescription=desc}
+      async setRemoteDescription(){
+        this.channel.onopen()
+        this.emit({type:'session.created',session:{status:'active'}})
+      }
+      emit(event){this.channel.onmessage({data:JSON.stringify(event)})}
+      close(){this.closed=true}
+    }
+  })
+
+  const tour=p.getByRole('dialog')
+  const button=name=>tour.getByRole('button',{name,exact:true})
+  const click=name=>button(name).click()
+  const status=text=>tour.locator('.cameraState [role=status]').filter({hasText:text}).waitFor()
+  const text=value=>tour.getByText(value,{exact:true}).waitFor()
+  const emit=(type,value)=>p.evaluate(data=>fixture.peers.at(-1).emit(data),{type,item_id:'one',text:value})
+  const reopen=()=>p.getByRole('button',{name:'Quick tour',exact:true}).click()
+  const closed=()=>tour.waitFor({state:'detached'})
+  const ready=()=>p.locator('#workspace').waitFor()
+  const fit=async()=>{
+    await p.evaluate(()=>document.fonts.ready)
+    const problems=await tour.evaluate(el=>[el,el.querySelector('.tourBody'),el.querySelector('.tourFoot')].filter(node=>{
+      const r=node.getBoundingClientRect()
+      return r.left<-.5||r.right>innerWidth+.5||r.top<-.5||r.bottom>innerHeight+.5||node.scrollWidth>node.clientWidth+1
+    }).map(node=>node.className))
+    assert.deepEqual(problems,[],await tour.locator('h2').innerText())
+  }
+  const all=async()=>{
+    await fit()
+    await tour.locator('.tourFoot').getByRole('button',{name:'All tools'}).click()
+  }
+  const next=async()=>{await fit();await click('Continue')}
+  async function start(){
+    await tour.getByLabel('SignFlow access code').fill('tour-test')
+    await click('Start take')
+    await status('Signing')
+    await fit()
+  }
+  async function cleanup(){
+    await p.waitForFunction(()=>fixture.tracks.every(t=>t.readyState==='ended')&&
+      fixture.peers.every(pc=>pc.closed&&pc.channel.readyState==='closed'))
+  }
+
+  await p.goto(origin+'/')
+  await ready()
+  assert.equal(await tour.count(),0,'landing page should stay open')
+  await p.goto(origin+'/try')
+  await tour.waitFor()
+  await fit()
+  assert.equal(await p.evaluate(()=>fixture.tracks.length),0)
+  await click('Skip tour')
+  await closed()
+  assert.equal(await p.evaluate(()=>localStorage.getItem('signflow:tour:1')),'done')
+  await p.reload()
+  await ready()
+  assert.equal(await tour.count(),0,'skip should persist')
+  await reopen()
+  await click('Let’s start')
+  await click('Yes')
+  assert.match(await tour.locator('.practiceSigns p').innerText(),/fist nods/)
+  await click('Thank you')
+  assert.match(await tour.locator('.practiceSigns p').innerText(),/fingertips/)
+  await click('Hello')
+  assert.equal(sessions,0)
+  await click('Check framing locally')
+  await status('Local only')
+  assert.equal(sessions,0)
+  await click('Skip step')
+  await cleanup()
+  await click('Back')
+  await start()
+  await click('Cancel')
+  await status('Canceled')
+  await cleanup()
+  await emit('slr.transcript.done','Canceled result')
+  assert.equal(await tour.locator('.tourResult').count(),0)
+  await start()
+  await click('Skip tour')
+  await closed()
+  await cleanup()
+  await emit('slr.transcript.done','Late result')
+  assert.equal(await p.getByText('Late result',{exact:true}).count(),0)
+
+  await reopen()
+  await click('Let’s start')
+  await start()
+  const greeting='Hello from my practice take.'
+  await emit('slr.transcript.delta','Hello')
+  await text('Provisional · Hello')
+  await click('Finish')
+  await status('finalizing')
+  await emit('slr.transcript.done',greeting)
+  await text(greeting)
+  await cleanup()
+  await next()
+  await click('Use invitation')
+  await text('Thursday at 3 PM')
+  assert.match(await tour.getByRole('status').innerText(),/Thursday at 3 PM works for me/)
+  await next()
+  await click('Use Maira')
+  assert.match(await tour.getByRole('status').innerText(),/Thanks, Maira/)
+  await next()
+  await text('Simulated disagreement')
+  await click('Use earlier')
+  assert.match(await tour.getByRole('status').innerText(),/I can’t do Tuesday/)
+  await next()
+  await click('Insert sample')
+  assert.equal(await tour.getByLabel('Reply').inputValue(),'Thursday works for me.')
+  assert.ok(await button('Inserted once').isDisabled())
+  await next()
+  await text(greeting)
+  await fit()
+
+  await click('Fill a support form')
+  assert.ok(await button('Fill selected fields').isDisabled())
+  await click('Pin order')
+  await click('Fill selected fields')
+  assert.match(await tour.getByRole('status').innerText(),/SF-1048/)
+  await all()
+  await click('Compare two tabs')
+  await click('Pin A')
+  await click('Pin B')
+  assert.match(await tour.getByRole('status').innerText(),/Pine Mini · \$89.*Cove Pro · \$129/s)
+  await all()
+  await click('Try a preference')
+  await click('Preview preference')
+  await click('Include once')
+  assert.match(await tour.getByRole('status').innerText(),/Please reply by email/)
+  await all()
+  await click('Add a missing thought')
+  await click('Add a missing thought')
+  await tour.getByLabel('Insert position').selectOption('1')
+  await tour.getByLabel('Missing thought').fill('I can join.')
+  await click('Preview')
+  await click('Add to draft')
+  await text('Thanks for inviting me. I can join. See you soon.')
+  await click('Undo')
+  await text('Thanks for inviting me. See you soon.')
+  await all()
+  await click('Read in ASL')
+  await click('View in ASL')
+  assert.ok(await button('Send selection to Sign-Speak').isDisabled())
+  await all()
+  await click('Use a phone camera')
+  assert.ok(await button('Use phone camera').isDisabled())
+  await all()
+  await click('Open editor')
+  await closed()
+  await reopen()
+  await p.keyboard.press('Escape')
+  await closed()
+  assert.equal(sessions,3)
+  assert.deepEqual(deleted,[1,2,3].map(n=>calls+'/tour_'+n))
+  assert.deepEqual(released,[1,2,3].map(n=>'Bearer lease-'+n))
+  assert.deepEqual(await p.evaluate(()=>fixture.peers.map(pc=>pc.sent)),[['slr.start'],['slr.start'],['slr.start','slr.stop']])
+  assert.ok(await p.evaluate(()=>!JSON.stringify(localStorage).includes('practice take')))
+
+  await p.getByRole('button',{name:'Live IRIS',exact:true}).click()
+  await reopen()
+  await click('Let’s start')
+  await start()
+  await click('Finish')
+  await status('finalizing')
+  await emit('slr.transcript.done',greeting)
+  await text(greeting)
+  await cleanup()
+  await next()
+  for(let i=0;i<4;i++)await click('Skip step')
+  await click('Use in editor')
+  await closed()
+  assert.equal(await p.getByLabel('Your draft').inputValue(),greeting)
+  assert.equal(await p.getByLabel('Reply to Maya').inputValue(),'')
+  await p.reload()
+  await ready()
+  assert.equal(await tour.count(),0,'completion should persist')
+  assert.equal(await p.getByText(greeting,{exact:true}).count(),0)
+  assert.deepEqual(errors,[])
+  console.log('Chrome '+browser.version()+': first-visit tour, skip/reopen, all lessons, synthetic camera, cancellation, cleanup and narrow layout passed.')
+}finally{await browser.close()}

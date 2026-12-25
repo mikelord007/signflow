@@ -4,12 +4,22 @@ const { spawn } = require('node:child_process')
 const { createInterface } = require('node:readline')
 const { readFileSync, writeFileSync } = require('node:fs')
 const path = require('node:path')
-const { shortcutName, safeText } = require('./guard.cjs')
+const { shortcutName, safeText, doubleCaps } = require('./guard.cjs')
+const { createShortcuts } = require('./shortcuts.cjs')
 
 const page = 'app://signflow/index.html'
+const localLive = process.argv.includes('--signflow-local-live')
+let localProxy
+if (localLive) {
+  // Use a separate app lock and partition even when normal SignFlow is open.
+  const dir = path.join(app.getPath('appData'), 'SignFlow Local')
+  require('node:fs').mkdirSync(dir, {recursive:true})
+  app.setPath('userData', dir)
+  app.setPath('sessionData', dir)
+}
 const icon = path.join(__dirname, 'icon.ico')
 const pref = path.join(app.getPath('userData'), 'shortcut.txt')
-let panel, tray, capture, quitting = false, shortcut = '', inserting = false
+let panel, tray, capture, shortcuts, quitting = false, inserting = false
 
 app.enableSandbox()
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: {
@@ -19,13 +29,20 @@ app.setAppUserModelId('org.signflow.desktop')
 function start() {
   if (!app.requestSingleInstanceLock()) return app.quit()
   app.on('second-instance', () => panel && show())
+  app.on('before-quit', () => shortcuts?.close())
   app.on('before-quit', () => { quitting = true; reset(); globalShortcut.unregisterAll() })
-  app.whenReady().then(() => {
+  const broker = localLive ? require('./local-proxy.cjs').connectLauncher(process.env) : null
+  Promise.all([app.whenReady(), broker]).then(([, proxy]) => {
+    localProxy = proxy
     configure()
     activate()
+    if (localLive) {
+      panel.on('page-title-updated', e => e.preventDefault())
+      panel.setTitle('SignFlow Live')
+    }
     panel.once('ready-to-show', show)
-    panel.loadURL(page)
-  })
+    return panel.loadURL(page)
+  }).catch(() => app.exit(1))
 }
 
 function reset() {
@@ -94,19 +111,6 @@ async function insert(text) {
   return success
 }
 
-function register(value) {
-  const next = shortcutName(value)
-  if (!next) return false
-  if (shortcut === next) return true
-  try {
-    if (!globalShortcut.register(next, pickTarget)) return false
-  } catch { return false }
-  if (shortcut) globalShortcut.unregister(shortcut)
-  shortcut = next
-  tray.setToolTip('SignFlow · ' + shortcut)
-  return true
-}
-
 function configure() {
   const ses = session.fromPartition('persist:signflow', {cache:false})
   const assets = new Map([
@@ -115,6 +119,10 @@ function configure() {
   ])
   ses.protocol.handle('app', request => {
     const url = new URL(request.url)
+    if (localProxy && request.method === 'POST') {
+      if (!panel || panel.isDestroyed() || panel.webContents.getURL() !== page) return new Response('', {status:403})
+      return localProxy(request, panel.isVisible())
+    }
     if (request.method !== 'GET' || url.host !== 'signflow' || !assets.has(url.pathname)) {
       return new Response('', {status: 404})
     }
@@ -126,6 +134,7 @@ function configure() {
     title: 'SignFlow', icon, width: 464, height: 780, minWidth: 348, minHeight: 440,
     show: false, alwaysOnTop: true, backgroundColor: '#fffaf0',
     webPreferences: { session: ses, preload: path.join(__dirname, 'preload.cjs'),
+      additionalArguments: localProxy ? ['--signflow-local-mode'] : [],
       sandbox: true, nodeIntegration: false, contextIsolation: true, webSecurity: true,
       webviewTag: false, devTools: false, navigateOnDragDrop: false }
   })
@@ -155,10 +164,10 @@ function configure() {
   })
   handle('insert', insert)
   handle('reset', reset)
-  handle('currentShortcut', () => shortcut)
-  handle('shortcut', keys => {
-    if (!register(keys)) return false
-    try { writeFileSync(pref, shortcut) } catch { /* active for this session */ }
+  handle('currentShortcut', () => shortcuts?.current() || '')
+  handle('shortcut', async keys => {
+    if (!await shortcuts?.register(keys)) return false
+    try { writeFileSync(pref, shortcutName(keys)) } catch { /* active for this session */ }
     return true
   })
 
@@ -175,8 +184,9 @@ function activate() {
     { label: 'Quit SignFlow', click: () => app.quit() }
   ]))
   tray.on('click', show)
-  let saved = 'Ctrl+Shift+Space'
+  shortcuts = createShortcuts(globalShortcut, pickTarget, label => tray.setToolTip((localLive?'SignFlow Live':'SignFlow')+' · '+label))
+  let saved = doubleCaps
   try { saved = shortcutName(readFileSync(pref, 'utf8')) || saved } catch {}
-  register(saved)
+  void shortcuts.register(saved)
 }
 module.exports = {start, configure}

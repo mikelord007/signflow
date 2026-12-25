@@ -38,6 +38,9 @@ try{
  await p.screenshot({path:shots+'/landing.png'})
  await p.locator('.cta .primary').click()
  await p.waitForURL(url+'/try')
+ await p.getByRole('dialog').waitFor()
+ await p.screenshot({path:shots+'/welcome.png'})
+ await click('Skip tour')
  assert.match(await draft.inputValue(),/second one/)
  await toggle()
  assert.equal(await p.locator('.preview').textContent(),reply)
@@ -116,7 +119,7 @@ try{
  await p.locator('.writing').getByText('Please reply by email.',{exact:true}).waitFor()
  await p.locator('.writing').getByText('Delete',{exact:true}).click()
  console.log('Disagreement, missing thought, preference override, support fill and undo passed.')
- for(const path of ['/privacy','/support','/v0.2.0/try','/']){
+ for(const path of ['/privacy','/support','/v0.3.0/try','/']){
    await p.goto(url+path)
    await p.locator('main').waitFor()
    for(const width of [320,390,768,1024,1440]){
@@ -125,10 +128,11 @@ try{
      if(width===390&&path==='/')await p.screenshot({path:shots+'/mobile.png'})
    }
  }
- const file='release/SignFlow-0.2.0-Practice.html'
+ const file='release/SignFlow-0.3.0-Practice.html'
  if(existsSync(file)){
    await p.goto(pathToFileURL(resolve(file)).href)
    await p.locator('.cta .primary').click()
+   await click('Skip tour')
    await p.getByText('Try SignFlow',{exact:true}).waitFor()
    await toggle()
    assert.equal(await p.locator('.preview').textContent(),reply)
@@ -179,6 +183,8 @@ try{
  }
  const visible=async pattern=>assert.match(await run('document.body.innerText'),pattern)
  await wait(400)
+ await visible(/Hi, I’m SignFlow/)
+ await sideClick('Skip tour')
  await sideClick('Target field')
  await visible(/Destination ready/)
  await run("const el=document.querySelector('[aria-label=\"Your draft\"]');el.focus();document.execCommand('insertText',false,"+JSON.stringify(changed)+")")
