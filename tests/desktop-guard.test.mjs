@@ -14,3 +14,51 @@ test('desktop insertion IPC accepts bounded plain text', () => {
   for (const text of ['a\nb', 'Hey, Maya!', '🟣', 'Ctrl+Enter']) assert(guard.safeText(text))
   for (const text of [null, 42, ' ', 'a'.repeat(16385), 'a\0b', '\u001b']) assert(!guard.safeText(text))
 })
+
+test('the native field label excludes placement metadata and rejects malformed records',()=>{
+  const label='Editor - text field - replace 3 characters'
+  assert.deepEqual(guard.parseTarget(label),{label})
+  assert.deepEqual(guard.parseTarget(label+'\t-847,8,502,34'),{label,field:{x:-847,y:8,width:502,height:34}})
+  for(const bad of ['','\t1,2,3,4','app\rjunk',label+'\t1,2,3,4\tjunk',
+    label+'\t0,0,0,0',label+'\t1,2,-3,4',label+'\t1,2,3,NaN',label+'\t1000001,0,2,3']){
+    assert.equal(guard.parseTarget(bad),undefined)
+  }
+})
+
+test('Windows overlay leaves a clear placement unchanged and avoids the field on the target display',()=>{
+  const work={x:-1600,y:40,width:1600,height:860}
+  const panel={x:-530,y:64,width:464,height:780}
+  const left={x:-1200,y:82,width:200,height:50}
+  assert.equal(guard.dockPanel(panel,work,left),undefined)
+  assert.equal(guard.dockPanel(panel,work,{...left,x:500}),undefined)
+  assert.equal(guard.dockPanel(panel,work,{...left,width:NaN}),undefined)
+  const right={...left,x:-370}
+  const next=guard.dockPanel(panel,work,right)
+  assert.ok(next.x+next.width<=right.x-12)
+  assert.equal(next.width,panel.width)
+  assert.equal(next.y,panel.y)
+  const moved=guard.dockPanel({...panel,x:300},work,left)
+  assert.ok(moved.x>=work.x&&moved.x+moved.width<=0)
+})
+
+test('tight displays dock at the least obstructive edge inside the usable work area',()=>{
+  const work={x:10,y:40,width:800,height:600}
+  const panel={x:120,y:80,width:464,height:780}
+  const narrow=guard.dockPanel(panel,work,{x:10,y:40,width:400,height:600})
+  assert.equal(narrow.x+narrow.width,810)
+  assert.ok(narrow.x>=422&&narrow.width>=348)
+  const overlap=guard.dockPanel(panel,work,{x:10,y:40,width:650,height:600})
+  assert.equal(overlap.x,810-348)
+  assert.equal(overlap.height,440)
+  const tiny={x:20,y:15,width:300,height:400}
+  assert.deepEqual(guard.dockPanel(panel,tiny,tiny),tiny)
+  const bottom=guard.dockPanel(panel,work,{x:10,y:40,width:800,height:100})
+  assert.ok(bottom.y>=152&&bottom.y+bottom.height<=640)
+})
+
+test('manual placement, visible capture and minimized or maximized panels block docking',()=>{
+  const panel={isVisible:()=>false,isMinimized:()=>false,isMaximized:()=>false}
+  assert.ok(guard.canDock(panel,false))
+  assert.equal(guard.canDock(panel,true),false)
+  for(const key of Object.keys(panel))assert.equal(guard.canDock({...panel,[key]:()=>true},false),false)
+})

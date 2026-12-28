@@ -1,5 +1,14 @@
 # Chrome Web Store kit
 
+## 0.4.0 reviewer notes
+
+The private Chrome ZIP is an offline preview. No new extension permissions were added. Keep existing submissions and reviews intact.
+
+- On a disposable page with a reply field and two invitations, target the reply and preview a selected passage in **Context**. Choose **Use two times**. Try the scripted reply, explicitly select the second invitation and choose **Refresh invitation**. Check both choices and approval as described in the [walkthrough](judges.md).
+- Only user-supplied context is compared. The page helper can retain up to four selected passage references for five minutes each in memory. A missing original thread can block insertion. Use **Copy draft** when verification fails.
+- In a supported rich composer, lose the selection and choose **Place cursor again**. Move the cursor within 15 seconds and confirm that clicking alone writes nothing. Choose **Insert here** once. Repeat with Escape, a different draft and a recipient field. None should receive text.
+- A phone-only instruction can offer a separate written request. Passage search and review checks run locally. Connected camera and avatar features still require an explicitly configured build and consent. Review [test coverage and limitations](follow-up-2.md) before submitting an update.
+
 ## 0.2.0 reviewer addendum
 
 Keep the original item and any pending review intact. Submit a versioned update only with owner authorization after connected-package testing. Current ZIPs are private offline previews.

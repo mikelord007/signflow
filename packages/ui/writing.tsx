@@ -8,6 +8,7 @@ function stored(key:string):string[]{
   }catch{}
   return []
 }
+export const savedPreferences=()=>stored(prefs)
 type Props={
   text:string, sources:{source:string,quote:string}[], scope:string, disabled:boolean,
   practice?:boolean,change:(value:string,lock?:string)=>void, applyPreference?:(p:string)=>void

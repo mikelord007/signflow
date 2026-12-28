@@ -162,3 +162,110 @@ test('only explicitly selected page text can be pinned',async()=>{
   await target('simple',0,3)
   assert.equal(await page.evaluate(()=>signflowTarget('selection')),undefined)
 })
+
+const placement=action=>page.evaluate(action=>signflowTarget(action,'take'),action)
+
+test('a lost selection is recoverable by keyboard, only after explicit approval',async()=>{
+  await target('simple',1,1)
+  await page.evaluate(()=>getSelection().removeAllRanges())
+  assert.equal(await insert(),false)
+  assert.equal(await placement('caret'),'lost')
+  assert.equal(await placement('place'),true)
+  assert.equal(await placement('caret'),'waiting')
+  assert.equal(await insert(),false)
+  await page.keyboard.press('End')
+  assert.equal(await placement('caret'),'ready')
+  assert.equal(await page.textContent('#simple'),'abc def')
+  assert.equal(await insert(),true)
+  assert.equal(await insert(),false)
+  assert.equal(await page.textContent('#simple'),'abc defKai')
+  assert.equal((await events()).filter(([type])=>type==='input').length,1)
+})
+
+test('clicking a single paragraph preserves its markup and never inserts on click',async()=>{
+  await page.evaluate(()=>{
+    simple.innerHTML='<p>only one</p>'
+    simple.focus()
+    getSelection().collapse(simple.firstChild.firstChild,0)
+    signflowTarget('target','take')
+  })
+  assert.equal(await placement('place'),true)
+  await page.locator('#simple p').click()
+  assert.equal(await placement('caret'),'ready')
+  assert.equal(await page.textContent('#simple'),'only one')
+  assert.equal(await insert('!'),true)
+  assert.equal(await page.innerHTML('#simple'),'<p>only one!</p>')
+})
+
+test('placement expires even if the caret is ready',async()=>{
+  await page.clock.install()
+  await target('simple',0,0)
+  assert.equal(await placement('place'),true)
+  await page.keyboard.press('End')
+  assert.equal(await placement('caret'),'ready')
+  await page.clock.fastForward(15001)
+  assert.equal(await placement('caret'),'canceled')
+  assert.equal(await insert(),false)
+})
+
+for(const [reason,change] of [
+  ['Escape',()=>page.keyboard.press('Escape')],
+  ['another draft',()=>page.locator('#other').click()],
+  ['a new body',()=>page.evaluate(()=>{simple.textContent='Changed'})],
+  ['a stale selection',()=>page.evaluate(()=>getSelection().collapse(simple.firstChild,1))],
+  ['a replacement composer',()=>page.evaluate(()=>simple.replaceWith(simple.cloneNode(true)))],
+  ['the composer becomes a recipient',()=>page.evaluate(()=>simple.setAttribute('aria-label','To'))],
+  ['an explicit cancellation',()=>placement('forget')],
+  ['a changed thread',()=>page.evaluate(()=>{reply.form.dataset.conversationId='different'})],
+  ['a hidden page',()=>page.evaluate(()=>window.dispatchEvent(new Event('pagehide')))]
+]){
+  test('recovered placement is canceled by '+reason,async()=>{
+    await target('simple',1,1)
+    assert.equal(await placement('place'),true)
+    await page.locator('#simple').click()
+    assert.equal(await placement('caret'),'ready')
+    await change()
+    assert.equal(await placement('caret'),'canceled')
+    assert.equal(await insert(),false)
+    assert(!(await events()).some(([type])=>['input','beforeinput','submit'].includes(type)))
+  })
+}
+
+test('To, Cc, Bcc and recipient chips are not draft fields',async()=>{
+  for(const [name,value] of [
+    ['aria-label','To:'],['aria-label','Cc'],['data-placeholder','Bcc'],
+    ['name','composeTo'],['data-testid','add-recipients-input'],['role','combobox'],
+    ['aria-description','Email address (recipient)'],['autocomplete','email']
+  ]){
+    await page.evaluate(([name,value])=>simple.setAttribute(name,value),[name,value])
+    assert.equal(await target('simple',1,1),undefined,value)
+    assert.equal(await insert(),false)
+    await page.evaluate(name=>simple.removeAttribute(name),name)
+  }
+})
+
+test('explicitly selected evidence survives a new selection but stays bound to its exact source',async()=>{
+  await page.evaluate(()=>{
+    getSelection().selectAllChildren(invitation)
+    signflowTarget('selection','first')
+    const p=document.createElement('p')
+    p.textContent='Actually, Monday at noon?'
+    reply.form.append(p)
+    getSelection().selectAllChildren(p)
+    signflowTarget('selection','second')
+  })
+  await target()
+  const verify=id=>page.evaluate(id=>signflowTarget('source',id,'take'),id)
+  assert.equal(await verify('second'),true)
+  assert.equal(await verify('first'),true)
+  await page.evaluate(()=>{invitation.textContent='Changed'})
+  assert.equal(await insert(),false)
+  await target()
+  assert.equal(await verify('first'),false)
+  assert.equal(await verify('second'),true)
+  await page.evaluate(()=>{reply.form.dataset.conversationId='2'})
+  await target()
+  assert.equal(await verify('second'),false)
+  await page.evaluate(()=>signflowTarget('clearSources'))
+  assert.equal(await page.evaluate(()=>signflowTarget('source','second')),false)
+})

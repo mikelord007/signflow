@@ -20,4 +20,63 @@ function safeText(value) {
     !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)
 }
 
-module.exports = {shortcutName, safeText, doubleCaps}
+function rectangle(r) {
+  return r && [r.x,r.y,r.width,r.height].every(n=>Number.isInteger(n)&&Math.abs(n)<=1000000) &&
+    r.width>0 && r.height>0
+}
+
+// The native helper's second field is optional. Keep the label and bounds
+// separate so geometry can never travel to the editor with the target name.
+function parseTarget(line) {
+  if (typeof line!=='string'||line.length>160) return
+  const [label,rect,...extra]=line.split('\t')
+  if (!label||label.length>120||/[\u0000-\u001f\u007f]/.test(label)||extra.length) return
+  if (rect===undefined) return {label}
+  if (!/^-?\d+,-?\d+,\d+,\d+$/.test(rect)) return
+  const [x,y,width,height]=rect.split(',').map(Number)
+  const field={x,y,width,height}
+  if (rectangle(field)) return {label,field}
+}
+
+function overlap(a,b) {
+  const dx=Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x)
+  const dy=Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y)
+  return Math.max(0,dx)*Math.max(0,dy)
+}
+
+function canDock(panel,manual) {
+  return !manual&&!panel.isVisible()&&!panel.isMinimized()&&!panel.isMaximized()
+}
+
+// Inputs are all device-independent pixels. Prefer the current size, shrink
+// only when necessary, and keep the smallest possible overlap on tight screens.
+function dockPanel(panel,work,field) {
+  if (![panel,work,field].every(rectangle)||!overlap(work,field)) return
+  const width=Math.min(panel.width,work.width), height=Math.min(panel.height,work.height)
+  const pad=12, safe={x:field.x-pad,y:field.y-pad,width:field.width+2*pad,height:field.height+2*pad}
+  if (overlap(panel,work)===panel.width*panel.height&&!overlap(panel,safe)) return
+  const right=work.x+work.width,bottom=work.y+work.height
+  const clamp=(n,min,max)=>Math.min(max,Math.max(min,n))
+  const candidates=[]
+  function corners(w,h) {
+    const x=clamp(panel.x,work.x,right-w),y=clamp(panel.y,work.y,bottom-h)
+    for (const left of [work.x,right-w,x]) for (const top of [work.y,bottom-h,y]) {
+      if (left===x&&top===y&&left!==work.x&&left!==right-w&&top!==work.y&&top!==bottom-h) continue
+      candidates.push({x:left,y:top,width:w,height:h})
+    }
+  }
+  corners(width,height)
+  for (const avoid of [safe,field]) {
+    const horizontal=Math.max(avoid.x-work.x,right-avoid.x-avoid.width)
+    const vertical=Math.max(avoid.y-work.y,bottom-avoid.y-avoid.height)
+    corners(clamp(horizontal,348,width),height)
+    corners(width,clamp(vertical,440,height))
+  }
+  corners(Math.min(348,width),Math.min(440,height))
+  const distance=r=>Math.abs(panel.x-r.x)+Math.abs(panel.y-r.y)
+  candidates.sort((a,b)=>overlap(a,field)-overlap(b,field)||
+    overlap(a,safe)-overlap(b,safe)||b.width*b.height-a.width*a.height||distance(a)-distance(b))
+  return candidates[0]
+}
+
+module.exports = {shortcutName, safeText, doubleCaps, parseTarget, canDock, dockPanel}

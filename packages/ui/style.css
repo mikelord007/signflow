@@ -75,6 +75,27 @@ small{display:block;color:var(--muted);font-size:13px}
 .times span{display:grid;place-items:center;border-radius:50%;background:#edf4ef;font-size:12px;width:25px;height:25px}
 .chosen{background:#ffebd7}
 .chosen span{background:#facdaa}
+.messageDemo,.writeInstead,.questionDecision,.questionChange,.followUp{display:grid;justify-items:start;gap:9px;padding:15px 17px;border-radius:13px;min-width:0;background:#edf5f0}
+.messageDemo{grid-template-columns:repeat(auto-fit,minmax(155px,1fr));align-items:center;background:#f5f7f3}
+.messageDemo small,.messageDemo p{grid-column:1/-1}
+.messageDemo button,.writeInstead button,.questionChange button{font-size:13px;line-height:1.4;text-align:left}
+.messageDemo .link,.shareCall{padding:3px 0;justify-self:start;justify-content:start}
+.policyIntro p,.policyFind .findBody{white-space:pre-wrap;line-height:1.65;font-size:15px;margin:8px 0}
+.policyFind{padding:16px;border:1px solid var(--line);border-radius:14px;background:white}
+.policyFind strong{display:flex;align-items:center;gap:8px;margin-bottom:5px}
+.policyFind fieldset{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.policyFind .findBody{max-height:190px;overflow:auto}
+.policyFind .pickQuote{text-align:left;font-weight:500}
+.policyFind .pickQuote[aria-pressed=true]{background:var(--soft)}
+@media(min-width:960px){.demo .columns:has(.capture[data-active=true])>.source{position:sticky;top:0;align-self:start}}
+.questionChange{background:#fff4e6;border:1px solid #f2d4ad}
+.questionChange small,.questionDecision small,.writeInstead small{font-weight:600}
+.questionQuote,.followUp p,.writeInstead p,.messageDemo p{font-size:14px;line-height:1.55;white-space:pre-wrap;margin:0}
+.questionChange .row{margin-top:5px}
+.workspace mark{background:#ffddad;color:#623a0a;border-radius:3px;padding:1px 2px}
+.workspace .questionDecision mark{background:#c7e9d7;color:#124439}
+.questionDecision strong{font-size:14px;color:#076653}
+.writeInstead button.link{padding:2px 0}
 .destination,.editbox{border:1px solid #ccdcd4;border-radius:13px;padding:14px 16px;background:white}
 .destination{margin-top:auto;display:flex;align-items:start;gap:10px}
 .destination>svg{margin-top:3px;color:var(--muted)}

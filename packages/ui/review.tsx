@@ -1,23 +1,48 @@
 import {useState,useEffect,useRef,useSyncExternalStore} from 'react'
 import {Plus,Play,Trash2,RefreshCw} from 'lucide-react'
 import {
-  Provisional,addThought,decide,omissions,resolved,sentences,
-  type Interval,type MotionHint,type Phrase,type Sample,type Segment,type Source
+  Provisional,addThought,decide,omissions,resolved,sentences,restarts,checkOutput,
+  type Interval,type MotionHint,type Phrase,type Sample,type Segment,type Source,type OutputFlag,type Restart
 } from '../core/review'
 import {ReplayStore,observeMotion} from '../media/replay'
 
 type Range={a:number,b:number,revision:number}
 type Target={kind:'gap',before:number,base:string,revision?:number}|
   {kind:'phrase',id:string,revision:number}|
+  {kind:'passage',id:string,group:'restart'|'output'}|
   {kind:'range',a:number,b:number,revision:number}
 type Repair={target:Target,value:string,preview:boolean,signed?:Source,sign:boolean}
-type Reading={rows:Phrase[],raw:string,take:string,hints:MotionHint[],destination?:Target,fixture?:boolean}
+type Pair=Restart & {choice?:'first'|'second'|'both'|'edit',edit?:string}
+type Check={take:string,raw:string,flag:OutputFlag,ok?:boolean,edit?:string,signed?:Source}
+type Reading={rows:Phrase[],raw:string,take:string,hints:MotionHint[],destination?:Target,
+  fixture?:'change'|'restart'|'length',pairs:Pair[],checks:Check[]}
+type Turn={text:string,itemId:string,segments?:Segment[]}
 type Capture={id:string,start:number,elapsed?:number,check:Provisional,samples:Sample[],stop?:()=>void}
+
+// Check decisions overlay the individual readings. Undoing a correction never
+// rolls back an approval made on a different phrase.
+function approvedText(reading:Reading){
+  if(reading.checks.some(c=>!c.ok))return
+  const rows=reading.rows.map(p=>{
+    const check=reading.checks.find(c=>c.take===p.originalSource?.take)
+    if(check?.edit){
+      const first=reading.rows.find(row=>row.originalSource?.take===check.take)
+      return p===first?{...p,value:check.edit,earlier:undefined}:undefined
+    }
+    const pair=reading.pairs.find(s=>p.id===s.first||p.id===s.second)
+    if(pair?.choice==='edit')return p.id===pair.first?{...p,value:pair.edit!,earlier:undefined}:undefined
+    if(pair?.choice==='first'&&p.id===pair.second||pair?.choice==='second'&&p.id===pair.first)return
+    return p
+  }).filter((p):p is Phrase=>!!p)
+  if(rows.length===reading.rows.length&&rows.every((p,i)=>p===reading.rows[i]&&p.value===p.final&&!p.earlier))return reading.raw
+  return resolved(rows)
+}
 
 export class ReviewController {
   private listeners=new Set<()=>void>()
   private version=0
   private capture?:Capture
+  private previous?:Capture
   private stack:Reading[]=[]
   subscribe=(callback:()=>void)=>{this.listeners.add(callback);return ()=>{this.listeners.delete(callback)}}
   snapshot=()=>this.version
@@ -41,6 +66,15 @@ export class ReviewController {
   get blocked(){return this.pending||!!this.repair}
   begin(stream?:MediaStream){
     this.cancel()
+    return this.startTurn(stream)
+  }
+  nextTurn(stream?:MediaStream){
+    if(!this.capture||this.previous)return
+    this.stop()
+    this.previous=this.capture
+    return this.startTurn(stream)
+  }
+  private startTurn(stream?:MediaStream){
     const id=crypto.randomUUID(),start=performance.now()
     const take:Capture={id,start,check:new Provisional(),samples:[]}
     this.capture=take
@@ -67,48 +101,85 @@ export class ReviewController {
   cancel(){
     const take=this.capture
     if(!take)return
+    if(this.previous){
+      this.previous.check.cancel()
+      this.clips.remove(this.previous.id)
+      this.previous=undefined
+    }
     this.capture=undefined
     take.check.cancel()
     take.stop?.()
     this.clips.remove(take.id)
     this.refresh()
   }
-  finish(text:string,itemId:string,segments:Segment[]=[],piece?:Range){
+  finish(text:string,itemId:string,segments:Segment[]=[],piece?:Range,turns?:Turn[]){
     const take=this.capture
     if(!take)return
     if(!text.trim()){this.cancel();this.notes='No text received. Try another take or type a correction.';this.refresh();return}
+    const captures=turns&&this.previous?[this.previous,take]:[take]
+    const seen=new Set<string>()
+    const finals=(turns??[{text,itemId,segments}]).filter(t=>{
+      if(seen.has(t.itemId))return false
+      seen.add(t.itemId)
+      return true
+    })
+    // Do not infer capture duration from provider latency or a phone callback.
+    const durations=captures.map(c=>c.elapsed)
     this.stop()
+    if(this.previous&&!turns)this.clips.remove(this.previous.id)
+    if(this.previous&&turns&&finals.length===1)this.clips.remove(take.id)
     this.capture=undefined
-    const rows=take.check.finish(take.id,text,itemId,take.elapsed!,segments)
-    this.latest=take.id
-    if(this.clips.ids.includes(take.id))this.recorded.set(take.id,rows)
-    const hints=omissions(rows,take.samples,take.elapsed!)
+    this.previous=undefined
+    if(!finals.length||finals.length>captures.length){
+      this.notes='The take could not be matched to a final result. Your draft is unchanged.'
+      this.refresh()
+      return
+    }
+    const checks:Check[]=[],hints:MotionHint[]=[],rows:Phrase[]=[]
+    for(const [index,turn] of finals.entries()){
+      const source=captures[index]
+      if(!source)continue
+      const seconds=turn.itemId==='phone'?undefined:durations[index]
+      const flag=checkOutput(turn.text,seconds)
+      if(flag)checks.push({take:source.id,raw:turn.text,flag})
+      const phrases=source.check.finish(source.id,turn.text,turn.itemId,source.elapsed!,turn.segments)
+      if(this.clips.ids.includes(source.id))this.recorded.set(source.id,phrases)
+      if(captures.length===1)hints.push(...omissions(phrases,source.samples,source.elapsed!))
+      rows.push(...phrases)
+    }
+    const raw=finals.map(t=>t.text).join(' ')
+    this.latest=captures[finals.length-1].id
     const target=this.replacing?this.repair?.target:piece?{kind:'range' as const,...piece}:undefined
-    const reading:Reading={rows,raw:text,take:take.id,hints,destination:target}
-    if(rows.some(row=>row.earlier)){
+    const reading:Reading={rows,raw,take:this.latest,hints,destination:target,pairs:restarts(rows),checks}
+    if(reading.pairs.length||checks.length||rows.some(row=>row.earlier)){
       this.stack.push(reading)
       this.repair=undefined
       this.refresh()
       return
     }
     if(target&&target.kind!=='range'){
-      this.repair={target,value:text,preview:true,signed:{take:take.id},sign:false}
+      this.repair={target,value:raw,preview:true,signed:{take:this.latest},sign:false}
       this.refresh()
       return
     }
     if(!target)this.last=reading
     else if(this.last)this.last.hints=[]
     this.refresh()
-    return text
+    return raw
   }
-  simulate(){
+  simulate(example:'change'|'restart'|'length'='change'){
     const take=crypto.randomUUID(), check=new Provisional()
     const earlier='Thanks for asking. I can’t do Tuesday. Please send the link.'
-    const raw='Thanks for asking. I can do Tuesday. Please send the link.'
-    check.delta(earlier,'demo',1)
-    check.delta(earlier,'demo',1.4)
-    const rows=check.finish(take,raw,'demo',1.5)
-    this.stack.push({rows,raw,take,hints:[],fixture:true})
+    const raw=example==='restart'?'Thanks for asking. Tuesday works. Actually, Thursday works. Please send the link.':
+      example==='length'?'Thank you for inviting me to the workshop next week. Thursday afternoon is a good time for me. Please send the meeting link by email when you have a moment to spare.':
+      'Thanks for asking. I can do Tuesday. Please send the link.'
+    if(example==='change'){
+      check.delta(earlier,'demo',1)
+      check.delta(earlier,'demo',1.4)
+    }
+    const rows=check.finish(take,raw,'demo',2)
+    const flag=checkOutput(raw,2)
+    this.stack.push({rows,raw,take,hints:[],fixture:example,pairs:restarts(rows),checks:flag?[{take,raw,flag}]:[]})
     this.refresh()
   }
   choose(row:Phrase,choice:NonNullable<Phrase['decision']>,value?:string,source?:Source){
@@ -121,6 +192,7 @@ export class ReviewController {
     if(old){
       this.clips.remove(old.take)
       for(const p of old.rows)if(p.source?.take)this.clips.remove(p.source.take)
+      for(const c of old.checks)if(c.signed)this.clips.remove(c.signed.take)
     }
     this.cancelRepair()
   }
@@ -148,7 +220,7 @@ export class ReviewController {
   apply(text:string,revision?:number){
     const reading=this.reading
     if(!reading)return
-    const approved=resolved(reading.rows)
+    const approved=approvedText(reading)
     if(approved===undefined)return
     this.stack.pop()
     const target=reading.destination
@@ -189,6 +261,13 @@ function Highlight({value,other}:{value:string,other:string}){
   while(start<a.length&&a[start]===b[start])start++
   while(end<a.length-start&&a[a.length-end-1]===b[b.length-end-1])end++
   return <>{a.slice(0,start).join('')}<mark>{a.slice(start,a.length-end).join('')}</mark>{end?a.slice(-end).join(''):''}</>
+}
+
+function RawReading({check}:{check:Check}){
+  const {raw,flag}=check
+  if(flag.kind==='length')return <p className="rawReading">{raw}</p>
+  const at=raw.indexOf(flag.clause)
+  return <p className="rawReading">{raw.slice(0,at)}<mark>{flag.clause}</mark>{raw.slice(at+flag.clause.length)}</p>
 }
 
 function Playback({url,interval,remove,close}:{url:string,interval?:Interval,remove:()=>void,close:()=>void}){
@@ -246,6 +325,15 @@ export function ReviewPanel({review,text,revision,busy,practice,live,onChange,on
       review.refresh()
     }
   }
+  function passage(group:'restart'|'output',id:string,value:string,sign=false){
+    review.edit({kind:'passage',group,id},value,sign)
+    if(sign&&reading?.fixture){
+      review.repair!.value='Thursday works. Please email the link.'
+      review.repair!.preview=true
+      review.repair!.sign=false
+      review.refresh()
+    }
+  }
   function apply(){
     const result=review.apply(text,revision)
     if(result)(result.source?onResolved:onChange)(result.value)
@@ -256,6 +344,16 @@ export function ReviewPanel({review,text,revision,busy,practice,live,onChange,on
     if(target.kind==='phrase'){
       const p=reading?.rows.find(p=>p.id===target.id&&p.revision===target.revision)
       if(p)review.choose(p,repair.signed?'signed':'edit',repair.value,repair.signed)
+    }else if(target.kind==='passage'&&reading){
+      if(target.group==='restart'){
+        const pair=reading.pairs.find(p=>p.first===target.id)
+        if(pair){pair.choice='edit';pair.edit=repair.value.trim()}
+      }else{
+        const check=reading.checks.find(c=>c.take===target.id)
+        if(check){
+          check.edit=repair.value.trim();check.signed=repair.signed;check.ok=true
+        }
+      }
     }else if(target.kind==='gap'&&target.base===text&&target.revision===revision){
       onChange(addThought(text,target.before,repair.value))
       if(last)last.hints=[]
@@ -264,14 +362,75 @@ export function ReviewPanel({review,text,revision,busy,practice,live,onChange,on
     review.refresh()
   }
   const player=playing&&review.clips.get(playing.take)
-  const approved=reading&&resolved(reading.rows)
+  const approved=reading&&approvedText(reading)
+  const titles={change:'Simulated disagreement',restart:'Scripted restart',length:'Scripted long result'}
   const stale=repair?.target.kind==='gap'&&(repair.target.base!==text||repair.target.revision!==revision)
   return <div className="review">
     {review.notes&&<small role="status">{review.notes}</small>}
     {reading&&<div className="readings">
-      <b role="status">{reading.fixture?'Simulated disagreement':'Check a translation change'}</b>
-      <small>Neither reading is certain. Choose the meaning you intended before using this text.</small>
-      {reading.rows.map((p,i)=><div className={'reading'+(p.earlier&&!p.decision?' dispute':'')} key={p.id}>
+      <b role="status">{reading.fixture?titles[reading.fixture]:reading.checks.length?'Check this result':
+        reading.pairs.length?'Did you change your mind?':'Check a translation change'}</b>
+      {reading.rows.some(p=>p.earlier)&&<small>Neither reading is certain. Choose the meaning you intended before using this text.</small>}
+      {reading.checks.map(check=><div key={check.take} className="reading dispute">
+        <strong>{check.flag.kind==='length'?
+          check.flag.count+' words in '+Number(check.flag.seconds.toFixed(1))+' seconds':
+          'A phrase repeats several times'}</strong>
+        <small>{check.ok?'Reviewed. You can still return to the original.':'This may be what you meant. Check it before any rewriting.'}</small>
+        <RawReading check={check}/>
+        {check.edit&&<p className="newLine">{check.edit}</p>}
+        <div className="row">
+          {check.ok?<button disabled={busy||!!repair} onClick={()=>{
+            if(check.signed)review.clips.remove(check.signed.take)
+            check.signed=undefined;check.edit=undefined;check.ok=false;review.refresh()
+          }}>Undo choice</button>:<>
+            <button disabled={busy||!!repair} onClick={()=>passage('output',check.take,check.raw)}>Review</button>
+            <button disabled={busy||!!repair} onClick={()=>{
+              check.ok=true
+              if(!reading.pairs.length&&!reading.rows.some(p=>p.earlier)&&reading.checks.length===1)apply()
+              else review.refresh()
+            }}>Keep anyway</button>
+            {(live||practice)&&<button disabled={busy||!!repair} onClick={()=>passage('output',check.take,check.raw,true)}>Re-sign</button>}
+          </>}
+          {replay({take:check.take})}
+        </div>
+      </div>)}
+      {reading.rows.map((p,i)=>{
+        const check=reading.checks.find(c=>c.take===p.originalSource?.take)
+        if(check&&(!check.ok||check.edit))return null
+        const pair=reading.pairs.find(s=>s.first===p.id||s.second===p.id)
+        if(pair&&pair.first===p.id){
+          const other=reading.rows[i+1]
+          const first=p.value||p.final,second=other.value||other.final
+          const choice=pair.choice??'both'
+          const choosePair=(next:Pair['choice'])=>{pair.choice=next;pair.edit=undefined;review.refresh()}
+          return <div key={p.id} className="reading dispute">
+            <strong>Possible restart</strong>
+            <small role="status">{choice==='both'?'Both phrases stay unless you choose a change.':
+              choice==='edit'?'Your edit replaces these two phrases.':'Keeping the '+choice+' phrase.'}</small>
+            <p>First · <Highlight value={first} other={second}/></p>
+            <p>Second · <Highlight value={second} other={first}/></p>
+            {pair.edit&&<p className="newLine">{pair.edit}</p>}
+            <div className="row">
+              {(['first','second','both'] as const).map(name=><button key={name} disabled={busy||!!repair}
+                aria-pressed={choice===name} onClick={()=>choosePair(name)}>Keep {name}</button>)}
+              <button disabled={busy||!!repair} onClick={()=>passage('restart',p.id,pair.edit??first+' '+second)}>Edit</button>
+              {choice!=='both'&&<button disabled={busy||!!repair} onClick={()=>choosePair(undefined)}>Undo choice</button>}
+              {replay(p.source,'Replay first')}
+              {replay(other.source,'Replay second')}
+            </div>
+            {[p,other].map(row=>row.earlier&&<div className="reading" key={row.id}>
+              <small>Earlier · {row.earlier}</small>
+              <small>Final · {row.final}</small>
+              <div className="row">
+                <button disabled={busy||!!repair} aria-pressed={row.decision==='earlier'} onClick={()=>review.choose(row,'earlier')}>Use earlier</button>
+                <button disabled={busy||!!repair} aria-pressed={row.decision==='final'} onClick={()=>review.choose(row,'final')}>Use final</button>
+              </div>
+            </div>)}
+          </div>
+        }
+        if(pair||check&&!p.earlier)return null
+        if(!p.earlier&&(reading.pairs.length||reading.checks.length))return <p key={p.id}>{p.value}</p>
+        return <div className={'reading'+(p.earlier&&!p.decision?' dispute':'')} key={p.id}>
         <small>Sentence {i+1}{p.decision?' · Reviewed':''}</small>
         {p.earlier&&<>
           <p>Earlier · <Highlight value={p.earlier} other={p.final}/></p>
@@ -288,14 +447,14 @@ export function ReviewPanel({review,text,revision,busy,practice,live,onChange,on
           <button className="link" disabled={busy||!!repair} onClick={()=>review.choose(p,p.decision==='exclude'?'final':'exclude')}>{p.decision==='exclude'?'Restore final':'Exclude'}</button>
           {replay(p.source)}
         </div>
-      </div>)}
+      </div>})}
       {!repair&&<div className="row">
         <button className="primary" disabled={busy||approved===undefined} onClick={apply}>Apply readings</button>
         <button disabled={busy} onClick={()=>review.discard()}>Discard take</button>
       </div>}
     </div>}
     {repair&&<div className="readings">
-      <b>{repair.target.kind==='gap'?'Add a missing thought':'Review this sentence'}</b>
+      <b>{repair.target.kind==='gap'?'Add a missing thought':repair.target.kind==='passage'?'Review this passage':'Review this sentence'}</b>
       {repair.target.kind==='gap'&&!repair.preview&&<label>Insert position
         <select disabled={busy} value={repair.target.before} onChange={e=>{
           if(repair.target.kind==='gap')repair.target.before=Number(e.target.value)
@@ -307,8 +466,9 @@ export function ReviewPanel({review,text,revision,busy,practice,live,onChange,on
       </label>}
       {stale?<p role="status">The draft changed. Choose the position again.</p>:repair.sign?
         <small role="status">Use Sign replacement above. If there’s no text, retry or type it here.</small>:
-        repair.preview?<p className="newLine">{practice&&repair.target.kind==='phrase'&&<small>Simulated correction</small>}{repair.value}</p>:
-        <textarea aria-label={repair.target.kind==='gap'?'Missing thought':'Edit sentence'} disabled={busy} rows={2} value={repair.value}
+        repair.preview?<p className="newLine">{practice&&repair.target.kind!=='gap'&&<small>Simulated correction</small>}{repair.value}</p>:
+        <textarea aria-label={repair.target.kind==='gap'?'Missing thought':repair.target.kind==='passage'?'Edit passage':'Edit sentence'}
+          disabled={busy} rows={repair.target.kind==='passage'?5:2} value={repair.value}
           onChange={e=>{repair.value=e.target.value;review.refresh()}}/>}
       <div className="row">
         {!stale&&!repair.sign&&(repair.preview?
@@ -332,7 +492,14 @@ export function ReviewPanel({review,text,revision,busy,practice,live,onChange,on
         <button className="link" disabled={busy} onClick={()=>gap(parts.length)}><Plus/>Add a missing thought</button>
         {practice&&<button className="link" disabled={busy} onClick={()=>review.simulate()}><RefreshCw/>Try a translation change</button>}
       </div>
-      {last?.rows.some(p=>p.earlier)&&<details>
+      {practice&&<details className="practiceReview">
+        <summary>More scripted examples</summary>
+        <div className="row">
+          <button disabled={busy} onClick={()=>review.simulate('restart')}>Try a restart</button>
+          <button disabled={busy} onClick={()=>review.simulate('length')}>Try a long result</button>
+        </div>
+      </details>}
+      {last&&(last.rows.some(p=>p.earlier)||!!last.pairs.length||!!last.checks.length)&&<details>
         <summary>{last.fixture?'Simulated':'Original IRIS'} final reading</summary>
         <p>{last.raw}</p>
         <button disabled={busy} onClick={()=>onResolved(last.raw)}>Restore original</button>

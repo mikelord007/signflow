@@ -44,6 +44,8 @@
       const label=(names[0]||el.placeholder||'').replace(/[\s:*]+$/g,'').trim()
       const hints=[...names,el.placeholder,el.name,el.id,el.autocomplete,el.getAttribute('role'),
         el.getAttribute('aria-description'),el.getAttribute('title'),el.form?.name,el.form?.id].join(' ').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/_/g,' ')
+      if(el.closest('[role=combobox],[role=listbox],[data-recipient-field]')||
+        /\b(?:to|b?cc|recipients?|addressees?)\b/i.test(hints))return
       if(/pass(word|code|phrase)?|private|payment|billing|credit|debit|card|cc-|cvv|cvc|account|bank|routing|medical|health|address|social.security|ssn|security|sensitive|token|secret|auth|verif|one.time|otp|pin\b|consent|agree|terms|permission|accept|approve|submit|captcha|signature|login|sign.in|confirm/i.test(hints)||
          !['','off','on'].includes(el.autocomplete||'')||el.hasAttribute('oninput')||el.hasAttribute('onchange'))return
       const patterns=[

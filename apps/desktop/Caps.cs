@@ -9,10 +9,23 @@ internal sealed class CapsGesture {
     private long pressed = -1;
     private long released = -1;
     private long cooldown;
+    private long lastPoll;
 
     internal CapsGesture(bool initiallyDown) {
         // Ignore a key already held when the process starts.
         down = initiallyDown;
+    }
+
+    internal bool Poll(short state, long ms) {
+        bool isDown = state < 0;
+        // A press and release can both fit between polls. The Windows low
+        // bit is a best-effort hint that another process may consume. Only
+        // use it between two nearby up samples, never alongside a down
+        // edge, repeat, held-key release or long scheduling pause.
+        if (!down && !isDown && (state & 1) != 0 && ms-lastPoll <= 60)
+            Sample(true, ms);
+        lastPoll = ms;
+        return Sample(isDown, ms);
     }
 
     internal bool Sample(bool isDown, long ms) {
@@ -41,7 +54,6 @@ internal static class SignFlowCaps {
     private const int VK_CAPITAL = 0x14;
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int key);
-    private static bool IsDown() { return GetAsyncKeyState(VK_CAPITAL) < 0; }
 
     public static int Main(string[] args) {
         int pid;
@@ -52,11 +64,12 @@ internal static class SignFlowCaps {
             using (var mutex = new Mutex(true, @"Local\SignFlow.DoubleCapsLock", out created))
             using (var owner = Process.GetProcessById(pid)) {
                 if (!created || owner.HasExited) return 2;
-                var gesture = new CapsGesture(IsDown());
+                // Drain any stale press hint before watching new taps.
+                var gesture = new CapsGesture(GetAsyncKeyState(VK_CAPITAL) < 0);
                 var clock = Stopwatch.StartNew();
                 Console.WriteLine("ready");
                 while (!owner.WaitForExit(12)) {
-                    if (gesture.Sample(IsDown(), clock.ElapsedMilliseconds)) Console.WriteLine("tap");
+                    if (gesture.Poll(GetAsyncKeyState(VK_CAPITAL), clock.ElapsedMilliseconds)) Console.WriteLine("tap");
                 }
             }
             return 0;

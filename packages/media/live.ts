@@ -24,10 +24,14 @@ const setupFailures={
   admission:'The Sign-Speak connection did not open. Check that WebRTC is allowed on this network.'
 }
 export type Segment={start:number,end:number,text:string}
+export type Turn={text:string,itemId:string,segments?:Segment[]}
 type Hooks={
   status:(status:string)=>void, preview:(stream:MediaStream|null)=>void,
-  delta:(text:string,item:string)=>void, final:(text:string,item:string,segments?:Segment[])=>void, failed:(message:string)=>void
+  delta:(text:string,item:string)=>void,
+  final:(text:string,item:string,segments?:Segment[],turns?:Turn[],notice?:string)=>void,
+  failed:(message:string)=>void, continuation?:(available:boolean)=>void, nextTurn?:(stream:MediaStream)=>void
 }
+const cameraOptions={audio:false,video:{width:640,height:480,frameRate:30}}
 // Send only candidates discovered after the original offer. Chrome can take
 // tens of seconds to finish probing unreachable TURN transports.
 export function iceFragment(offer:string,candidates:RTCIceCandidate[],complete:boolean){
@@ -58,7 +62,15 @@ export class Live {
   private abort=new AbortController()
   private timer?:ReturnType<typeof setTimeout>
   private item=''
-  private state:'setup'|'signing'|'finishing'|'closed'='setup'
+  private sender?:RTCRtpSender
+  private deadline=0
+  private continuationTimer?:ReturnType<typeof setTimeout>
+  private stopEvent=''
+  private acknowledged=false
+  private attempted=false
+  private first?:{itemId:string,final?:Turn}
+  private second?:Turn
+  private state:'setup'|'signing'|'finishing'|'reopening'|'closed'='setup'
   private admitted=false
   private closed=()=>this.abort.signal.aborted
   constructor(hooks:Hooks){this.hooks=hooks}
@@ -67,9 +79,17 @@ export class Live {
     this.timer=setTimeout(fn,ms)
   }
   private release(){
-    this.media?.getTracks().forEach(t=>t.stop())
+    this.media?.getTracks().forEach(t=>{t.onended=null;t.stop()})
     this.media=undefined
     this.hooks.preview(null)
+  }
+  private attach(stream:MediaStream){
+    this.media=stream
+    const [track]=stream.getVideoTracks()
+    if(!track||track.readyState==='ended')throw Error()
+    track.onended=()=>{if(this.media===stream)this.fail('Camera disconnected.')}
+    this.hooks.preview(stream)
+    return track
   }
   private cleanup(){
     const {location,secret,origin,lease}=this
@@ -87,6 +107,7 @@ export class Live {
     this.state='closed'
     this.abort.abort()
     clearTimeout(this.timer)
+    clearTimeout(this.continuationTimer)
     this.release()
     this.channel?.close()
     this.pc?.close()
@@ -96,27 +117,93 @@ export class Live {
   }
   private fail=(msg:string)=>{
     if(this.closed())return
+    // A failed continuation must not erase an already finalized utterance.
+    // Explicit cancellation goes directly to cancel() and discards everything.
+    if(this.first?.final||this.second){
+      this.complete(this.first?.final?[this.first.final]:[this.second!],msg+' Kept the completed turn.')
+      return
+    }
     this.cancel()
     this.hooks.failed(msg)
   }
+  private complete(turns:Turn[],notice?:string){
+    this.cancel()
+    const first=turns[0]
+    this.hooks.final(turns.length===1?first.text:turns.map(t=>t.text.trim()).join(' '),first.itemId,
+      first.segments,this.first?.final?turns:undefined,notice)
+  }
   private offline=()=>this.fail('Offline. Reconnect and start another take.')
+  stalled(stream:MediaStream){
+    if(this.media===stream)this.fail('Video stopped arriving. Check the camera and try again.')
+  }
   private send(type:string){
-    this.channel!.send(JSON.stringify({type,event_id:crypto.randomUUID()}))
+    const event_id=crypto.randomUUID()
+    this.channel!.send(JSON.stringify({type,event_id}))
+    return event_id
   }
   private begin=()=>{
     if(!this.admitted||this.state!=='setup'||this.channel?.readyState!=='open')return
     this.state='signing'
     try{this.send('slr.start')}catch{return this.fail('Connection lost.')}
+    this.deadline=performance.now()+45000
     this.hooks.status('Signing · up to 45 seconds')
     this.timeout(45000,()=>this.stop())
   }
   stop(){
     if(this.state!=='signing')return
     this.state='finishing'
-    try{this.send('slr.stop')}catch{return this.fail('Connection lost.')}
+    try{this.stopEvent=this.send('slr.stop')}catch{return this.fail('Connection lost.')}
     this.release()
     this.hooks.status('Camera off · finalizing')
+    this.offerContinuation()
     this.timeout(18000,()=>this.fail('Final translation timed out.'))
+  }
+  // Reuse the same credential, sender and wall clock. The server must have
+  // acknowledged the stop and assigned a first item ID before another start.
+  // Without either event, finish the original turn normally.
+  private canContinue(){
+    return this.state==='finishing'&&this.acknowledged&&!this.attempted&&!!this.item&&
+      !!this.sender?.replaceTrack&&this.deadline-performance.now()>1000
+  }
+  private offerContinuation(){
+    if(this.canContinue()&&this.hooks.continuation&&!this.continuationTimer){
+      this.hooks.continuation(true)
+      this.continuationTimer=setTimeout(()=>this.hooks.continuation?.(false),this.deadline-performance.now()-1000)
+    }
+  }
+  async continueSigning(){
+    if(!this.canContinue()||!this.hooks.continuation)return
+    this.attempted=true
+    clearTimeout(this.continuationTimer)
+    this.first={itemId:this.item}
+    this.item=''
+    this.state='reopening'
+    this.hooks.continuation(false)
+    this.hooks.status('Reopening camera for the second turn')
+    this.timeout(Math.min(18000,this.deadline-performance.now()),()=>this.fail('No time left for another turn.'))
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia(cameraOptions)
+      if(this.closed()){stream.getTracks().forEach(t=>t.stop());return}
+      const track=this.attach(stream)
+      await this.sender!.replaceTrack(track)
+      if(this.closed())return
+      const remaining=this.deadline-performance.now()
+      if(remaining<=0)return this.fail('No time left for another turn.')
+      this.state='signing'
+      this.send('slr.start')
+      this.hooks.nextTurn?.(stream)
+      this.hooks.status('Signing · second turn · up to '+Math.ceil(remaining/1000)+' seconds')
+      this.timeout(remaining,()=>this.stop())
+    }catch{
+      if(this.closed())return
+      if(this.first.final)return this.fail('Could not start the second turn.')
+      this.release()
+      this.state='finishing'
+      this.hooks.status('Camera off · second turn unavailable · finalizing the first')
+      this.timeout(18000,()=>this.fail('Final translation timed out.'))
+      this.item=this.first.itemId
+      this.first=undefined
+    }
   }
   private event=(ev:MessageEvent)=>{
     if(this.closed())return
@@ -132,16 +219,41 @@ export class Live {
         this.hooks.status('Waiting in queue'+(m.queue_position?' '+m.queue_position:''))
       }
       if(initial==='active'||m.type==='session.admitted'){this.admitted=true;this.begin()}
-      if(this.state==='setup'||!m.item_id||!['slr.transcript.delta','slr.transcript.done'].includes(m.type))return
-      if(this.item && this.item!==m.item_id)return
-      this.item=m.item_id
+      if(m.type==='slr.stopped'&&this.state==='finishing'&&!this.attempted&&this.stopEvent&&
+         (m.client_event_id==null||m.client_event_id===this.stopEvent)){
+        this.acknowledged=true
+        this.offerContinuation()
+        return
+      }
+      if(this.state==='setup'||typeof m.item_id!=='string'||!m.item_id||!['slr.transcript.delta','slr.transcript.done'].includes(m.type))return
+      const prior=this.first?.itemId===m.item_id
+      if(prior){
+        if(this.first!.final||m.type!=='slr.transcript.done')return
+      }else{
+        if(this.state==='reopening'||this.second||(this.item&&this.item!==m.item_id))return
+        this.item=m.item_id
+      }
       const text=m.text??m.transcript??m.delta
       if(typeof text!=='string')return this.fail('Unexpected translation format.')
-      if(m.type==='slr.transcript.delta')this.hooks.delta(text,m.item_id)
+      if(m.type==='slr.transcript.delta'){
+        this.hooks.delta(text,m.item_id)
+        this.offerContinuation()
+      }
       else{
         if(!text.trim())return this.fail('No translation received. Check framing and retry.')
-        this.cancel()
-        this.hooks.final(text,m.item_id,Array.isArray(m.segments)?m.segments:undefined)
+        const result={text,itemId:m.item_id,segments:Array.isArray(m.segments)?m.segments:undefined}
+        if(!this.first)return this.complete([result])
+        if(prior)this.first.final=result
+        else{
+          this.second=result
+          if(this.state==='signing'){
+            this.state='finishing'
+            this.release()
+            this.hooks.status('Camera off · finalizing')
+            this.timeout(18000,()=>this.fail('First translation timed out.'))
+          }
+        }
+        if(this.first.final&&this.second)this.complete([this.first.final,this.second])
       }
     }catch{this.fail('Could not read a recognition event.')}
   }
@@ -157,12 +269,9 @@ export class Live {
     this.timeout(60000,()=>this.fail('Setup timed out. '+setupFailures[stage]))
     try{
       status('Waiting for camera permission')
-      const stream=preview??await navigator.mediaDevices.getUserMedia({audio:false,video:{width:640,height:480,frameRate:30}})
+      const stream=preview??await navigator.mediaDevices.getUserMedia(cameraOptions)
       if(this.closed()){stream.getTracks().forEach(t=>t.stop());return}
-      this.media=stream
-      const [track]=stream.getVideoTracks()
-      track.onended=()=>{if(this.media)this.fail('Camera disconnected.')}
-      this.hooks.preview(stream)
+      const track=this.attach(stream)
       stage='session'
       status('Requesting a session')
       const result=await fetch(origin+'/api/session',{method:'POST',signal,redirect:'error',headers:{Authorization:'Bearer '+code}})
@@ -190,7 +299,7 @@ export class Live {
       const peerFailed=()=>this.fail('Connection lost. Check that WebRTC is allowed on this network.')
       pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')peerFailed()}
       pc.addTransceiver('audio',{direction:'recvonly'})
-      pc.addTrack(track,stream)
+      this.sender=pc.addTrack(track,stream)
       await pc.setLocalDescription(await pc.createOffer())
       if(pc.iceGatheringState!=='complete')await new Promise<void>((ok,reject)=>{
         const early=setTimeout(ok,1450)

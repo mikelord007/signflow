@@ -8,7 +8,7 @@ export type Span = {id:string, start:number, end:number}
 export type Draft = {text:string, spans:Span[], choices:Evidence[]}
 export const direct = (text:string):Draft=>({text, spans:[], choices:[]})
 
-const slot = /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) at (?:1[0-2]|0?[1-9])(?::[0-5]\d)? [AP]M\b/g
+const slot = /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) at (?:noon|(?:1[0-2]|0?[1-9])(?::[0-5]\d)? [AP]M)\b/g
 export function times(source:string, body:string):Evidence[] {
   return Array.from(body.matchAll(slot), (m,i)=>{
     const line=body.slice(body.lastIndexOf('\n',m.index)+1).split('\n')[0]
@@ -47,7 +47,7 @@ export function compose(raw:string,evidence:Evidence[],chosen?:string):Draft{
     append(b)
     draft.text+='). What are the trade-offs for the price?'
   }else{
-    const match=raw.trim().match(/^the (first|second)(?: (?:one|time|option))? works for me[.!]?(?:\s+(ask if we can meet online|could we meet online|can we meet online)[.?]?)?$/i)
+    const match=raw.trim().match(/^the (first|second)(?: (?:one|time|option))? works(?: for me)?[.!]?(?:\s+(ask if we can meet online|could we meet online|can we meet online)[.?]?)?$/i)
     if(!match)return direct(raw)
     const order=match[1].toLowerCase()==='first'?1:2
     const choices=evidence.filter(e=>e.id!=='vocab'&&e.order===order && times('check',e.lock)[0]?.lock===e.lock)

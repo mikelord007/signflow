@@ -21,6 +21,7 @@ const call = () => new Response('answer',{status:201,headers:{Location:'/v1/real
 function mockTake(t,opts={}) {
   const endpoint=opts.origin??origin
   const requests=[], sent=[], order=[], constraints=[], status=[], previews=[], deltas=[], finals=[], errors=[]
+  const continuation=[], turnDetails=[]
   const track = {stops:0,stop(){ this.stops++ }}
   const stream = {getTracks:()=>[track],getVideoTracks:()=>[track]}
   const camera = async args=>{
@@ -40,7 +41,7 @@ function mockTake(t,opts={}) {
     constructor(config){ opts.ice?.(); this.config=config; peers.push(this) }
     createDataChannel(label){ this.label=label; return channel }
     addTransceiver(kind,config){ order.push([kind,config]) }
-    addTrack(track,stream){ order.push([track,stream]) }
+    addTrack(track,stream){ order.push([track,stream]);return {replaceTrack:opts.replaceTrack} }
     async createOffer(){ opts.offer?.(); return {type:'offer',sdp:'offer'} }
     async setLocalDescription(desc){ this.localDescription=desc }
     async setRemoteDescription(desc){ opts.answer?.(); this.remoteDescription=desc }
@@ -66,13 +67,110 @@ function mockTake(t,opts={}) {
   }
   const take=new Live({
     status:value=>status.push(value), preview:value=>previews.push(value),
-    delta:value=>deltas.push(value), final:value=>finals.push(value), failed:value=>errors.push(value)
+    delta:value=>deltas.push(value), final:(value,id,segments,turns,notice)=>{
+      finals.push(value);turnDetails.push({turns,notice})
+    }, failed:value=>errors.push(value),
+    continuation:opts.replaceTrack?value=>continuation.push(value):undefined
   })
   // Ensure a failed assertion can't leave a take timer running.
   const start=()=>take.start(endpoint,access)
   t.after(()=>take.cancel())
-  return {take,start,requests,sent,order,constraints,status,previews,deltas,finals,errors,track,stream,channel,peers,win}
+  return {take,start,requests,sent,order,constraints,status,previews,deltas,finals,errors,track,stream,channel,peers,win,continuation,turnDetails}
 }
+
+async function firstTurn(t,opts={}){
+  const f=mockTake(t,{replaceTrack:async()=>{},...opts})
+  await f.start()
+  f.channel.open()
+  f.channel.emit('session.admitted')
+  f.take.stop()
+  assert.equal(f.continuation.length,0)
+  await f.take.continueSigning()
+  assert.equal(f.constraints.length,1,'no continuation before the first item ID')
+  f.channel.emit('slr.transcript.delta',{item_id:'A',text:'One'})
+  f.channel.emit('slr.stopped',{client_event_id:'not-our-event'})
+  await f.take.continueSigning()
+  assert.equal(f.constraints.length,1,'wait for the matching stop acknowledgment')
+  f.channel.emit('slr.stopped',{client_event_id:f.sent.at(-1).event_id})
+  assert.deepEqual(f.continuation,[true])
+  return f
+}
+
+test('a missing stop acknowledgment allows the original final but no second turn',async t=>{
+  const f=mockTake(t,{replaceTrack:async()=>{}})
+  await f.start()
+  f.channel.open()
+  f.channel.emit('session.admitted')
+  f.channel.emit('slr.transcript.delta',{item_id:'A',text:'One'})
+  f.take.stop()
+  await f.take.continueSigning()
+  f.channel.emit('slr.transcript.done',{item_id:'A',text:'One.'})
+  f.channel.emit('slr.stopped')
+  assert.deepEqual(f.continuation,[])
+  assert.equal(f.constraints.length,1)
+  assert.deepEqual(f.finals,['One.'])
+})
+
+for(const reversed of [false,true]){
+  test('a continuation uses one credential and keeps turn order, reversed finals '+reversed,async t=>{
+    const f=await firstTurn(t)
+    await Promise.all([f.take.continueSigning(),f.take.continueSigning()])
+    assert.equal(f.constraints.length,2)
+    f.channel.emit('slr.transcript.delta',{item_id:'A',text:'Late'})
+    f.channel.emit('slr.transcript.delta',{item_id:'B',text:'Two'})
+    assert.deepEqual(f.deltas,['One','Two'])
+    f.take.stop()
+    await f.take.continueSigning()
+    const a={item_id:'A',text:'One.'},b={item_id:'B',text:'Two.'}
+    for(const row of reversed?[b,b,a]:[a,a,b])f.channel.emit('slr.transcript.done',row)
+    assert.deepEqual(f.finals,['One. Two.'])
+    assert.deepEqual(f.turnDetails[0].turns.map(t=>t.itemId),['A','B'])
+    assert.deepEqual(f.sent.map(m=>m.type),['slr.start','slr.stop','slr.start','slr.stop'])
+    assert.equal(f.track.stops,2)
+    assert.equal(f.requests.filter(r=>r.url===origin+'/api/session').length,1)
+    assert.equal(f.requests.filter(r=>r.method==='DELETE').length,1)
+    assert.equal(f.requests.filter(r=>r.url.endsWith('/release')).length,1)
+  })
+}
+
+test('a completed first turn survives a failed camera replacement',async t=>{
+  let reject
+  const f=await firstTurn(t,{replaceTrack:()=>new Promise((_,fail)=>{reject=fail})})
+  const pending=f.take.continueSigning()
+  await new Promise(r=>setImmediate(r))
+  f.channel.emit('slr.transcript.done',{item_id:'A',text:'One.'})
+  assert.deepEqual(f.finals,[])
+  reject(Error())
+  await pending
+  assert.deepEqual(f.finals,['One.'])
+  assert.match(f.turnDetails[0].notice,/Kept the completed turn/)
+  assert.equal(f.track.stops,2)
+})
+
+test('cancel during a camera replacement prevents late results and late restart',async t=>{
+  let release
+  const f=await firstTurn(t,{replaceTrack:()=>new Promise(r=>{release=r})})
+  const pending=f.take.continueSigning()
+  await new Promise(r=>setImmediate(r))
+  f.take.cancel()
+  f.channel.emit('slr.transcript.done',{item_id:'A',text:'Discarded'})
+  release()
+  await pending
+  assert.deepEqual(f.finals,[])
+  assert.deepEqual(f.sent.map(m=>m.type),['slr.start','slr.stop'])
+  assert.equal(f.track.stops,2)
+})
+
+test('a stalled previous stream cannot cancel a newer turn',async t=>{
+  const f=await firstTurn(t)
+  await f.take.continueSigning()
+  f.take.stalled({})
+  assert.deepEqual(f.errors,[])
+  f.take.stalled(f.stream)
+  assert.match(f.errors.at(-1),/Video stopped arriving/)
+  assert.equal(f.track.stops,2)
+  assert.deepEqual(f.finals,[])
+})
 
 test('a manual take uses camera-only consent, audio-first SDP, admission, interim replacement and one final', async t=>{
   const f=mockTake(t)

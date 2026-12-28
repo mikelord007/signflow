@@ -179,3 +179,68 @@ export function omissions(rows:Phrase[],samples:Sample[],duration:number):Motion
   }
   return hints
 }
+
+// Inspect finalized output only. A provider can repeat a delivery, so the
+// transcript is segmented once by Provisional.finish, never deduped by text.
+export type Restart={first:string,second:string}
+const restartCue=/^(?:actually|sorry|rather|correction|i mean|no,?\s+i mean|on second thought|make that)\b[,:—\s]*/i
+export function restarts(rows:Phrase[]){
+  const pairs:Restart[]=[]
+  const seen=new Set<string>()
+  // A duplicate event shares an identity. Repeated words with distinct IDs
+  // may be deliberate, so they must survive verbatim.
+  const finals=rows.filter(row=>{
+    if(seen.has(row.id))return false
+    seen.add(row.id)
+    return true
+  })
+  for(let i=1;i<finals.length;i++){
+    const a=finals[i-1],b=finals[i]
+    if(!a.originalSource?.take||a.originalSource.take!==b.originalSource?.take||a.id===b.id)continue
+    if(!restartCue.test(b.final))continue
+    const first=words(a.final),second=words(b.final.replace(restartCue,''))
+    if(!first[0]||!second[0]||first.join(' ')===second.join(' '))continue
+    if(second.includes('both')||second.includes('also')||second.includes('too'))continue
+    // A discourse cue by itself isn't a correction. Require a shared frame
+    // with a changed fact, or a direct substitution like "3 PM. I mean, 4 PM."
+    if(first.filter(material).join(' ')===second.filter(material).join(' '))continue
+    if(!disagreement(a.final,b.final.replace(restartCue,'')))continue
+    pairs.push({first:a.id,second:b.id})
+    i++ // avoid overlapping decisions on a three-way correction
+  }
+  return pairs
+}
+
+export const defaultLimits={minWords:24,maxWordsPerSecond:9,clauseWords:5,copies:3}
+export type OutputFlag={kind:'length',count:number,seconds:number}|{kind:'loop',clause:string}
+export function checkOutput(text:string,seconds?:number,overrides:Partial<typeof defaultLimits>={}):OutputFlag|undefined{
+  const limits={...defaultLimits,...overrides}
+  const count=text.match(/[\p{L}\p{N}]+(?:[’'-][\p{L}\p{N}]+)*/gu)?.length??0
+  if(seconds!==undefined&&Number.isFinite(seconds)&&seconds>0&&count>=limits.minWords&&
+      count>seconds*limits.maxWordsPerSecond)return {kind:'length',count,seconds}
+  let previous='',run=0
+  for(const part of text.split(/[.?!;,\n]+/)){
+    const tokens=part.toLowerCase().match(/[\p{L}\p{N}]+/gu)??[]
+    const key=tokens.join(' ')
+    run=key===previous?run+1:1
+    previous=key
+    if(tokens.length>=limits.clauseWords&&new Set(tokens).size>=4&&run>=limits.copies)
+      return {kind:'loop',clause:part.trim()}
+  }
+  // Some results have no punctuation. Limit the search to short consecutive
+  // clauses and require exact token matches, including their order.
+  const tokens=Array.from(text.matchAll(/[\p{L}\p{N}]+/gu))
+  const normalized=tokens.map(m=>m[0].toLowerCase())
+  const copies=Math.max(3,Math.floor(limits.copies))
+  for(let size=Math.max(4,Math.floor(limits.clauseWords));size<=18&&size*copies<=tokens.length;size++){
+    let match=0
+    for(let i=size;i<normalized.length;i++){
+      match=normalized[i]===normalized[i-size]?match+1:0
+      if(match!==size*(copies-1))continue
+      const start=i+1-size*copies
+      if(new Set(normalized.slice(start,start+size)).size<4)continue
+      const last=tokens[start+size-1]
+      return {kind:'loop',clause:text.slice(tokens[start].index,last.index+last[0].length)}
+    }
+  }
+}

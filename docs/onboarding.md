@@ -1,4 +1,4 @@
-# SignFlow 0.3.0 · First run
+# SignFlow 0.4.0 · First run
 
 Open SignFlow on Windows, the Chrome panel, or the practice inbox at `/try`. The greeting appears on the first visit. **Skip tour** and **Open editor** remember completion for this client. **Quick tour** reopens it. The homepage stays accessible without a modal. Tour examples never read your screen or insert text into another app.
 
@@ -8,6 +8,8 @@ Open SignFlow on Windows, the Chrome panel, or the practice inbox at `/try`. The
 4. **Review meaning.** A simulated disagreement demonstrates why “can” and “can’t” need review. Live comparisons depend on suitable provisional and final text.
 5. **Insert once.** Try the practice field. On Windows, focus a supported plain field and tap Caps Lock twice quickly. Each press must be short, with roughly 25–350 ms between taps. The watcher polls only the Caps Lock key. It does not intercept keystrokes, block normal toggles or type into other apps. Ctrl+Shift+Space also works if available. Setting a custom shortcut stops the Caps watcher. Only one instance can own it. Chrome uses its toolbar action and browser shortcut.
 6. **Explore other tools.** Try forms, missing thoughts, pinned comparisons and contact preferences. On hosted builds, try a paired phone and a confirmed avatar request. With live dictation active and an empty editor, **Use in editor** brings over the tour result. No tour text is stored after closing.
+
+After the tour, try the [30-second invitation example](judges.md). In the practice inbox, turn on **Use context** and choose **Share “Call us to confirm”** to preview a written alternative. Open **More scripted examples**. **Try a restart** and **Try a long result** demonstrate review without a paid take.
 
 ## Practice ASL
 
@@ -27,7 +29,7 @@ From PowerShell 7 on Windows, after configuring the private environment as descr
 npm run check
 npm run package:win
 ./scripts/install-local.ps1 -CheckOnly
-Start-Process ./release/SignFlow-0.3.0-Setup.exe -Wait
+Start-Process ./release/SignFlow-0.4.0-Setup.exe -Wait
 ./scripts/install-local.ps1 -Install
 ```
 

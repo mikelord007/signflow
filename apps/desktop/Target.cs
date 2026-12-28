@@ -1,6 +1,7 @@
 // One process per shortcut, one possible insertion. No shell, clipboard or key events.
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -24,11 +25,34 @@ internal sealed class Target {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(
         IntPtr hwnd, uint message, IntPtr wp, string lp, uint flags, uint timeout, out UIntPtr result);
 
+    [DllImport("user32.dll", CharSet=CharSet.Unicode, EntryPoint="SendMessageTimeoutW", ExactSpelling=true)]
+    static extern IntPtr ReadTextTimeout(IntPtr hwnd, uint message, IntPtr wp,
+        [Out] StringBuilder lp, uint flags, uint timeout, out UIntPtr result);
+
     internal const uint GETSEL=0xB0, REPLACESEL=0xC2, GETLIMITTEXT=0xD5;
     const int MULTILINE=4, PASSWORD=0x20, READONLY=0x800;
     const int MaxField=30000;
     internal static bool Sensitive(string label) {
         return Regex.IsMatch(label, @"pass(word|code|phrase)?|credential|secret|account|auth|security|payment|card|billing|cv[vc]|one.?time|debit|routing|bank|verification|social.?security|\b(pin|otp|ssn|cc|csc)\b|token", RegexOptions.IgnoreCase);
+    }
+    static bool Recipient(string hint, bool identifier=false) {
+        if (String.IsNullOrEmpty(hint)) return false;
+        // Each UIA property is a separate hint. Normalize Windows mnemonics,
+        // identifiers such as txtBccField and ALL_CAPS names before matching.
+        string s=Regex.Replace(hint.Normalize(NormalizationForm.FormKC), @"[&\p{Cf}]", "");
+        s=Regex.Replace(s, @"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ");
+        s=Regex.Replace(s, @"[^\p{L}]+", " ").Trim().ToLowerInvariant();
+        const string prefix=@"(?:txt|edit|mail|email|address|input)";
+        const string suffix=@"(?:address(?:es)?|field|box|input|edit|line|header|label|picker|text(?:box)?|entry|control)";
+        return (identifier && Regex.IsMatch(s, @"\bto\b")) ||
+            Regex.IsMatch(s, @"^(?:to|send to)\b|\b(?:b?cc|recipients?|addressees?|(?:blind )?carbon copy|blind copy)\b") ||
+            Regex.IsMatch(s, @"\bto(?:$| ?"+suffix+@"\b)") ||
+            Regex.IsMatch(s, @"\b"+prefix+@"(?:to|b?cc|recipients?)"+suffix+@"?\b") ||
+            Regex.IsMatch(s, @"\b(?:b?cc|recipients?)"+suffix+@"\b");
+    }
+    internal static bool ProtectedField(string title,string name,string id,string label,string labelId) {
+        return Sensitive(title+" "+name+" "+id+" "+label+" "+labelId) ||
+            Recipient(name) || Recipient(id,true) || Recipient(label) || Recipient(labelId,true);
     }
     internal static ulong Message(IntPtr window, uint msg, string text) {
         UIntPtr result;
@@ -40,7 +64,7 @@ internal sealed class Target {
     IntPtr window, field;
     uint pid;
     int start, end, style;
-    string title, value, name, automationId;
+    string title, value, name, automationId, labelName, labelId, placement;
     int[] identity;
 
     static IntPtr Focus(IntPtr top, out uint pid) {
@@ -50,7 +74,31 @@ internal sealed class Target {
             !IsChild(top, gui.focus) || GetForegroundWindow()!=top) return IntPtr.Zero;
         return gui.focus;
     }
-    static Target Read(uint ownPid) {
+    // Optional, physical screen coordinates only. Never send the field value,
+    // window title, accessible name or automation ID across this pipe.
+    internal static string Placement(System.Windows.Rect r) {
+        if (r.IsEmpty || !(r.Width>0 && r.Height>0 && r.Left>=-1000000 &&
+            r.Top>=-1000000 && r.Right<=1000000 && r.Bottom<=1000000)) return "";
+        var x=Math.Floor(r.Left);
+        var y=Math.Floor(r.Top);
+        return String.Format(CultureInfo.InvariantCulture,"\t{0},{1},{2},{3}",
+            x,y,Math.Ceiling(r.Right)-x,Math.Ceiling(r.Bottom)-y);
+    }
+    // Only after checking the native Edit class, style and UIA metadata.
+    // Multiline Edit can be exposed as Document with no ValuePattern.
+    internal static bool SupportedRole(ControlType role, int style) {
+        return role==ControlType.Edit || ((style&MULTILINE)!=0 && role==ControlType.Document);
+    }
+    internal static string MultilineText(IntPtr field) {
+        ulong size=Message(field,0x0E,null); // WM_GETTEXTLENGTH
+        if (size>MaxField) return null;
+        var buffer=new StringBuilder((int)size+1);
+        UIntPtr copied;
+        if (ReadTextTimeout(field,0x0D,new IntPtr(buffer.Capacity),buffer,2|0x20,600,out copied)==IntPtr.Zero ||
+            copied.ToUInt64()!=size || (ulong)buffer.Length!=size || Message(field,0x0E,null)!=size) return null;
+        return buffer.ToString();
+    }
+    static Target Read(uint ownPid, bool locate=false) {
         var t = new Target();
         t.window = GetForegroundWindow();
         if (t.window==IntPtr.Zero) return null;
@@ -66,14 +114,28 @@ internal sealed class Target {
         t.title = title.ToString();
         var e = AutomationElement.FromHandle(t.field);
         if (e.Current.IsPassword || !e.Current.HasKeyboardFocus || e.Current.ProcessId!=t.pid ||
-            !e.Current.IsEnabled || e.Current.IsOffscreen || e.Current.ControlType!=ControlType.Edit) return null;
+            !e.Current.IsEnabled || e.Current.IsOffscreen || !SupportedRole(e.Current.ControlType,t.style)) return null;
         t.identity = e.GetRuntimeId();
         t.automationId = e.Current.AutomationId;
         t.name = e.Current.Name;
-        if (Sensitive(t.title+" "+t.name+" "+t.automationId)) return null;
-        var pattern = (ValuePattern)e.GetCurrentPattern(ValuePattern.Pattern);
-        if (pattern.Current.IsReadOnly) return null;
-        t.value = pattern.Current.Value;
+        var label=e.Current.LabeledBy;
+        if (label!=null) {
+            t.labelName=label.Current.Name;
+            t.labelId=label.Current.AutomationId;
+        }
+        if (ProtectedField(t.title,t.name,t.automationId,t.labelName,t.labelId)) return null;
+        if (locate) {
+            try { t.placement=Placement(e.Current.BoundingRectangle); }
+            catch (NotSupportedException) { t.placement=""; }
+        }
+        object candidate;
+        if (e.TryGetCurrentPattern(ValuePattern.Pattern,out candidate)) {
+            var pattern=(ValuePattern)candidate;
+            if (pattern.Current.IsReadOnly) return null;
+            t.value=pattern.Current.Value;
+        } else if ((t.style&MULTILINE)!=0) {
+            t.value=MultilineText(t.field);
+        } else return null;
         if (t.value==null || t.value.Length>MaxField) return null;
         ulong range = Message(t.field,GETSEL,null);
         t.start=(int)(range & 65535);
@@ -84,6 +146,7 @@ internal sealed class Target {
     bool Unchanged(Target other) {
         return other!=null && window==other.window && field==other.field && pid==other.pid &&
             style==other.style && title==other.title && name==other.name && automationId==other.automationId &&
+            labelName==other.labelName && labelId==other.labelId &&
             identity.SequenceEqual(other.identity) && value==other.value && start==other.start && end==other.end;
     }
     internal static string Replacement(string value, int start, int end, string text, bool multiline, ulong limit) {
@@ -92,12 +155,37 @@ internal sealed class Target {
         string expected = value.Substring(0,start)+text+value.Substring(end);
         return expected.Length<=MaxField && (ulong)expected.Length<=limit ? expected : null;
     }
+    internal enum Restore { Waiting, Ready, Changed }
+    Restore FocusState(uint ownPid) {
+        IntPtr active=GetForegroundWindow();
+        uint current;
+        if (active==IntPtr.Zero) return Restore.Waiting;
+        if (active!=window) {
+            GetWindowThreadProcessId(active,out current);
+            return current==ownPid ? Restore.Waiting : Restore.Changed;
+        }
+        IntPtr child=Focus(window,out current);
+        if (current!=pid) return Restore.Changed;
+        if (child==IntPtr.Zero) return Restore.Waiting;
+        return child==field ? Restore.Ready : Restore.Changed;
+    }
+    // The top-level window may regain focus before its Edit control. Only
+    // wait during that transition, never activate a window or retry a write.
+    internal static bool WaitForFocus(Func<Restore> probe, Func<long> elapsed, Action<int> wait) {
+        while (elapsed()<=500) {
+            Restore state=probe();
+            if (state!=Restore.Waiting) return state==Restore.Ready;
+            long remaining=500-elapsed();
+            if (remaining<=0) break;
+            wait((int)Math.Min(25,remaining));
+        }
+        return false;
+    }
     bool Insert(uint ownPid, string text) {
         text=Regex.Replace(text, @"\r\n?|\n","\r\n");
-        // Hiding the overlay usually restores the original foreground app.
-        // Never force focus if Windows chose something else.
-        for (int i=0; i<10 && GetForegroundWindow()!=window; i++) Thread.Sleep(25);
-        if (!Unchanged(Read(ownPid))) return false;
+        var clock=Stopwatch.StartNew();
+        if (!WaitForFocus(()=>FocusState(ownPid),()=>clock.ElapsedMilliseconds,Thread.Sleep) ||
+            !Unchanged(Read(ownPid))) return false;
         var expected=Replacement(value,start,end,text,(style&MULTILINE)!=0,Message(field,GETLIMITTEXT,null));
         uint nowPid;
         if (expected==null || Focus(window,out nowPid)!=field || nowPid!=pid ||
@@ -112,10 +200,10 @@ internal sealed class Target {
         try {
             uint ownPid;
             if (args.Length!=1 || !UInt32.TryParse(args[0],out ownPid)) return 1;
-            Target t=Read(ownPid);
+            Target t=Read(ownPid,true);
             if (t==null) return 1;
             string app=Regex.Replace(Process.GetProcessById((int)t.pid).ProcessName,@"[^\w .-]","");
-            Console.WriteLine(app+" - text field"+(t.end>t.start?" - replace "+(t.end-t.start)+" characters":""));
+            Console.WriteLine(app+" - text field"+(t.end>t.start?" - replace "+(t.end-t.start)+" characters":"")+t.placement);
             var line=Console.ReadLine();
             if (line==null || line.Length>65536) return 1;
             var text=new UTF8Encoding(false,true).GetString(Convert.FromBase64String(line));

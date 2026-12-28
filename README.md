@@ -4,9 +4,13 @@
 
 Review an English draft, resolve a reference from context you choose, correct just one sentence and insert the result without sending it. This repository contains the shared React editor, a Chrome MV3 side panel, a Windows overlay, a practice website and a Node session service.
 
+### Try a changing invitation
+
+In scripted practice, choose **Start scripted take** and **New message arrives**. Compare Maya’s two invitations, pick which one to answer and approve the updated draft. The editor also offers a written alternative to phone-only instructions, restart review, unusual-result warnings and passage search. Chrome can recover a lost cursor inside the original supported editor. See the [30-second walkthrough](docs/judges.md) and [0.4.0 test report](docs/follow-up-2.md).
+
 ### Start with the guided tour
 
-**SignFlow 0.3.0** introduces webcam signing, selected context, spelling suggestions, meaning review and insertion one step at a time. Choose **Quick tour** to start again. The [first-run guide](docs/onboarding.md) includes three starter signs, setup for a private Windows live session and instructions for enabling it in the existing SignFlow app.
+**SignFlow 0.4.0** introduces webcam signing, selected context, spelling suggestions, meaning review and insertion one step at a time. Choose **Quick tour** to start again. The [first-run guide](docs/onboarding.md) includes three starter signs, setup for a private Windows live session and instructions for enabling it in the existing SignFlow app.
 
 ### Try it locally
 
@@ -17,7 +21,7 @@ npm ci
 npm run dev
 ```
 
-Open [the inbox](http://127.0.0.1:4173/try) or [the homepage](http://127.0.0.1:4173/). The default build runs scripted practice without a camera, API account or credits. You can also open `release/SignFlow-0.3.0-Practice.html` directly after building. Rebuild after changes.
+Open [the inbox](http://127.0.0.1:4173/try) or [the homepage](http://127.0.0.1:4173/). The default build runs scripted practice without a camera, API account or credits. You can also open `release/SignFlow-0.4.0-Practice.html` directly after building. Rebuild after changes.
 
 Turn on **Use context**, click the highlighted time and choose **Re-sign last sentence** to simulate a correction. Try **Undo**, **Redo** and **Insert into Maya’s reply**. Choose **AI prompt** to compare two pinned products. [Judge guide](docs/judges.md)
 

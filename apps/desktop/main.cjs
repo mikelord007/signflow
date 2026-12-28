@@ -3,7 +3,7 @@ const { app, BrowserWindow, globalShortcut, ipcMain, Menu, protocol, session, Tr
 const { spawn } = require('node:child_process')
 const { readFileSync, writeFileSync } = require('node:fs')
 const path = require('node:path')
-const { shortcutName, safeText, doubleCaps } = require('./guard.cjs')
+const { shortcutName, safeText, doubleCaps, parseTarget, canDock, dockPanel } = require('./guard.cjs')
 const { createShortcuts, helperLines } = require('./shortcuts.cjs')
 
 const page = 'app://signflow/index.html'
@@ -12,6 +12,7 @@ let localProxy
 const icon = path.join(__dirname, 'icon.ico')
 const pref = path.join(app.getPath('userData'), 'shortcut.txt')
 let panel, tray, capture, shortcuts, quitting = false, inserting = false
+let manualPlacement = false
 
 app.enableSandbox()
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: {
@@ -52,9 +53,26 @@ function show() {
   panel.focus()
 }
 
+function placeBeside(field) {
+  // Camera access is restricted to the visible panel. Hiding it cancels
+  // capture. Never reposition a visible panel, even after a new shortcut.
+  if (!field || !canDock(panel,manualPlacement)) return
+  try {
+    const { screen } = require('electron')
+    const rect = screen.screenToDipRect(null, field)
+    const area = screen.getDisplayMatching(rect).workArea
+    const next = dockPanel(panel.getBounds(), area, rect)
+    if (next) {
+      panel.setMinimumSize(Math.min(348,area.width), Math.min(440,area.height))
+      panel.setBounds(next)
+    }
+  } catch { /* Geometry is optional. Keep the panel where the user left it. */ }
+}
+
 function pickTarget() {
   if (inserting) return
   reset()
+  const hiddenAtShortcut = canDock(panel,manualPlacement)
   // The helper alone holds the snapshot. Never send the field value to Electron.
   let helper
   try {
@@ -74,10 +92,12 @@ function pickTarget() {
   }
   rec.timer = setTimeout(expired, 3500)
   helper.once('exit', expired)
-  helperLines(helper, expired).once('line', label => {
+  helperLines(helper, expired).once('line', line => {
     if (capture !== rec) return
-    if (!label || label.length > 120) return expired()
-    rec.label = label
+    const info = parseTarget(line)
+    if (!info) return expired()
+    rec.label = info.label
+    if (hiddenAtShortcut) placeBeside(info.field)
     clearTimeout(rec.timer)
     rec.timer = setTimeout(expired, 5 * 60 * 1000)
     notify()
@@ -91,9 +111,10 @@ async function insert(text) {
   inserting = true
   clearTimeout(rec.timer)
   const target = rec.process
-  // Yield focus. The helper will only write if Windows restores the very same
-  // foreground app, field, value and selection. It does not activate anything.
-  panel.hide()
+  // Minimize to let Windows restore the previous foreground window. Hiding
+  // an always-on-top panel can leave no foreground window at all. The helper
+  // still requires the same app, field, value and selection before writing.
+  panel.minimize()
   const success = await new Promise(resolve => {
     const watchdog = setTimeout(() => { target.kill(); resolve(false) }, 3500)
     target.once('exit', code => { clearTimeout(watchdog); resolve(code === 0) })
@@ -132,6 +153,8 @@ function configure() {
       webviewTag: false, devTools: false, navigateOnDragDrop: false }
   })
   panel.setMenu(null)
+  panel.on('will-move', () => { manualPlacement = true })
+  panel.on('will-resize', () => { manualPlacement = true })
   panel.on('close', e => { if (!quitting) { e.preventDefault(); reset(); panel.hide() } })
   panel.on('blur', reset)
   const wc = panel.webContents

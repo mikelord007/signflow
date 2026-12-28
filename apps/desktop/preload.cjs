@@ -4,7 +4,7 @@ const invoke = (method, arg) => ipcRenderer.invoke('signflow:' + method, arg)
 contextBridge.exposeInMainWorld('platform', {
   name: 'Windows',
   localLive: process.argv.includes('--signflow-local-mode'),
-  version: '0.3.0',
+  version: '0.4.0',
   target: () => invoke('target'),
   insert: text => invoke('insert', text),
   reset: () => { void invoke('reset') },

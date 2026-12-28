@@ -11,10 +11,11 @@ export const enabled=!!API_ORIGIN||localLive
 export const hosted=!!API_ORIGIN&&!localLive
 type Props=FormCapture & {
   review?:ReviewController,piece?:{a:number,b:number,revision:number},
+  onCaptureStart?:()=>void,allowContinuation?:boolean,
   tour?:'camera'|'phone',mobileToken?:string,onDelta?:(s:string)=>void,onStatus?:(s:string)=>void,finishRequested?:boolean
 }
 function release(s?:MediaStream){s?.getTracks().forEach(t=>t.stop())}
-export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,piece,tour,mobileToken,onDelta,onStatus,finishRequested}:Props){
+export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,piece,tour,mobileToken,onDelta,onStatus,finishRequested,onCaptureStart,allowContinuation}:Props){
   const video=useRef<HTMLVideoElement>(null)
   const live=useRef<Live>()
   const local=useRef<MediaStream>()
@@ -26,6 +27,7 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
   const [stable,setStable]=useState(false)
   const [stream,setStream]=useState<MediaStream|null>(null)
   const [checking,check]=useState(false)
+  const [canContinue,offerContinuation]=useState(false)
   const [cue,guide]=useState('')
   const [waiting,setWaiting]=useState('')
   const [remaining,setRemaining]=useState<number|null>()
@@ -61,6 +63,7 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
     release(local.current)
     local.current=undefined
     check(false)
+    offerContinuation(false)
     live.current?.cancel()
     live.current=undefined
     setStream(null)
@@ -77,7 +80,24 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
   },[])
   useEffect(()=>{onStatus?.(status)},[status])
   useEffect(()=>{if(finishRequested)live.current?.stop()},[finishRequested])
-  useEffect(()=>{if(video.current)video.current.srcObject=stream},[stream])
+  useEffect(()=>{
+    const el=video.current
+    if(!el||!stream)return
+    el.srcObject=stream
+    // Check decoded frames, not motion. A signer who holds still is fine.
+    // The preview frame count also works when the video scrolls out of view.
+    if(!el.getVideoPlaybackQuality)return
+    let frames=-1,last=performance.now()
+    const timer=setInterval(()=>{
+      const now=performance.now(),n=el.getVideoPlaybackQuality().totalVideoFrames
+      if(n!==frames){last=now;frames=n;return}
+      if(now-last<8000||document.hidden)return
+      clearInterval(timer)
+      if(live.current)live.current.stalled(stream)
+      else if(local.current===stream)end('Video stopped arriving. Check the camera and try again.')
+    },1000)
+    return ()=>clearInterval(timer)
+  },[stream])
   useEffect(()=>{
     if(!checking||!stream)return
     const canvas=document.createElement('canvas')
@@ -107,21 +127,25 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
   }
   function start(){
     if(!enabled||live.current||!credential||blocked||locked)return
+    onCaptureStart?.()
     const camera=local.current
     local.current=undefined;check(false)
     setBusy(true)
+    let continued=false
     let input:MediaStream|undefined
     const take=new Live({
+      continuation:allowContinuation&&!piece&&!replacing&&!review?.replacing?offerContinuation:undefined,
+      nextTurn:s=>{continued=true;review?.nextTurn(s);setInterim('')},
       status:s=>{
-        if(s.startsWith('Signing'))review?.begin(input)
+        if(s.startsWith('Signing')&&!continued)review?.begin(input)
         if(s.includes('finalizing'))review?.stop()
         setStatus(s)
       },
       preview:s=>{if(s)input=s;setStream(s)},
       delta:(s,id)=>{review?.delta(s,id);setInterim(s);onDelta?.(s)},
-      final:(s,id,segments)=>{
-        const value=review?review.finish(s,id,segments,piece):s
-        end('Translation ready')
+      final:(s,id,segments,turns,notice)=>{
+        const value=review?review.finish(s,id,segments,piece,turns):s
+        end(notice||'Translation ready')
         if(value)onText(value)
       },failed:fail})
     live.current=take
@@ -135,7 +159,7 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
     {enabled&&!busy&&<p>Start only with everyone’s permission. Sign-Speak receives video for translation and may use it for training. No microphone.</p>}
     {hosted&&!busy&&!mobileToken&&<input type="password" autoComplete="off" aria-label="SignFlow access code" placeholder="SignFlow access code" value={code} onChange={e=>setCode(e.target.value)}/>}
     {hosted&&tour!=='camera'&&!mobileToken&&<PhoneWriter code={checking||blocked?'':code} busy={busy} setBusy={setBusy}
-      abort={()=>{review?.cancel();abort()}} onBegin={()=>review?.begin()} onDelta={s=>review?.delta(s,'phone')}
+      abort={()=>{review?.cancel();abort()}} onBegin={()=>{onCaptureStart?.();review?.begin()}} onDelta={s=>review?.delta(s,'phone')}
       onText={s=>{const value=review?review.finish(s,'phone',[],piece):s;if(value)onText(value)}}/>}
     {tour!=='phone'&&<div className="localCamera">
     {review&&enabled&&(tour?<details><summary>Optional replay</summary><KeepTake review={review} disabled={busy}/></details>:<KeepTake review={review} disabled={busy}/>)}
@@ -152,7 +176,9 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
     <p role="status">{status}</p>
     {checking&&<p>{cue||'Keep your face, hands and upper body in view.'}</p>}
     {interim&&!stable&&<p className="latest">Provisional · {interim.slice(-180)}</p>}
+    {busy&&canContinue&&<p>Continue signing reopens the camera for one more turn in this session. Sign-Speak receives video only.</p>}
     <div className="row">
+      {busy&&canContinue&&<button className="primary" onClick={()=>void live.current?.continueSigning()}><Camera/>Continue signing</button>}
       {busy?<><button className="primary" disabled={!status.startsWith('Signing')} onClick={()=>live.current?.stop()}><Square/>Finish</button><button onClick={cancel}>Cancel</button></>:
         <>{enabled&&<button className="primary" disabled={!credential||blocked||checking&&!stream||locked} onClick={start}><Camera/>{replacing||review?.replacing?'Sign replacement':'Start take'}</button>}
         {checking?<button onClick={()=>end('Preview closed')}>Close preview</button>:<button className={enabled?'':'primary'} disabled={blocked} onClick={preview}>Check framing locally</button>}</>}

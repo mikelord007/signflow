@@ -54,7 +54,7 @@ try{
       '<textarea id="description" aria-label="Description"></textarea><input aria-label="Order number" id="order" maxlength="12">'+
       '<input id="protected" type="password" aria-label="Description"><input id="sensitive" aria-label="Description" autocomplete="cc-number">'+
       '<input id="consent" aria-label="Description"><input id="masked" aria-label="Description" style="-webkit-text-security:disc">'+
-      '<button id="send">Send</button></form>'+
+      '<input id="mail" name="bcc" aria-label="Description"><button id="send">Send</button></form>'+
       '<script>window.events=[];for(const name of ["submit","keydown","keyup","click","input"])document.addEventListener(name,e=>{events.push(name);if(name==="submit")e.preventDefault()})</script>'})
     return route.abort()
   })
@@ -181,10 +181,10 @@ try{
   }
   const capture=async selector=>{
     await p.locator('#'+selector).focus()
-    return run('window.signflowForm.capture()'+(['protected','sensitive','consent','masked','send'].includes(selector)?'.catch(()=>null)':''))
+    return run('window.signflowForm.capture()'+(['protected','sensitive','consent','masked','mail','send'].includes(selector)?'.catch(()=>null)':''))
   }
   const write=(id,value,undo=false)=>run('window.signflowForm.write('+[id,value,undo].map(x=>JSON.stringify(x)).join(',')+')')
-  for(const field of ['protected','sensitive','consent','masked','send'])assert.equal(await capture(field),null,field)
+  for(const field of ['protected','sensitive','consent','masked','mail','send'])assert.equal(await capture(field),null,field)
   const issue=(await capture('issue')).field
   const description=(await capture('description')).field
   const order=(await capture('order')).field

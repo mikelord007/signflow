@@ -13,6 +13,12 @@
 .readings,.replay{border:1px solid var(--line);border-radius:12px;background:white;padding:12px}
 .review .dispute{background:#fff7ed;padding:10px;border-radius:8px}
 .review .newLine{background:var(--soft);padding:8px 12px;border-radius:8px;white-space:pre-wrap}
+.review .reading,.review .newLine,.review .readings{overflow-wrap:anywhere}
+.review .rawReading{white-space:pre-wrap;line-height:1.55}
+.review .practiceReview{font-size:13px;color:var(--green);padding:6px 0;border:0}
+.review .practiceReview .row{margin-top:8px}
+.review .reading p{margin:0;color:var(--ink);line-height:1.5}
+.review .reading .row{gap:6px}
 .review .replay video{width:100%;max-height:330px;background:#14241f;border-radius:8px}
 .keepTake{gap:3px;margin-block:8px}
 .keepTake label{font-size:14px;font-weight:560}

@@ -1,6 +1,11 @@
 import {useState,useRef,useEffect} from 'react'
 import {Undo2,Redo2,RotateCcw,ArrowRight,Mail,MessagesSquare,Check,Copy,Link2,Pin,Reply,ArrowDownLeft,ScanText,ChevronDown,Pencil,ShieldCheck,Hand,Trash2,MousePointer2,Eye,Video,RefreshCw,Monitor} from 'lucide-react'
 import {compose,direct,History,times,pin,replace,changes,comparison,invitation,correction,type Draft,type Evidence} from '../core/draft'
+import {question,differs,opening,updateText,edited,rebind,type Question,type Origin} from '../core/conversation'
+import {Quote,QuestionChange,WrittenAlternative} from './conversation'
+import {policy} from '../core/find'
+import {Find} from './find'
+import {useCaret} from './caret'
 import {Tour,firstVisit} from './tour'
 import {Brand,Mark,Avatar,IconButton} from './brand'
 import {CameraPanel,enabled} from './camera'
@@ -164,7 +169,34 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   const [piece,setPiece]=useState<Interval>()
   const [diff,setDiff]=useState<string[]>()
   const [manual,setManual]=useState('')
-  const [passage,setPassage]=useState<{verify?:()=>Promise<boolean>}>({})
+  const [passage,setPassage]=useState<Origin & {verify?:()=>Promise<boolean>}>({})
+  const [approved,approveSource]=useState<Question>()
+  const threadBound=useRef(false)
+  const [incoming,share]=useState('')
+  const [searching,search]=useState(false)
+  const [prompt,askAbout]=useState('')
+  const [incomingSource,setIncomingSource]=useState<Origin>()
+  const [arrived,arrive]=useState(false)
+  const [latest,ask]=useState<Question>()
+  const [binding,bind]=useState<'original'|'updated'|'copy'>()
+  const [approval,approve]=useState(-1)
+  const [scriptPending,wait]=useState(false)
+  const generation=useRef(0)
+  const capture=useRef<Evidence[]>()
+  const pending=!!latest&&!!approved
+  const held=pending||scriptPending
+  const needsApproval=!!binding&&(binding==='copy'||approval!==history.revision)
+  const switched=approved&&latest?rebind(history.current,approved,latest):undefined
+  function forgetQuestion(keepCopyOnly=false){
+    generation.current++
+    capture.current=undefined
+    // Keep the safeguard across repeated tab changes until the draft is
+    // cleared or deliberately replaced. Dropping the source is not approval.
+    threadBound.current=keepCopyOnly
+    wait(false);approveSource(undefined);ask(undefined);bind(keepCopyOnly?'copy':undefined);approve(-1)
+    share('');setPassage({});search(false);askAbout('');setIncomingSource(undefined);app?.clearSources?.()
+  }
+  useEffect(()=>()=>{generation.current++},[])
   function signReply(){
     notify(app?'Check your destination before inserting your signed reply.':'Sign your reply, then review the destination.')
     document.querySelector<HTMLInputElement>('.capture input[type=password]')?.focus()
@@ -182,22 +214,81 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   const label=app?destination:compare?'AI prompt':author+'’s reply'
   const changed=original&&original!==text?changes(original,text):[]
   const active=!!selection&&selection.revision===history.revision&&selection.a<selection.b
-  const editable=!(busy||writing||review.blocked||piece)
+  const editable=!(busy||writing||review.blocked||piece||held)
+  const canPlace=editable&&!done&&!!text.trim()&&!choices.length&&!piece&&!needsApproval&&!!destination
+  const caret=useCaret(app,history.revision,()=>{
+    setDestination('');notify('Placement canceled. Your draft is still here. Retarget or copy it.')
+  },canPlace||writing)
   const scope=app?app.name==='Chrome'?app.scope?.()||'':destination.split(' - text field')[0]:webScope
   function receive(s:string){
-    if(piece)revise(piece,s)
-    else{setCorrected('');setOriginal(s);commit(compose(s,context))}
+    if(searching){
+      capture.current=undefined
+      askAbout(s)
+      return
+    }
+    if(piece){capture.current=undefined;revise(piece,s)}
+    else{
+      const evidence=(capture.current??context).filter(e=>e.id!=='incoming'&&e.id!=='vocab')
+      capture.current=undefined
+      setCorrected('');setOriginal(s);commit(compose(s,evidence))
+    }
     setDone(false)
   }
   useEffect(()=>{
     take.current=s=>{
-      if(!editable||done||history.current.text.trim())return false
+      if(!editable||done||searching||history.current.text.trim())return false
       receive(s);return true
     }
     return ()=>{take.current=undefined}
   })
   const slots=(number:number)=>mailbox[number].map((t,i)=>(i+1)+'. '+t).join('\n')
   const sources=(n:number)=>[...times('Maya',slots(n===2?0:n)),...(n===2?times('Kai',slots(2)):[])]
+  function practiceQuestion(n:number,updated=false){
+    return question('Maya',updated?updateText:opening+'\n'+slots(n),{identity:'practice:maya-workshop'})
+  }
+  function shareQuestion(next:Question){
+    if(approved&&!differs(approved,next)){
+      approveSource(next)
+      notify('The invitation is unchanged. Your draft is still here.')
+      return
+    }
+    if(approved&&(busy||scriptPending||text.trim())){
+      ask(next);approve(-1);notify('')
+      if(app){setDestination('');app.reset()}
+    }else if(!busy){
+      useContext(next.options,undefined,next)
+    }
+  }
+  function newMessage(){
+    arrive(true)
+    if(approved)shareQuestion(practiceQuestion(0,true))
+    if(scriptPending){
+      const stamp=generation.current
+      setTimeout(()=>{if(generation.current===stamp)finishScript()},750)
+    }
+  }
+  function startScript(){
+    const source=practiceQuestion(0)
+    generation.current++
+    useContext(source.options,undefined,source)
+    capture.current=source.options
+    wait(true)
+  }
+  function finishScript(){
+    generation.current++
+    wait(false)
+    receive(invitation)
+  }
+  function resolveQuestion(updated:boolean){
+    if(!approved||!latest||busy||review.blocked||scriptPending||writing)return
+    const chosen=updated?latest:approved
+    if(updated&&!switched)return
+    history.reset(switched&&updated?switched:draft)
+    approveSource(chosen);setContext(chosen.options);share(chosen.body);setIncomingSource(undefined);search(false);askAbout('')
+    ask(undefined);approve(-1);redraw();setTyping(!history.current.spans.length)
+    if(app){setDestination('');app.reset()}
+    bind(app&&!updated&&!chosen.verifySource?'copy':updated?'updated':'original')
+  }
   function redraw(){
     select(undefined);inspect('');notify('');setDiff(undefined);setPiece(undefined);setTyping(true)
     render(n=>n+1)
@@ -207,8 +298,15 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
     redraw()
     setTyping(!d.spans.length)
   }
-  function useContext(items:Evidence[],chosen?:string){
-    const raw=corrected||original||text
+  function useContext(items:Evidence[],chosen?:string,q?:Question){
+    search(false);askAbout('');setIncomingSource(undefined)
+    if(!items.length)forgetQuestion(binding==='copy'&&!!text.trim())
+    else{
+      threadBound.current=!!q
+      approveSource(q);share(q?.body||'');ask(undefined);bind(undefined);approve(-1)
+    }
+    const preserve=!items.length&&!!approved&&text!==compose(original,approved.options).text
+    const raw=preserve?text:corrected||original||text
     if(!original)setOriginal(raw)
     setContext(items)
     const next=compose(raw,items.filter(e=>e.id!=='vocab'),chosen)
@@ -230,6 +328,8 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   useEffect(()=>app?.onTarget?.(aim),[])
   useEffect(()=>app?.onChange?.(()=>{
     review.clear()
+    const protect=threadBound.current&&!!history.current.text.trim()
+    forgetQuestion(protect)
     setBusy(false)
     setPiece(undefined)
     setDestination('')
@@ -238,10 +338,11 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
     setReference('Pasted text')
     setEpoch(n=>n+1)
     inspect('')
-    notify('Tab changed. Review your draft and target a field on the new page.')
+    notify(protect?'Tab changed. The original conversation can no longer be verified.':'Tab changed. Review your draft and target a field on the new page.')
   }),[])
   function clear(){
     review.clear()
+    forgetQuestion()
     app?.reset()
     setEpoch(n=>n+1)
     history.reset(direct(''))
@@ -264,13 +365,21 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
     else setPiece(range)
   }
   async function insert(){
-    if(review.blocked||lock.current||done||!text.trim()||choices.length||busy)return
+    if(!editable||lock.current||done||!text.trim()||choices.length||needsApproval||caret.blocked)return
     lock.current=true
     setWriting(true)
     try{
       if(app){
+        const proofs=[approved?.verifySource,incomingSource?.verifySource].filter(Boolean)
+        if(proofs.length&&!(await Promise.all(proofs.map(verify=>verify!().catch(()=>false)))).every(Boolean)){
+          bind('copy');setDestination('');app.reset();return
+        }
+        const ok=await app.insert(text)
+        if(!ok&&app.caret?.state()==='lost'){
+          notify('The cursor moved. Place it again in the original draft or use Copy.');return
+        }
         setDestination('')
-        if(!await app.insert(text))throw Error()
+        if(!ok)throw Error()
       }else{
         const el=reply.current!,t=target.current
         if(el.value!==t.value||el.selectionStart!==t.a||el.selectionEnd!==t.b)throw Error()
@@ -279,6 +388,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
       }
       review.clear()
       setDone(true)
+      forgetQuestion()
       setContext([])
       notify('Inserted once. Nothing was sent.')
     }catch{notify('Destination changed or unavailable. Check the field before retargeting or copying.')}
@@ -290,10 +400,20 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   }
   async function selected(){
     try{
-      const {source,quote,verify}=await app!.selection!()
+      const {source,quote,verify,identity,verifySource}=await app!.selection!()
       if(!quote)throw Error()
-      setPassage({verify});setManual(quote);setReference(source);notify('Check the selection before using it.')
+      setPassage({verify,identity,verifySource});setManual(quote);setReference(source);notify('Check the selection before using it.')
     }catch{notify('Select ordinary page text and click the extension icon on that tab, or paste details here.')}
+  }
+  function findIn(body:string){
+    share(body);search(true);askAbout('')
+    if(!app)setContext([pin('incoming','Practice policy',body)])
+  }
+  function includeLine(line:string){
+    if(!editable||done||!line.trim()||text.includes(line))return
+    const next=replace(draft,text.length,text.length,(text?(text.endsWith(' ')?'':' '):'')+line)
+    commit(next)
+    notify('Added to your draft. Undo removes it.')
   }
   const info=context.find(x=>x.id===showSource)
   const spans=draft.spans.filter(s=>context.some(e=>e.id===s.id))
@@ -305,27 +425,49 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
     {!app&&<section className="source" aria-label="Practice destination">
       <div className="sectionTitle">
         <div className="eyebrow">{compare?<Pin/>:<Mail/>}{compare?'Product tabs':'Inbox'}</div>
-        {!compare&&<label className="picker"><RefreshCw/> {['Change times','New times','Two invitations'][scene]} <ChevronDown/>
+        {!compare&&<label className="picker"><RefreshCw/> {['Change times','New times','Two invitations','Returns policy'][scene]} <ChevronDown/>
           <select aria-label="Invitation" value={scene} disabled={!editable} onChange={e=>{
             const n=Number(e.target.value);setScene(n)
-            if(used)useContext(sources(n))
+            arrive(false);share('')
+            if(n===3||scene===3){
+              forgetQuestion();setContext([]);setCorrected('');setWho(n===3?'Support':'Maya')
+              const raw=n===3||live?'':invitation
+              setOriginal(raw);history.reset(direct(raw));redraw();review.clear()
+            }else if(used){
+              const next=n!==2?practiceQuestion(n):undefined
+              useContext(next?.options??sources(n),undefined,next)
+            }
             else setWho('Maya')
             setDone(false);target.current={a:0,b:0,value:''}
             if(reply.current)reply.current.value=''
-          }}><option value="0">Original times</option><option value="1">Change times</option><option value="2">Two invitations</option></select>
+          }}><option value="0">Original times</option><option value="1">Change times</option><option value="2">Two invitations</option><option value="3">Returns policy</option></select>
         </label>}
       </div>
       {compare?<><h3>Compare two products</h3><p>Pin the exact names and prices to include in your prompt.</p>
         {products.map((quote,i)=>{
           const id=i?'B':'A', on=context.some(x=>x.id===id)
           return <div className="product" key={id}><div><small>Tab {i+1}</small><strong>{quote}</strong></div><button disabled={done||!editable} aria-pressed={on} onClick={()=>on?useContext(context.filter(e=>e.id!==id)):setPin(id,'Tab '+(i+1),quote)}>{on?<Check/>:<Pin/>}{on?'Pinned':'Pin'} {id}</button></div>
-        })}</>:<>
+        })}</>:scene===3?<div className="policyIntro">
+          <h3>Returns policy</h3><small>Practice passage · Customer support</small><p>{policy}</p>
+          {!used&&!done&&<button onClick={()=>findIn(policy)} disabled={!editable}><ScanText/>Use this passage</button>}
+        </div>:<>
         <h3>Workshop planning</h3>
         <div className="sender"><Avatar/><div><b>Maya Chen</b><small>to me</small></div><time>10:24 AM</time></div>
         <p>Hey! Which of these times works for you?</p>
         {slotsView(scene===2?0:scene,'Maya')}
         {live&&!busy&&<AvatarReader key={scene} text={'Hey! Which of these times works for you?\n'+slots(scene===2?0:scene)} onReply={signReply}/>}
         {scene===2&&slotsView(2,'Kai')}
+        {arrived&&<div className="followUp"><small>Maya Chen · Just now</small><p>{updateText}</p></div>}
+        {scene===0&&!done&&!arrived&&<div className="messageDemo">
+          {sample&&<small>Scripted walkthrough · No camera</small>}
+          {sample&&!scriptPending&&text===invitation&&!used&&<button className="link" onClick={startScript} disabled={!editable}>
+            <Hand/>Start scripted take</button>}
+          {scriptPending&&<p role="status">Waiting for the scripted result. Add Maya’s message now.</p>}
+          <button disabled={writing||!!piece||review.blocked} onClick={newMessage}><Mail/>New message arrives</button>
+          {scriptPending&&<button className="link" onClick={finishScript}>Finish without update</button>}
+        </div>}
+        {sample&&used&&!held&&!done&&!arrived&&scene===0&&<button className="link shareCall" disabled={!editable}
+          onClick={()=>share('Call us to confirm.')}>Share “Call us to confirm”</button>}
       </>}
       <div className="destination">
         <Reply/><textarea ref={reply} rows={2} aria-label={'Reply to '+author} placeholder={compare?'Ask the assistant…':'Reply to '+author+'…'} onInput={()=>{if(!done)notify('Reply changed. Retarget before inserting.')}}/>
@@ -339,35 +481,56 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
         <button onClick={aim} disabled={!editable}>{app.name==='Windows'?'Check captured field':destination?'Retarget field':'Target field'}</button>
         </div>
         <details><summary>Context {used?'· '+context.length+' details':'· off'}</summary>
-          <fieldset disabled={!editable||done}>
-          <p>Use one invitation or pin two products. Applying context rebuilds the draft from the original.</p>
+          <fieldset disabled={done||writing||held||!!piece||review.blocked||(busy&&!approved)}>
+          <p>{approved?'Share a changed invitation here to compare it.':'Choose the message to use, or pin two products. Nothing is read in the background.'}</p>
           <div className="row">{app.selection&&<button onClick={selected}><ScanText/>Preview selection</button>}
           {app.selection&&typeof navigator.mediaDevices?.getDisplayMedia==='function'&&<Snapshot key={epoch} choose={q=>{setPassage({});setManual(q);setReference('Local reference')}}/>}</div>
           <textarea rows={3} value={manual} onChange={e=>{setPassage({});setManual(e.target.value);setReference('Pasted text')}} aria-label="Context" placeholder="Paste a product or two times like Friday at 3 PM"/>
           {live&&<AvatarReader text={manual} verify={passage.verify} onReply={signReply}/>}
-          <div className="row"><button disabled={times(reference,manual).length!==2} onClick={()=>{useContext(times(reference,manual));setManual('')}}>Use two times</button>
-          {['A','B'].map(id=><button key={id} disabled={!manual.trim()} onClick={()=>setPin(id,reference,manual.trim())}>Pin {id}</button>)}
-          <button disabled={!manual.trim()} onClick={()=>{setContext([...context.filter(c=>c.id!=='vocab'),pin('vocab',reference,manual.trim())]);setManual('')}}>Use spelling source</button>
-          <button onClick={()=>{setManual('');setReference('Pasted text');useContext([]);setEpoch(n=>n+1)}}>Off</button></div>
+          <div className="row"><button disabled={times(reference,manual).length!==2} onClick={()=>{shareQuestion(question(reference,manual,passage));setManual('')}}>{approved?'Refresh invitation':'Use two times'}</button>
+          {!busy&&<button disabled={!manual.trim()} onClick={()=>{
+            share(manual);setIncomingSource(passage);threadBound.current=true;askAbout('');setManual('')
+            setContext([...context.filter(e=>e.id!=='incoming'),pin('incoming',reference,manual)])
+          }}>Use incoming text</button>}
+          {['A','B'].map(id=><button key={id} disabled={busy||!manual.trim()} onClick={()=>setPin(id,reference,manual.trim())}>Pin {id}</button>)}
+          <button disabled={busy||!manual.trim()} onClick={()=>{setContext([...context.filter(c=>c.id!=='vocab'),pin('vocab',reference,manual.trim())]);setManual('')}}>Use spelling source</button>
+          <button disabled={busy} onClick={()=>{setManual('');setReference('Pasted text');useContext([]);setEpoch(n=>n+1)}}>Off</button></div>
           {context.map(e=><p key={e.id}>{e.id} · {e.source} · {e.lock}</p>)}
           </fieldset>
         </details>
       </>:<div className="sectionTitle">
         <div className="editorBrand"><Mark size={25}/>SignFlow</div>
-        {!compare&&<button className="toggle" role="switch" aria-checked={used} disabled={!editable||done} onClick={()=>useContext(used?[]:sources(scene))}>Use context<span/></button>}
+        {!compare&&<button className="toggle" role="switch" aria-checked={used} disabled={!editable||done} onClick={()=>{
+          if(scene===3){
+            if(used){forgetQuestion();setContext([])}
+            else findIn(policy)
+          }else if(used)useContext([])
+          else if(scene===2)useContext(sources(scene))
+          else shareQuestion(practiceQuestion(scene,arrived))
+        }}>Use context<span/></button>}
       </div>}
-      {live&&<CameraPanel key={epoch} busy={busy} setBusy={setBusy} help={app?.cameraHelp} replacing={!!piece} review={review} piece={piece} abort={()=>setPiece(undefined)} onText={receive}/>}
-      {(!done||review.pending)&&<ReviewPanel review={review} text={text} revision={history.revision} busy={busy||writing||!!piece&&!review.pending}
-        live={live} practice={sample&&!compare} onChange={s=>{setCorrected(s);commit(direct(s))}} onResolved={receive}/>}
+      {app&&used&&incoming&&!done&&!pending&&<button className="link" disabled={!editable}
+        onClick={()=>{search(!searching);askAbout('')}}>{searching?'Back to dictation':'Sign to find'}</button>}
+      {searching&&incoming&&!held&&!done&&<Find body={incoming} prompt={prompt} ask={askAbout}
+        disabled={!editable||!!choices.length} live={live} practice={sample} apply={line=>{includeLine(line);search(false);askAbout('')}}/>}
+      {scene===3&&used&&!searching&&!done&&<button className="link" disabled={!editable} onClick={()=>findIn(policy)}>Find another answer</button>}
+      {live&&(!held||busy||review.blocked)&&<CameraPanel key={'camera-'+epoch} allowContinuation={!searching} onCaptureStart={()=>{capture.current=context.map(e=>({...e}))}} busy={busy} setBusy={setBusy} help={app?.cameraHelp} replacing={!!piece} review={review} piece={piece} abort={()=>{capture.current=undefined;setPiece(undefined)}} onText={receive}/>}
+      {(!done||review.pending)&&<ReviewPanel review={review} text={text} revision={history.revision} busy={busy||writing||!!piece&&!review.pending||held&&!review.pending}
+        live={live} practice={sample&&!compare&&scene!==3} onChange={s=>{setCorrected(s);commit(edited(draft,s))}} onResolved={receive}/>}
       {piece&&!review.blocked&&<div className="notice">Replace “{text.slice(piece.a,piece.b)}” with your next take. <button className="link" disabled={busy} onClick={()=>setPiece(undefined)}>Cancel edit</button></div>}
       {app&&!live&&<div className="hint"><p>Local preview · Camera translation is offline. Type or paste text to try insertion.</p>
         {!text&&<button className="link" onClick={()=>{const s=context.some(e=>e.id==='A')?comparison:invitation;setOriginal(s);commit(compose(s,context))}}>Use a scripted example</button>}
       </div>}
-      {original&&<div className="transcript">
-        <div className="sectionTitle"><div className="eyebrow">{sample?<Hand/>:<Video/>}{sample?'Sample translation':live?'IRIS translation':'Original text'}</div>
+      {scriptPending&&<div className="notice" role="status">Scripted take · Final text pending…</div>}
+      {original&&!scriptPending&&<div className="transcript">
+        <div className="sectionTitle"><div className="eyebrow">{sample?<Hand/>:<Video/>}{review.last?.raw&&review.last.raw!==original?'Reviewed text':sample?'Sample translation':live?'IRIS translation':'Original text'}</div>
           {text!==original&&!choices.length&&<button className="link" disabled={!editable||done} onClick={()=>{setCorrected('');commit(direct(original))}}>Restore</button>}</div>
         <p>“{original}”</p>
       </div>}
+      {pending&&<QuestionChange from={approved} to={latest} canSwitch={!!switched} choose={resolveQuestion}
+        disabled={scriptPending||busy||review.blocked||writing} cancel={()=>{ask(undefined);bind('copy');notify('')}}/>}
+      {!held&&!done&&used&&incoming&&!searching&&<WrittenAlternative key={'written-'+incoming} incoming={incoming} text={text}
+        disabled={!editable||!!choices.length} add={includeLine}/>}
       {choices.length>0&&<div className="notice"><b>Which invitation?</b>{choices.map(c=><button disabled={!editable} key={c.id} onClick={()=>useContext(context,c.id)}>{c.source} · {c.lock}</button>)}</div>}
       <div className="draftTitle">
         <strong>Your draft</strong>
@@ -377,30 +540,39 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
           {app&&<IconButton label="Clear draft" onClick={clear} disabled={!editable}><Trash2/></IconButton>}
         </div>
       </div>
-      <div className="editbox">
-        {!typing&&spans.length?<div className="preview">
+      <div className="editbox" aria-busy={scriptPending}>
+        {scriptPending?<p>Waiting for the final translation…</p>:!typing&&spans.length?<div className="preview">
           {spans.map((span,i)=><span key={span.id}>{text.slice(spans[i-1]?.end||0,span.start)}<button className="sourced" onClick={()=>inspect(showSource===span.id?'':span.id)}>{text.slice(span.start,span.end)}</button></span>)}
           {text.slice(spans.at(-1)!.end)}
         </div>:<textarea ref={box} rows={3} aria-label="Your draft" placeholder="Review or type your text here…" readOnly={!editable||!!piece||!!choices.length||done}
-          value={text} onChange={e=>{if(corrected)setCorrected(e.target.value);history.push(direct(e.target.value));redraw()}} onSelect={e=>select({a:e.currentTarget.selectionStart,b:e.currentTarget.selectionEnd,revision:history.revision})}/>}
+          value={text} onChange={e=>{if(corrected)setCorrected(e.target.value);history.push(edited(draft,e.target.value));redraw()}} onSelect={e=>select({a:e.currentTarget.selectionStart,b:e.currentTarget.selectionEnd,revision:history.revision})}/>}
         <div className="editTools">
           {!!spans.length&&<button className="link" disabled={!editable} onClick={()=>{setTyping(!typing);requestAnimationFrame(()=>box.current?.focus())}}>{typing?<><Eye/>Sources</>:<><Pencil/>Edit</>}</button>}
-          {(!compare&&(sample||live))&&<button className="link" onClick={fix} disabled={!editable||done||!!choices.length||!!piece||!text||!active&&!sample}><RefreshCw/>{active?'Re-sign selection':sample?'Re-sign last sentence':'Re-sign selection'}</button>}
+          {(!compare&&!searching&&(sample&&scene!==3||live))&&<button className="link" onClick={fix} disabled={!editable||done||!!choices.length||!!piece||!text||!active&&!sample}><RefreshCw/>{active?'Re-sign selection':sample?'Re-sign last sentence':'Re-sign selection'}</button>}
           {app&&!live&&text&&used&&<button className="link" disabled={!editable||done} onClick={()=>{setOriginal(text);commit(compose(text,context))}}>Apply context</button>}
         </div>
       </div>
       {info&&<div className="notice"><Link2/> {info.source} · {info.quote}</div>}
       {diff&&<div className="notice"><del>{diff[0]}</del> <ins>{diff[1]}</ins></div>}
       {!!changed.length&&!spans.length&&!diff&&!done&&<small>Review changes · {changed.join(', ')}</small>}
-      {sample&&!compare&&!used&&!done&&!diff&&text===invitation&&<button disabled={!editable} className="suggest" onClick={()=>useContext(sources(scene))}><Link2/>Use the invitation to resolve “the second one”<ArrowRight/></button>}
+      {sample&&!compare&&!used&&!done&&!diff&&text===invitation&&<button disabled={!editable} className="suggest" onClick={()=>scene===2?useContext(sources(scene)):shareQuestion(practiceQuestion(scene,arrived))}><Link2/>Use the invitation to resolve “the second one”<ArrowRight/></button>}
       {compare&&!done&&<small>{context.length===2?'Inspect either highlighted product before inserting.':'Pin both products to include their details.'}</small>}
       {notice&&<div className="notice" role="status">{notice}</div>}
+      {binding&&!pending&&!done&&(binding==='copy'?<div className="notice" role="status">
+        Insertion paused. Check the conversation and use Copy draft. Your text is still here.
+      </div>:<div className="questionDecision">
+        <small>{binding==='updated'?'New message':'Original message'} · {approved?.source}</small>
+        {approved&&<Quote value={approved}/>}
+        {needsApproval?<button disabled={!editable||!text.trim()} onClick={()=>approve(history.revision)}>Approve reply</button>:<strong>Reply approved</strong>}
+        {app&&!destination&&<small>Target the destination again before inserting.</small>}
+      </div>)}
+      {canPlace&&caret.controls}
       <div className="actions">
-        <button className="primary" disabled={!editable||done||!text.trim()||!!choices.length||!!piece||!!app&&!destination} onClick={insert}>{done?<Check/>:<ArrowDownLeft/>}{done?'Inserted':app?'Insert at cursor':'Insert into '+label}</button>
-        <IconButton label="Copy draft" disabled={!text||!!choices.length||busy||review.blocked||!!piece} onClick={async()=>{try{await navigator.clipboard.writeText(text);notify('Copied to clipboard.')}catch{notify('Clipboard unavailable. Select your draft to copy manually.')}}}><Copy/></IconButton>
+        <button className="primary" disabled={!editable||needsApproval||caret.blocked||done||!text.trim()||!!choices.length||!!piece||!!app&&!destination} onClick={insert}>{done?<Check/>:<ArrowDownLeft/>}{done?'Inserted':caret.ready?'Insert here':app?'Insert at cursor':'Insert into '+label}</button>
+        <IconButton label="Copy draft" disabled={held||!text||!!choices.length||busy||review.blocked||!!piece} onClick={async()=>{try{await navigator.clipboard.writeText(text);notify('Copied to clipboard.')}catch{notify('Clipboard unavailable. Select your draft to copy manually.')}}}><Copy/></IconButton>
       </div>
-      {!done&&<WritingTools key={scope+epoch} scope={scope} text={text} sources={context} practice={sample&&!compare}
-        disabled={!editable||!!piece||!!choices.length} change={v=>{setCorrected(v);commit(direct(v))}}/>}
+      {!done&&<WritingTools key={'words-'+epoch+'-'+scope} scope={scope} text={text} sources={context} practice={sample&&!compare}
+        disabled={!editable||!!piece||!!choices.length} change={v=>{setCorrected(v);commit(edited(draft,v))}}/>}
       {app&&<small><ShieldCheck/> SignFlow never presses Send.</small>}
     </section>
   </div>

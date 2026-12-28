@@ -48,6 +48,7 @@ function Privacy(){return <>
   <h3>Optional review tools</h3>
   <p>Framing checks and movement cues run locally. Closing preview stops the camera. If you choose Keep this take, up to three short recordings stay in memory for up to five minutes. Delete them separately or clear the session. Phone takes have no replay. A movement cue may have other causes.</p>
   <p>View in ASL lets you check a short passage before sending it through SignFlow to Sign-Speak. Generated signing can be inaccurate. Cancel stops local playback and asks the service to stop pending work when possible. Completed work may still count toward your allowance.</p>
+  <p>SignFlow compares messages only when you share more context. Restart checks, unusual-length notices and policy searches run here on your device. The Chrome panel can remember up to four selected passages for five minutes and checks their original conversation again when you insert. Cursor recovery stays in the chosen composer for up to 15 seconds. Placing the cursor never inserts text by itself.</p>
   <p>Page selections, form evidence and spelling suggestions stay local. Only spellings and preferences you choose to save persist in this client. Spellings are limited to the target site or app. Contact preferences are available across tasks. Remove them under Spellings & preferences.</p>
   <h3>You decide what leaves</h3>
   <p>Chrome reads a chosen field locally to check for changes. An optional screen picker captures one frame for reference, then stops. The Windows helper checks supported plain text boxes and remembers the shortcut on your device. Insert shares your text with the chosen app. Copy uses your system clipboard. Destination apps can sync or save edits.</p>
@@ -58,6 +59,8 @@ function Help(){return <>
   <h2>Questions & support</h2>
   {[
     ['Can I try it without knowing ASL?','Yes. Choose Scripted practice. Turn on Use context, select the highlighted time and try Re-sign last sentence. These English examples simulate a take and a correction.'],
+    ['What if the question changes?','Choose Start scripted take and New message arrives. Compare Maya’s invitations, pick one and approve the reply. In Chrome, select the new question and use Preview selection and Refresh invitation.'],
+    ['How do I search a policy?','Choose Returns policy from the inbox menu, then Use this passage. Ask about a refund or exchange window. SignFlow highlights exact sentences and lets you choose a quote.'],
     ['How do I try the form?','Open Support form and pin the order line. Check the source for each proposal, exclude any you do not want, then choose Fill selected fields. Undo works only while a field still matches. Nothing is submitted.'],
     ['Can I use a phone?','On a connected build enter the access code, select Use phone camera, and open the displayed address on your own phone. Match both device names and verification digits. Disconnect if they differ.'],
     ['Where can I install SignFlow?','The clients are private previews. With a supplied Chrome ZIP on Mac or Windows, extract it, open chrome://extensions, enable Developer mode and choose Load unpacked. Select the folder containing manifest.json. Choose Remove to uninstall. For Windows, run the supplied unsigned setup only if you trust its source. Remove it through Installed apps.'],

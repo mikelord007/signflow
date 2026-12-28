@@ -6,6 +6,7 @@ import {resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {once} from 'node:events'
 import {setTimeout as wait} from 'node:timers/promises'
+import {exerciseCaret} from './caret-browser.mjs'
 
 const shots='release/screenshots'
 mkdirSync(shots,{recursive:true})
@@ -119,7 +120,7 @@ try{
  await p.locator('.writing').getByText('Please reply by email.',{exact:true}).waitFor()
  await p.locator('.writing').getByText('Delete',{exact:true}).click()
  console.log('Disagreement, missing thought, preference override, support fill and undo passed.')
- for(const path of ['/privacy','/support','/v0.3.0/try','/']){
+ for(const path of ['/privacy','/support','/v0.4.0/try','/']){
    await p.goto(url+path)
    await p.locator('main').waitFor()
    for(const width of [320,390,768,1024,1440]){
@@ -128,7 +129,7 @@ try{
      if(width===390&&path==='/')await p.screenshot({path:shots+'/mobile.png'})
    }
  }
- const file='release/SignFlow-0.3.0-Practice.html'
+ const file='release/SignFlow-0.4.0-Practice.html'
  if(existsSync(file)){
    await p.goto(pathToFileURL(resolve(file)).href)
    await p.locator('.cta .primary').click()
@@ -268,6 +269,7 @@ try{
  await sideClick('Insert at cursor')
  assert.match(await field.inputValue(),/Compare A \(Sparrow notebook \$15.99\) and B \(Stone notebook \$18.00\)/)
  console.log('Real two-tab selection, pinning and comparison insertion passed.')
+ await exerciseCaret(p,url,run,sideClick)
  assert.deepEqual(errors,[])
  console.log('Chrome '+c.browser().version()+': toolbar action, real side panel, targeted insertion, changed field, protected field passed for '+ext)
 }finally{

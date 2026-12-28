@@ -18,7 +18,32 @@ internal static class CapsTests {
         if (count != expected) throw new Exception("Wrong count for " + String.Join(",", edges));
     }
 
+    // Each synthetic Windows state is sampled 15 ms after the last one.
+    // Test both the normal high bit and a short tap missed between polls.
+    static void Poll(int expected, params short[] states) {
+        var gesture = new CapsGesture(false);
+        int count = 0;
+        for (int i=0; i<states.Length; i++) {
+            if (gesture.Poll(states[i], (i+1)*15)) count++;
+        }
+        if (count!=expected) throw new Exception("Wrong count for polled states");
+    }
+
     public static int Main() {
+        const short up=0, brief=1, down=Int16.MinValue, pressed=Int16.MinValue+1;
+        Poll(1, brief,up,up,brief);
+        Poll(1, brief,up,pressed,down,up);
+        Poll(1, down,up,up,brief);
+        Poll(1, pressed,pressed,down,up,up,pressed,up);
+        Poll(0, pressed,down,pressed,brief);
+        Poll(0, brief,brief);
+        Poll(1, brief,up,brief,up,brief,up,brief);
+        var delayed=new CapsGesture(false);
+        if (delayed.Poll(brief,15) || delayed.Poll(brief,200))
+            throw new Exception("Stale hint after process suspension");
+        var startup=new CapsGesture(true);
+        if (startup.Poll(brief,15) || startup.Poll(up,30) || startup.Poll(brief,45))
+            throw new Exception("Startup key release counted as a tap");
         Check(0, 100, 140);
         Check(1, 10, 65, 130, 210);
         Check(0, 10, 50, 440, 500);
@@ -34,7 +59,7 @@ internal static class CapsTests {
             if (SignFlowCaps.Main(new string[] { Process.GetCurrentProcess().Id.ToString() }) != 2)
                 throw new Exception("Duplicate profile should not activate");
         }
-        Console.WriteLine("Caps Lock timing, hold, repeat, startup and duplicate-owner checks passed.");
+        Console.WriteLine("Caps Lock timing, short taps, hold, repeat, startup and duplicate-owner checks passed.");
         return 0;
     }
 }
