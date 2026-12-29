@@ -1,0 +1,25 @@
+name: Private Windows checks
+on:
+  push:
+    branches: [cloud/signflow-0.5.1]
+permissions:
+  contents: read
+concurrency:
+  group: private-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    if: github.event.repository.private
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Native controls and isolated Electron smoke
+        run: ./scripts/desktop.ps1 -Smoke -SkipInstaller
