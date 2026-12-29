@@ -4,7 +4,7 @@ import {once} from 'node:events'
 import {randomUUID} from 'node:crypto'
 import {server} from '../apps/api/server.mjs'
 
-async function fixture(t,overrides={}){
+async function fixture(t,overrides={},provider){
   const access=randomUUID(), judge=randomUUID()
   const config={
     SIGNFLOW_ORIGIN:'app://signflow',SIGNFLOW_LOCAL_ONLY:'yes',SIGNFLOW_LEDGER:':memory:',
@@ -15,6 +15,7 @@ async function fixture(t,overrides={}){
   let calls=0
   const app=server(config,async()=>{
     calls++
+    if(provider)return provider(calls)
     return Response.json({client_secret:{value:'test-secret'},ice_servers:[]})
   })
   app.listen(0,'127.0.0.1')
@@ -26,32 +27,82 @@ async function fixture(t,overrides={}){
   return {post,judge,calls:()=>calls}
 }
 
-test('local unlimited attempts still require access, a free lease, and room in the rate limit',async t=>{
-  t.mock.timers.enable({apis:['Date'],now:Date.now()})
-  const {post,judge,calls}=await fixture(t)
-  const status='/api/local/status'
-  assert.deepEqual(await (await post(status)).json(),{remaining:null})
-  assert.equal((await post(status,judge)).status,401)
-  assert.equal((await post('/api/session',judge)).status,429)
-  assert.equal(calls(),0)
-  for(let i=0;i<6;i++){
-    if(i===3){
-      assert.equal((await (await post(status)).json()).waiting,'rate')
-      assert.deepEqual(await (await post()).json(),{error:'rate_limited'})
-      t.mock.timers.tick(61000)
+const status='/api/local/status'
+const release='/api/session/release'
+for(const budget of ['unlimited','20']){
+  test('20 local starts and releases in the same second respect the '+budget+' lifetime budget',async t=>{
+    t.mock.timers.enable({apis:['Date'],now:Date.now()})
+    const {post,judge,calls}=await fixture(t,{SIGNFLOW_TAKES:budget})
+    const remaining=i=>budget==='unlimited'?null:20-i
+    assert.equal((await post(status,judge)).status,401)
+    assert.deepEqual(await (await post('/api/session',judge)).json(),{error:'budget'})
+    for(let i=0;i<20;i++){
+      assert.deepEqual(await (await post(status)).json(),{remaining:remaining(i)})
+      const res=await post()
+      assert.equal(res.status,200)
+      const {lease}=await res.json()
+      assert.equal((await post(release,lease)).status,204)
     }
-    const res=await post()
-    assert.equal(res.status,200)
-    const {lease}=await res.json()
-    if(!i){
-      assert.equal((await (await post(status)).json()).waiting,'busy')
-      assert.deepEqual(await (await post()).json(),{error:'busy'})
-    }
-    assert.equal((await post('/api/session/release',lease)).status,204)
+    assert.deepEqual(await (await post(status)).json(),{remaining:remaining(20)})
+    if(budget!=='unlimited')assert.deepEqual(await (await post()).json(),{error:'budget'})
+    assert.equal(calls(),20)
+  })
+}
+
+test('local auth throttling cannot strand a real lease or exclude its owner',async t=>{
+  const {post,calls}=await fixture(t)
+  for(let i=0;i<15;i++){
+    assert.equal((await post('/api/session',randomUUID())).status,401)
+    assert.equal((await post(release,randomUUID())).status,204)
   }
-  assert.equal(calls(),6)
-  t.mock.timers.tick(61000)
+  assert.equal((await post('/api/session',randomUUID())).status,429)
+  assert.equal((await post(release,randomUUID())).status,429)
+  assert.equal(calls(),0)
+  const pair=await Promise.all([post(),post()])
+  const [first,second]=pair.sort((a,b)=>a.status-b.status)
+  assert.equal(first.status,200)
+  assert.equal(second.status,429)
+  assert.deepEqual(await second.json(),{error:'busy'})
+  const {lease}=await first.json()
+  assert.equal((await (await post(status)).json()).waiting,'busy')
+  assert.equal((await post(release,lease)).status,204)
   assert.deepEqual(await (await post(status)).json(),{remaining:null})
+  const next=await (await post()).json()
+  assert.equal((await post(release,lease)).status,429)
+  assert.deepEqual(await (await post()).json(),{error:'busy'})
+  assert.equal((await post(release,next.lease)).status,204)
+  assert.equal(calls(),2)
+})
+
+test('provider limits and failures free the local lease but still count against the budget',async t=>{
+  const responses=[
+    [429,'rate_limited'],[429,'quota_exceeded'],[402,'insufficient_credits'],[502,'provider']
+  ]
+  const {post,calls}=await fixture(t,{SIGNFLOW_TAKES:'5'},n=>{
+    if(n===5)return Response.json({client_secret:{value:'temporary'},ice_servers:[]})
+    const [status,code]=responses[n-1]
+    return Response.json({error:{code,message:'private detail'}},{status})
+  })
+  for(const [statusCode,error] of responses){
+    const res=await post()
+    assert.equal(res.status,statusCode)
+    assert.deepEqual(await res.json(),{error})
+    assert.deepEqual(await (await post(status)).json(),{remaining:5-calls()})
+  }
+  const {lease}=await (await post()).json()
+  assert.equal((await post(release,lease)).status,204)
+  assert.deepEqual(await (await post()).json(),{error:'budget'})
+  assert.equal(calls(),5)
+})
+
+test('even a local broker keeps the judge pool throttled',async t=>{
+  const {post,judge,calls}=await fixture(t,{SIGNFLOW_JUDGE_TAKES:'10'})
+  for(let i=0;i<3;i++){
+    const {lease}=await (await post('/api/session',judge)).json()
+    assert.equal((await post(release,lease)).status,204)
+  }
+  assert.deepEqual(await (await post('/api/session',judge)).json(),{error:'rate_limited'})
+  assert.equal(calls(),3)
 })
 
 test('unlimited fails closed for hosted clients, unconfirmed caps and invalid settings',async t=>{

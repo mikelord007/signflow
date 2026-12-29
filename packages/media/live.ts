@@ -2,7 +2,7 @@ import {quickCapture} from './quick-capture.ts'
 
 const base='https://api.sign-speak.com/v1'
 const errors:Record<string,string>={
-  budget:'You’ve reached your live signing limit.',busy:'Another signing session is active. Try again in two minutes.',
+  budget:'You’ve reached your live signing limit.',busy:'Another signing session is active.',
   access:'Check your SignFlow access code.',origin:'Live signing isn’t available here. Open SignFlow to continue.',
   configuration:'Live signing isn’t connected. You can still type your reply.',
   contract:'SignFlow couldn’t start live signing. Reopen SignFlow and try again.',
@@ -11,7 +11,7 @@ const errors:Record<string,string>={
   quota_exceeded:'You’ve reached the Sign-Speak usage limit.',insufficient_credits:'You’re out of Sign-Speak credits.',
   waiting_timeout:'Signing took too long to load. Try again later.',session_expired:'Your session expired. Start signing again.',
   worker_error:'Translation was interrupted. Try again.',hung_up:'Your session ended. Start signing again.',
-  rate_limited:'Too many attempts. Wait a minute and try again.',NotAllowedError:'Camera access denied. Check camera permissions.',
+  rate_limited:'Too many attempts. Try again later.',NotAllowedError:'Camera access denied. Check camera permissions.',
   NotFoundError:'No camera found. Connect a camera and try again.',NotReadableError:'Camera unavailable. Close other camera apps and try again.',
   TimeoutError:'Connection timed out. Try again in a moment.',AbortError:'Signing canceled.'
 }

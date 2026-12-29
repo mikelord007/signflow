@@ -1,4 +1,4 @@
-# SignFlow 0.5.4 · Quick signing on Windows
+# SignFlow 0.5.5 · Quick signing on Windows
 
 Launch **SignFlow** from Start. Double-tap **Caps Lock** or press **Ctrl+Shift+Space**. With local live signing enabled and permitted, the camera starts even if there’s no active text box. To insert directly, put the caret in a field or select text before using the shortcut.
 
@@ -28,7 +28,7 @@ Canceling also plays the lower tick. To mute all three cues, clear **Play sounds
 | Destination | Requirements and limits |
 | --- | --- |
 | Windows Edit and Unicode Rich Edit | Supported editable controls with readable text, selection and field identity. Caret insertion and selection replacement use a single native edit. |
-| Edge, Chrome and Comet address bars | Windows must expose the native Chromium address field inside its location toolbar, including the exact value and selection. SignFlow inserts a single line without pressing Enter. The browser may show search suggestions. Verify Comet on your own installation. |
+| Edge, Chrome and Comet address bars | Windows must expose the native Chromium address field inside its location toolbar, including the exact value and selection. SignFlow inserts a single line without pressing Enter. The browser may show search suggestions. For an empty native address bar with a visible search hint, SignFlow checks the writable value, field structure and a single caret at the beginning. |
 | ChatGPT-style editors in Chromium and Electron | A single editable paragraph with a verified selection, or a verified empty paragraph with one line break. SignFlow checks the same focused field and sends a single batch of Unicode text. It never sends Enter or Tab. Multiline translations, embedded objects and editors that hide the caret may require Copy. Older Electron builds may accept only an empty paragraph. |
 | Web fields in Chromium browsers, Electron and native WPF or XAML inputs | Requires a plain editable control with a writable UI Automation value, stable identity and exact text range. Empty or unlabeled fields can qualify. The Windows adapter can append or replace up to the end. Before existing text it only replaces a selection with text of equal or shorter length because UI Automation cannot reliably report the length limit. Multiline output needs evidence of existing line breaks. Some browsers, app versions and editors do not expose these properties. |
 | Chrome side panel | Target an ordinary text/search input, textarea or simple editable paragraph. A selection must fit within one text run. Basic emphasis, sibling paragraphs and empty paragraphs with a line break are supported. Use the toolbar action and **Target field**. This adapter is separate from the Windows shortcut. |
@@ -40,19 +40,26 @@ SignFlow checks the original application, field, selection and contents again be
 
 Use the same installer on Windows 10 or 11 for Intel or AMD x64, ARM64, or 32-bit x86 Windows 10. It includes all three versions and installs only the one for your operating system. You do not need to choose a processor type. Setup requires a Windows account allowed to install unsigned desktop apps. Windows in S mode is unsupported.
 
-1. Keep the previous verified installer, its checksum and your trusted local checkout, launcher and ledger. In the private GitHub Actions run, check the commit and download **SignFlow-0.5.4-Windows**. Extract the ZIP. Compare the digest printed below with the independently reported installer SHA-256 and the adjacent .sha256 file. Stop if either differs.
+1. Keep the previous verified installer, its checksum and your trusted local checkout, launcher and ledger. In the private GitHub Actions run, check the commit and download **SignFlow-0.5.5-Windows**. Extract the ZIP. Compare the digest printed below with the independently reported installer SHA-256 and the adjacent .sha256 file. Stop if either differs.
    ```powershell
-   Get-FileHash .\SignFlow-0.5.4-Setup.exe -Algorithm SHA256
+   Get-FileHash .\SignFlow-0.5.5-Setup.exe -Algorithm SHA256
    ```
-2. Quit SignFlow from the tray. If device policy permits this unsigned preview, run the verified installer in the same Windows account. No uninstall or local rebuild is needed for an existing live installation. Open **SignFlow** from Start after setup. A fresh install starts in practice mode. See [local live setup](onboarding.md) for a new broker.
+2. Quit SignFlow from the tray. If device policy permits this unsigned preview, run the verified installer in the same Windows account. For an existing live installation, also update the local service in the original trusted project folder before reopening. Setup preserves this folder. No uninstall or rebuild is needed.
+   - If the project folder already contains the 0.5.5 source, the service is current.
+   - For a retained 0.5.0–0.5.4 checkout, use the accompanying private service patch from the project root. Run `git apply --check "C:\path\to\SignFlow-0.5.5-local.patch"` and, if successful, `git apply "C:\path\to\SignFlow-0.5.5-local.patch"`. Replace the example path with the downloaded file. Stop if the check fails. Keep local changes, credentials and the usage database in place.
+   - An older service still blocks a fourth reservation within 60 seconds. The updated service removes this limit for local owner signing. One shortcut start can reserve one session. The editor uses the same allowance. Status checks use none. A canceled session or failed start may still count toward a configured lifetime limit. Provider limits still apply.
+
+   Open **SignFlow** from Start after setup. A fresh install starts in practice mode. See [local live setup](onboarding.md) for a new broker.
 3. The per-user install keeps the single existing launcher shortcut, profile and broker paths. Keep Node and the private checkout in place. A missing shortcut-camera preference defaults on. 0.5.0 saved the same **no** for an unchecked remember box and an explicit opt-out. Both stay off, as do **ask** and unreadable or unknown settings. Check **Settings & privacy** once after upgrading.
-4. To roll back, quit from the tray and run the previous verified installer over the same installation. The old 0.5.0 installer resets the Start link to practice mode. If needed, run `./scripts/install-local.ps1 -Install` from the retained matching 0.5.0 checkout with its original verified stage and installer. Do not delete the profile, ledger or local configuration.
+4. To roll back, quit from the tray and run the previous verified installer over the same installation. If you applied the separate service patch, reverse it with `git apply -R "C:\path\to\SignFlow-0.5.5-local.patch"` from the same project root. The old 0.5.0 installer resets the Start link to practice mode. If needed, run `./scripts/install-local.ps1 -Install` from the retained matching 0.5.0 checkout with its original verified stage and installer. Do not delete the profile, ledger or local configuration.
 
 ## Automated checks
 
 Use Node 22.14+ and PowerShell 7. In a clean checkout run `npm ci`, `npm run package:chrome`, `npm run check`, `node tests/quick-bar.mjs` and `npm run test:packaged-camera`. Set CHROME_PATH to a testing browser with unpacked extension support and EXTENSION_DIR to the absolute path of .work/verified-extension. Tests use isolated profiles, synthetic video, a local WebRTC peer and mocked recognition. The quick-bar fixture substitutes the camera only in a temporary test bundle.
 
 The private Windows workflow verifies all three runtime architectures and the portable .NET helpers. On a hosted x64 Windows runner, it checks the real native helpers, sandbox and bar paints, the launcher, a fresh unsaved Notepad document, an isolated Edge address bar and synthetic Edge and Electron forms and a silent installation followed by an in-place reinstall with synthetic preferences. The x64 runner exercises both x64 and 32-bit Electron. A second job installs the same artifact on hosted Windows 11 ARM64, verifies the machine type and runs the bar checks on a disposable copy. A browser field warning means the helper declined the field and direct insertion remains unverified there. The workflow checks the staged allowlist, secret and fixture markers, NSIS checksum, payload digests and installed files. Only the installer and its SHA-256 file go into the private artifact. These checks do not measure signing accuracy or physical webcam behavior.
+
+A separate private Windows job installs a hash-pinned Comet build on an isolated runner. It clicks a URL, clears the field and opens a new tab. The new-tab test uses the staged shell, both shortcut callbacks, a synthetic camera, local WebRTC and a mock translation. All three cases check the exact inserted text and absence of navigation. A new stable download requires reviewing the new WinGet digest and updating the version and SHA-256 in `tests/windows-comet.ps1`. This job runs separately from packaging.
 
 ## Real ASL camera test
 
@@ -70,4 +77,3 @@ Use an ordinary text document and a real **unsent** email draft with harmless sa
 - Select a phrase in the document. Repeat with Ctrl+Shift+Space. Check that only the selection changes. In the email body, expect a single edit if supported or an explicit Copy path. Verify the draft stays unsent.
 - Cancel with × or Escape. Verify immediate camera shutdown and no late text. Switch fields during another take, then finish. Neither field should change. Check the translation is available to copy.
 - Start without a field. Finish, click an empty Notepad document and press **Alt+Shift+Z**. Check for one insertion and no further camera use.
-- In Comet, select the address bar text with Ctrl+L. Sign a harmless search phrase, finish and verify the text changes once without navigation. Do not press Enter.

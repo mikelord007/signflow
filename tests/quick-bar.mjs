@@ -16,8 +16,13 @@ async function fixture(){
     writeFileSync(entry,`
       import {createRoot} from 'react-dom/client'
       import {QuickBar} from '../../packages/ui/quick-bar'
-      document.documentElement.classList.add('barWindow')
-      createRoot(document.querySelector('#root')).render(<QuickBar/>)
+      import {CameraPanel} from '../../packages/ui/camera'
+      const root=createRoot(document.querySelector('#root'))
+      if(window.platform)root.render(<CameraPanel busy={false}/>)
+      else {
+        document.documentElement.classList.add('barWindow')
+        root.render(<QuickBar/>)
+      }
     `)
     const mock={name:'synthetic-camera',setup(b){
       b.onResolve({filter:/\/media\/live$/},()=>({path:'camera',namespace:'fixture'}))
@@ -29,8 +34,9 @@ async function fixture(){
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-function install({sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,unavailable,recovered=true,holdRecover}){
-  const calls=window.calls={starts:0,stops:0,cues:[],insert:[],recover:[],pending:[],copy:[],close:0,editor:0,unexpected:[]}
+function install({panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,unavailable,recovered=true,holdRecover}){
+  if(panel)window.platform={localLive}
+  const calls=window.calls={checks:0,starts:0,stops:0,cues:[],insert:[],recover:[],pending:[],copy:[],close:0,editor:0,unexpected:[]}
   Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{calls.copy.push(text)}}})
   Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>{calls.unexpected.push('camera');throw Error()}}})
   window.fetch=async(url,init)=>{
@@ -39,7 +45,9 @@ function install({sounds=false,label,autoStart,localLive,remaining,accepted,hold
       throw Error()
     }
     if(holdStatus)await new Promise(done=>{window.resume=done})
-    return Response.json({remaining,expires:Date.now()+100000})
+    calls.checks++
+    const wait=waiting&&calls.checks===1?{waiting,retryAt:Date.now()+30000}:{}
+    return Response.json({remaining,expires:Date.now()+100000,...wait})
   }
   // Inspect actual Web Audio buffers on an offline sink, never the speakers.
   window.AudioContext=class{
@@ -150,6 +158,7 @@ async function open(options={}){
   page.on('pageerror',e=>errors.push(e.name))
   await page.route('**/*',route=>{errors.push('network');return route.abort()})
   await page.exposeFunction('fit',(width,height)=>page.setViewportSize({width,height}))
+  if(options.waiting)await page.clock.install()
   await page.setContent('<!doctype html><div id="root"></div>')
   await page.addStyleTag({content:css})
   await page.evaluate(install,{aslSample,label:'Sample - text field',autoStart:true,localLive:true,remaining:null,accepted:true,...options})
@@ -457,6 +466,31 @@ try{
   assert.deepEqual((await calls()).insert,[])
   await click('Open editor')
   assert.equal((await calls()).editor,1)
+  for(const panel of [false,true])for(const [waiting,remaining,message] of [
+    ['rate',null,/Update your local SignFlow service/],
+    ['busy',2,/Another signing session is still active/],
+    ['rate',0,/reached your live signing limit/]
+  ]){
+    await open({panel,waiting,remaining})
+    await page.getByRole('status').filter({hasText:message}).waitFor()
+    assert.doesNotMatch(await page.innerText('body'),/\d+\s*(s|seconds?)\b|try again in/i)
+    if(panel){
+      assert(await button('Start signing').isDisabled())
+      assert(await button('Preview camera').isEnabled())
+    }else await button('Open editor').waitFor()
+    await page.clock.fastForward(2000)
+    if(waiting==='rate')assert.equal((await calls()).checks,1)
+    if(panel&&remaining!==0){
+      if(waiting==='rate')await page.clock.fastForward(30000)
+      await page.locator('.capture button.primary:enabled').waitFor()
+      assert.equal((await calls()).checks,2)
+    }else{
+      await page.clock.fastForward(30000)
+      assert.equal((await calls()).checks,1)
+      if(panel)assert(await button('Start signing').isDisabled())
+    }
+    assert.equal((await calls()).starts,0)
+  }
   for(const options of [{remaining:0},{localLive:false}]){
     await open(options)
     await button('Open editor').waitFor()

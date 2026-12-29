@@ -64,8 +64,8 @@ async function localIssue(){
     if(response.ok){
       const info=await response.json()
       if(info.remaining===0)return 'You’ve reached your live signing limit.'
-      if(info.retryAt>Date.now())return info.waiting==='busy'?'Another signing session is still active.':
-        'Try again in '+Math.ceil((info.retryAt-Date.now())/1000)+' seconds.'
+      if(info.retryAt>Date.now())return info.waiting==='rate'?
+        'Update your local SignFlow service or try again later.':'Another signing session is still active.'
       if(info.expires>Date.now())return ''
     }
   }catch{ /* Never display a raw response or exception. */ }

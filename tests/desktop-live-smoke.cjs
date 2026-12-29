@@ -27,7 +27,7 @@ async function broker(request,visible){
 
 // Injected only into the parked, disposable renderer. Answer the actual
 // offer locally, receive video, and admit the call via its data channel.
-function installPeer(){
+function installPeer(comet){
   const f=window.fixture={tracks:[],starts:0,calls:0,deletes:0,frames:0,violations:0}
   const devices=navigator.mediaDevices
   const capture=devices.getUserMedia.bind(devices)
@@ -68,7 +68,9 @@ function installPeer(){
       if(channel.label!=='sign-speak-events'){f.violations++;return}
       channel.onmessage=event=>{
         if(JSON.parse(event.data).type==='slr.start')f.starts++
-        else f.violations++
+        else if(comet&&JSON.parse(event.data).type==='slr.stop'){
+          channel.send(JSON.stringify({type:'slr.transcript.done',item_id:'test',text:'signflow example'}))
+        }else f.violations++
       }
       // Keep the server waiting until the real bar confirms local capture.
       f.channel=channel
@@ -99,20 +101,22 @@ app.whenReady().then(async()=>{
   app.on('browser-window-created',(_,win)=>{
     if(!win.isFocusable())standby.push(once(win,'ready-to-show').then(()=>win))
   })
-  const {panel,openBar}=configure(broker)
+  const comet=process.env.SIGNFLOW_COMET_TEST==='1'
+  const {panel,openBar,pickTarget}=configure(broker)
   for(let i=0;i<2;i++){
     stage='preload '+(i+1)
     const bar=await standby[i]
     assert(bar&&!bar.isVisible()&&!bar.isFocused())
     const wc=bar.webContents
-    assert(await wc.executeJavaScript('('+installPeer+')()'))
+    assert(await wc.executeJavaScript('('+installPeer+')('+comet+')'))
     await wait(180)
     assert.equal(await wc.executeJavaScript('fixture.tracks.length+fixture.calls'),0)
     assert.equal(requests.length,3*i)
     stage='activation '+(i+1)
     const shown=once(bar,'show')
     const started=Date.now()
-    assert.equal(openBar(),bar)
+    if(comet)pickTarget()
+    else assert.equal(openBar(),bar)
     await shown
     assert(!panel.isVisible()&&!bar.isFocused())
     stage='video '+(i+1)
@@ -146,6 +150,18 @@ app.whenReady().then(async()=>{
     }
     assert(ready,stage)
     greenTimes.push(green)
+    if(comet){
+      stage='Comet destination'
+      assert.match(await wc.executeJavaScript('window.quickBar.destination()'),/^comet - address bar/i)
+      await wait(2300)
+      stage='repeat shortcut to finish in Comet'
+      const hidden=once(bar,'hide')
+      pickTarget()
+      await hidden
+      assert.deepEqual(requests,['/api/local/status','/api/session','/api/session/release'])
+      assert.equal(external,0)
+      return finish(0,'Comet shortcut reached green, received video, finished via repeat and closed with one session request.')
+    }
     stage='cancel '+(i+1)
     const hidden=once(bar,'hide')
     const stopped=await wc.executeJavaScript(`(()=>{

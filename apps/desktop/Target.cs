@@ -288,6 +288,17 @@ internal sealed class Target {
         // affirmative evidence of an empty string, not just absent patterns.
         // Chromium can expose a null BSTR for an empty field on one API.
         if (String.IsNullOrEmpty(value) && client.RawViewWalker.GetFirstChildElement(edit)==null) {
+            // Comet exposes the search prompt as document text even when
+            // the writable value is empty. Only trust this discrepancy on
+            // the verified native toolbar edit with a single caret at zero.
+            if (address && value=="" && text!=null) {
+                var documentRange=text.DocumentRange;
+                var selections=text.GetSelection();
+                if (documentRange.GetChildren().Length!=0 || selections.Length!=1) return false;
+                var caret=selections.GetElement(0);
+                return caret.CompareEndpoints(Endpoint.TextPatternRangeEndpoint_Start,documentRange,Endpoint.TextPatternRangeEndpoint_Start)==0 &&
+                    caret.CompareEndpoints(Endpoint.TextPatternRangeEndpoint_End,documentRange,Endpoint.TextPatternRangeEndpoint_Start)==0;
+            }
             string visible=text==null ? null : text.DocumentRange.GetText(-1);
             // Chromium can expose a placeholder in TextPattern while
             // ValuePattern confirms that the actual plain edit is empty.

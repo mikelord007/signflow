@@ -54,10 +54,10 @@ jobs:
       - name: Store only the private setup and checksum
         uses: actions/upload-artifact@v6
         with:
-          name: SignFlow-0.5.4-Windows
+          name: SignFlow-0.5.5-Windows
           path: |
-            release/SignFlow-0.5.4-Setup.exe
-            release/SignFlow-0.5.4-Setup.exe.sha256
+            release/SignFlow-0.5.5-Setup.exe
+            release/SignFlow-0.5.5-Setup.exe.sha256
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -71,9 +71,27 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v6
         with:
-          name: SignFlow-0.5.4-Windows
+          name: SignFlow-0.5.5-Windows
           path: release
       - name: Install the same setup on ARM64 and test both bar activations
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: ./tests/windows-arm64.ps1
+  comet:
+    if: github.event.repository.private
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: ./scripts/desktop.ps1 -SkipInstaller
+      - name: Check the Comet address bar and repeat shortcut in a disposable profile
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./tests/windows-comet.ps1

@@ -43,7 +43,8 @@ export function server(env,request=fetch){
   const attempts=new Map()
   // Only the local owner's general pool can opt out of the lifetime count.
   // Provider billing limits, rate limits and the active lease still apply.
-  const unlimitedLocal=env.SIGNFLOW_LOCAL_ONLY==='yes'&&env.SIGNFLOW_PROVIDER_CAP_CONFIRMED==='yes'&&
+  const localOnly=env.SIGNFLOW_LOCAL_ONLY==='yes'
+  const unlimitedLocal=localOnly&&env.SIGNFLOW_PROVIDER_CAP_CONFIRMED==='yes'&&
     env.SIGNFLOW_TAKES==='unlimited'
   // A completed or canceled take frees its slot, never its lifetime allowance.
   // The timeout recovers abandoned slots when a client goes offline.
@@ -56,9 +57,11 @@ export function server(env,request=fetch){
     try{
       const now=Date.now()
       db.prepare('DELETE FROM leases WHERE expires<=?').run(now)
-      const {total,recent}=db.prepare('SELECT count(*) total, sum(issued>?) recent FROM uses WHERE pool=?').get(now-60000,pool)
-      if(!unlimited&&total>=limit)return 'budget'
-      if(recent>=3)return 'rate_limited'
+      if(!unlimited){
+        const {total,recent}=db.prepare('SELECT count(*) total, sum(issued>?) recent FROM uses WHERE pool=?').get(now-60000,pool)
+        if(total>=limit)return 'budget'
+        if(recent>=3&&!(localOnly&&pool==='general'))return 'rate_limited'
+      }
       if(db.prepare('SELECT 1 FROM leases WHERE pool=?').get(pool))return 'busy'
       db.prepare('INSERT INTO leases VALUES(?,?,?)').run(leaseId(lease),pool,now+135000)
       db.prepare('INSERT INTO uses VALUES(?,?)').run(pool,now)
@@ -77,7 +80,7 @@ export function server(env,request=fetch){
     const reply=(status,data)=>res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(data))
     try{
       const path=new URL(req.url,'http://internal').pathname
-      if(env.SIGNFLOW_LOCAL_ONLY==='yes'){
+      if(localOnly){
         if(req.headers.host!=='127.0.0.1:'+req.socket.localPort||req.socket.remoteAddress!=='127.0.0.1'||
           req.headers.origin!=='app://signflow'||req.method!=='POST'||
           !['/api/session','/api/session/release','/api/local/status'].includes(req.url))return reply(403,{error:'origin'})
@@ -85,8 +88,7 @@ export function server(env,request=fetch){
           if(access(req.headers.authorization)!=='general')return reply(401,{error:'access'})
           const now=Date.now()
           const slot=db.prepare("SELECT expires FROM leases WHERE pool='general' AND expires>?").get(now)
-          const oldest=db.prepare("SELECT issued FROM uses WHERE pool='general' AND issued>? ORDER BY issued DESC LIMIT 1 OFFSET 2").get(now-60000)
-          const wait=slot?{waiting:'busy',retryAt:slot.expires}:oldest?{waiting:'rate',retryAt:oldest.issued+60000}:{}
+          const wait=slot?{waiting:'busy',retryAt:slot.expires}:{}
           if(unlimitedLocal)return reply(200,{remaining:null,...wait})
           const limit=Number(env.SIGNFLOW_TAKES)
           // Invalid settings must never serialize NaN as the unlimited marker.
@@ -107,19 +109,26 @@ export function server(env,request=fetch){
         res.setHeader('Access-Control-Allow-Methods','POST')
         if(req.method==='OPTIONS')return res.writeHead(204).end()
         if(req.method!=='POST'||Number(req.headers['content-length']||0)>(avatar?2048:0)||req.headers['transfer-encoding'])return reply(400,{error:'invalid_request'})
-        const ip=req.socket.remoteAddress+path
-        const now=Date.now()
-        for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k)
-        const row=attempts.get(ip)||{n:0,until:now+60000}
-        if(++row.n>15||attempts.size>5000)return reply(429,{error:'rate_limited'})
-        attempts.set(ip,row)
         const token=req.headers.authorization
+        const leaseToken=path==='/api/session/release'&&/^Bearer [0-9a-f-]{36}$/.test(token)
+        // Only a verified launcher capability or its current lease bypasses
+        // the request throttle. A UUID-shaped release alone is not proof.
+        const localStart=localOnly&&path==='/api/session'&&matches(token,env.SIGNFLOW_ACCESS_CODE)
+        const localRelease=localOnly&&leaseToken&&db.prepare("SELECT 1 FROM leases WHERE pool='general' AND id=?").get(leaseId(token.slice(7)))
+        if(!localStart&&!localRelease){
+          const ip=req.socket.remoteAddress+path
+          const now=Date.now()
+          for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k)
+          const row=attempts.get(ip)||{n:0,until:now+60000}
+          if(++row.n>15||attempts.size>5000)return reply(429,{error:'rate_limited'})
+          attempts.set(ip,row)
+        }
         if(path==='/api/session/release'){
-          if(!/^Bearer [0-9a-f-]{36}$/.test(token))return reply(401,{error:'access'})
+          if(!leaseToken)return reply(401,{error:'access'})
           release(token.slice(7))
           return res.writeHead(204).end()
         }
-        const pool=access(token)??(path==='/api/session'?phone.consume(token,origin):null)
+        const pool=localStart?'general':access(token)??(path==='/api/session'?phone.consume(token,origin):null)
         if(!pool)return reply(401,{error:'access'})
         // Only the provider can enforce a dollar limit on direct WebRTC calls.
         if(!env.SIGN_SPEAK_API_KEY||env.SIGNFLOW_PROVIDER_CAP_CONFIRMED!=='yes')return reply(503,{error:'configuration'})
@@ -165,7 +174,7 @@ export function server(env,request=fetch){
         }
       }
       if(req.method!=='GET')return reply(405,{error:'method'})
-      const name=['/','/try','/try/','/v0.1.0/try','/v0.2.0/try','/v0.3.0/try','/v0.4.0/try','/v0.5.0/try','/v0.5.1/try','/v0.5.2/try','/v0.5.3/try','/v0.5.4/try','/phone','/support','/privacy'].includes(path)?'index.html':path.slice(1)
+      const name=['/','/try','/try/','/v0.1.0/try','/v0.2.0/try','/v0.3.0/try','/v0.4.0/try','/v0.5.0/try','/v0.5.1/try','/v0.5.2/try','/v0.5.3/try','/v0.5.4/try','/v0.5.5/try','/phone','/support','/privacy'].includes(path)?'index.html':path.slice(1)
       if(!/^[\w.-]+\.(html|js|css|woff2|png|svg|txt)$/.test(name)||!existsSync('dist/web/'+name))return reply(404,{error:'missing'})
       const type={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.woff2':'font/woff2','.png':'image/png','.svg':'image/svg+xml','.txt':'text/plain'}
       res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.sign-speak.com "+(env.SIGNFLOW_ORIGIN||'')+"; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")

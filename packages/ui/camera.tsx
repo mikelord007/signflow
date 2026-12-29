@@ -35,27 +35,33 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
   const [remaining,setRemaining]=useState<number|null>()
   useEffect(()=>{
     if(!localLive||busy)return
-    let alive=true
+    let request=0
     let timer:ReturnType<typeof setTimeout>
     const refresh=async()=>{
+      const current=++request
       try{
         clearTimeout(timer)
         const response=await fetch('app://signflow/api/local/status',{method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(4000)})
         if(!response.ok)throw Error()
         const info=await response.json()
-        if(!alive)return
+        if(current!==request)return
         setRemaining(info.remaining)
-        const delay=info.retryAt-Date.now()
+        const now=Date.now()
+        const delay=info.retryAt-now
         const blocked=delay>0&&info.remaining!==0
-        setWaiting(blocked?(info.waiting==='busy'?'Finishing the previous session…':'Try again in '+Math.ceil(delay/1000)+'s.'):'')
-        if(blocked)timer=setTimeout(refresh,Math.min(1500,delay+100))
-        else timer=setTimeout(()=>setRemaining(-1),Math.max(0,info.expires-Date.now()))
-      }catch{if(alive)setRemaining(-1)}
+        const legacy=info.waiting==='rate'
+        setWaiting(!blocked?'':legacy?'Update your local SignFlow service or try again later.':
+          'Another signing session is still active.')
+        // Only refresh the free status. Starting a take always requires another click.
+        const recheck=legacy?delay+100:Math.min(1500,delay+100)
+        if(blocked&&now+recheck<info.expires)timer=setTimeout(refresh,recheck)
+        else timer=setTimeout(()=>setRemaining(-1),Math.max(0,info.expires-now))
+      }catch{if(current===request)setRemaining(-1)}
     }
     void refresh()
     window.addEventListener('focus',refresh)
     window.addEventListener('signflow:allowance',refresh)
-    return ()=>{alive=false;clearTimeout(timer);window.removeEventListener('focus',refresh);window.removeEventListener('signflow:allowance',refresh)}
+    return ()=>{request++;clearTimeout(timer);window.removeEventListener('focus',refresh);window.removeEventListener('signflow:allowance',refresh)}
   },[busy])
   useEffect(()=>{
     if(!busy&&!checking)return
@@ -168,7 +174,7 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
   }
   return <div className="capture" data-active={busy||checking}>
     {localLive&&!busy&&locked&&remaining!==undefined&&<p role="status">
-      {remaining===-1?'To reconnect, quit SignFlow from the tray and reopen it from Start.':waiting||'Live signing is paused. You can still preview your camera.'}
+      {remaining===-1?'To reconnect, quit SignFlow from the tray and reopen it from Start.':waiting||'You’ve reached your live signing limit. You can still preview your camera.'}
     </p>}
     {confirm&&<div className="cameraConsent" role="group" aria-label="Camera privacy">
       <strong>Sign with your camera?</strong>
