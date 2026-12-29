@@ -1,7 +1,7 @@
 // Use only on an isolated Windows-hosted runner. No local profiles, browser
 // extension, key injection, clipboard, live recognition or external pages.
 import assert from 'node:assert/strict'
-import {spawn} from 'node:child_process'
+import {spawn,spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {resolve, basename} from 'node:path'
 import {createInterface} from 'node:readline'
@@ -44,6 +44,10 @@ async function exercise(page,app){
   }
   async function attempt(id,change,append=false){
     await prepare(id,append)
+    if(!change&&!append&&['notes','reply'].includes(id)){
+      const probe=spawnSync(resolve('.work/probe.exe'),[],{windowsHide:true,timeout:4000,encoding:'utf8'})
+      console.log(probe.stdout,probe.stderr)
+    }
     const initial=await snapshot()
     const proc=spawn(helper,[String(process.pid)],{windowsHide:true,stdio:['pipe','pipe','inherit']})
     const timer=setTimeout(()=>proc.kill(),10000)

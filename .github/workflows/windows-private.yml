@@ -30,7 +30,13 @@ jobs:
       - name: Check Windows insertion against synthetic Edge and Electron fields
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: node tests/windows-chromium.mjs .work/desktop-test/stage/resources/app/SignFlowTarget.exe
+        run: |
+          $importer = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft SDKs\Windows" -Filter tlbimp.exe -Recurse | Select-Object -Last 1
+          if ($importer) {
+            & $importer.FullName "$env:WINDIR\System32\UIAutomationCore.dll" /namespace:UIA /out:.work\uia.dll /silent
+            & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /link:.work\uia.dll /out:.work\probe.exe tests\range-probe.cs
+          }
+          node tests/windows-chromium.mjs .work/desktop-test/stage/resources/app/SignFlowTarget.exe
       - name: Build NSIS installer and verify staged files
         run: |
           $env:MAKENSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
