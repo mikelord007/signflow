@@ -112,7 +112,7 @@ const browser=await chromium.launch({channel:'msedge',headless:false,args:args.s
 try {
   const probe=resolve('.work/omnibox.exe')
   execFileSync(resolve(process.env.WINDIR,'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),
-    ['/nologo','/platform:x64','/link:.work/desktop-test/uia.dll','/out:'+probe,'tests/windows-omnibox.cs'],{stdio:'inherit'})
+    ['/nologo','/platform:x64','/link:'+resolve('.work/desktop-test/uia.dll'),'/out:'+probe,resolve('tests/windows-omnibox.cs')],{stdio:'inherit'})
   const page=await browser.newPage()
   await page.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<title>SignFlow Omnibox Fixture</title><p>Local fixture</p>'}))
   await page.goto('https://signflow.invalid/fixture')
