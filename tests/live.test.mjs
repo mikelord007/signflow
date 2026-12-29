@@ -247,12 +247,30 @@ test('a waiting session shows queue status and does not sign until admitted',asy
   f.channel.emit('session.created',{session:{status:'waiting'}})
   f.channel.open()
   assert.equal(f.status.at(-1),'Waiting in queue')
+  f.channel.emit('session.created',{session:{status:'waiting',queue_position:0}})
+  assert.equal(f.status.at(-1),'Waiting in queue 0')
+  f.channel.emit('session.waiting',{queue_position:'untrusted'})
+  assert.equal(f.status.at(-1),'Waiting in queue')
   f.channel.emit('session.waiting',{queue_position:2})
   assert.equal(f.status.at(-1),'Waiting in queue 2')
   assert.deepEqual(f.sent,[])
   f.channel.emit('session.admitted',{session:{status:'active'}})
   assert.deepEqual(f.sent.map(m=>m.type),['slr.start'])
   f.take.cancel()
+})
+
+test('a provider queue that outlasts setup reports the queue and releases the take', async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const f=mockTake(t)
+  await f.start()
+  f.channel.open()
+  f.channel.emit('session.created',{session:{status:'waiting'}})
+  t.mock.timers.tick(60000)
+  f.channel.emit('session.admitted')
+  assert.match(f.errors[0],/queue timed out/)
+  assert.deepEqual(f.sent,[])
+  assert.equal(f.track.stops,1)
+  assert.deepEqual(f.requests.slice(2).map(r=>r.url),[calls+'/call_1',origin+'/api/session/release'])
 })
 
 for(const [reason,message] of [
@@ -286,6 +304,36 @@ test('camera permission denied incurs no API request', async t=>{
 })
 
 const local='app://signflow'
+test('Windows overlaps a credential-free preconnect with minting only after camera permission',async t=>{
+  const events=[]
+  const previous=Object.getOwnPropertyDescriptor(globalThis,'document')
+  Object.defineProperty(globalThis,'document',{configurable:true,value:{
+    createElement(tag){assert.equal(tag,'link');return {remove(){events.push('removed')}}},
+    head:{append(link){
+      assert.equal(link.rel,'preconnect')
+      assert.equal(link.href,'https://api.sign-speak.com')
+      assert.equal(link.crossOrigin,'anonymous')
+      events.push('preconnect')
+    }}
+  }})
+  t.after(()=>{
+    if(previous)Object.defineProperty(globalThis,'document',previous)
+    else delete globalThis.document
+  })
+  const f=mockTake(t,{origin:local,camera:stream=>{events.push('camera');return stream},
+    mint:()=>{events.push('mint');return Response.json(session)}})
+  await f.start()
+  assert.deepEqual(events,['camera','preconnect','mint','removed'])
+  assert.equal(f.requests.length,2)
+  f.channel.open()
+  f.channel.emit('session.waiting',{queue_position:1})
+  f.take.cancel()
+  f.channel.emit('session.admitted')
+  assert.equal(f.track.stops,1)
+  assert.deepEqual(f.sent,[])
+  assert.deepEqual(f.requests.slice(2).map(r=>r.url),[calls+'/call_1',local+'/api/session/release'])
+})
+
 const interrupt=()=>{throw new TypeError('private detail')}
 for(const [step,options,message,releases] of [
   ['session service',{mint:interrupt},/reach SignFlow/,0],
@@ -341,6 +389,44 @@ test('cancel while minting releases a late lease without constructing a peer', a
   assert.equal(f.requests[1].url,origin+'/api/session/release')
   assert.deepEqual(f.errors,[])
 })
+
+for(const [route,delay] of [['relay',0],['srflx',0],['host',250],[null,1450]]){
+  test('offer with '+route+' route leaves at '+delay+' ms and forwards later candidates once',async t=>{
+    t.mock.timers.enable({apis:['setTimeout']})
+    const f=mockTake(t,{gathering:true})
+    const pending=f.start()
+    const flush=()=>new Promise(resolve=>setImmediate(resolve))
+    await flush()
+    const [pc]=f.peers
+    pc.localDescription.sdp='a=ice-ufrag:x\r\na=ice-pwd:y\r\nm=video 9 UDP 99\r\na=mid:0\r\n'
+    const candidate='candidate:1 1 udp 1 192.0.2.1 20000 typ '+route
+    if(route){
+      pc.localDescription.sdp+='a='+candidate+'\r\n'
+      pc.onicecandidate({candidate:{candidate,sdpMid:'0'}})
+    }
+    if(delay){
+      t.mock.timers.tick(delay-1)
+      await flush()
+      assert.equal(f.requests.length,1)
+      t.mock.timers.tick(1)
+    }
+    await flush()
+    assert.equal(f.requests.length,2)
+    await pending
+    assert.equal(f.requests[1].body,pc.localDescription.sdp)
+    if(route)pc.onicecandidate({candidate:{candidate,sdpMid:'0'}})
+    pc.onicecandidate({candidate:{candidate:'candidate:late',sdpMid:'0'}})
+    pc.onicecandidate({candidate:null})
+    await flush()
+    assert.deepEqual(f.requests.slice(2).map(r=>r.method),['PATCH','PATCH'])
+    assert.match(f.requests[2].body,/a=candidate:late/)
+    assert.doesNotMatch(f.requests[2].body,/a=candidate:1 /)
+    assert.match(f.requests[3].body,/a=end-of-candidates/)
+    assert.deepEqual(f.sent,[])
+    f.take.cancel()
+    assert.equal(f.requests.filter(r=>r.url===calls).length,1)
+  })
+}
 
 test('cancel during ICE collection never posts partial SDP', async t=>{
   const f=mockTake(t,{gathering:true})

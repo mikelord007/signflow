@@ -14,7 +14,7 @@ const helper=resolve(process.argv[2])
 assert.equal(basename(helper),'SignFlowTarget.exe')
 const args=['--disable-background-networking','--no-first-run','--host-resolver-rules=MAP * ~NOTFOUND']
 
-let verified=0
+let verified=0,missing=0
 async function exercise(page,app){
   await page.route('**/*',r=>r.abort())
   await page.setContent('<title>SignFlow UIA fixture</title><form>'+
@@ -51,6 +51,10 @@ async function exercise(page,app){
   }
   async function attempt(id,change,append=false){
     await prepare(id,append)
+    if(append==='empty'&&app==='msedge'){
+      console.log('Hosted fixture '+id)
+      execFileSync(resolve('.work/omnibox.exe'),['inspect'],{stdio:'inherit',windowsHide:true,timeout:10000})
+    }
     const initial=await snapshot()
     const proc=spawn(helper,[String(process.pid)],{windowsHide:true,stdio:['pipe','pipe','inherit']})
     // Initial activation can start the runner's UIA service. Production
@@ -76,6 +80,10 @@ async function exercise(page,app){
       if(proc.exitCode===null)proc.stdin.end(Buffer.from('Kai').toString('base64')+'\n')
       const code=await closed
       await wait(200)
+      if(id==='composer' && code===1){
+        assert.deepEqual(await snapshot(),initial)
+        return false
+      }
       if(change)assert.equal(code,1,'A changed destination must invalidate the capture')
       else {
         expected.values[id]=append==='empty'?'Kai':append?'Hello Kai':'Hello Kai!'
@@ -93,7 +101,10 @@ async function exercise(page,app){
   for(const id of ['protected','addressee','locked'])assert.equal(await attempt(id),false)
   for(const id of ['unnamed','empty','composer']){
     if(await attempt(id,null,'empty'))console.log(app+' empty '+id+' insertion verified.')
-    else console.warn('::warning::'+app+' '+id+' not writable by UIA. No edit.')
+    else {
+      console.warn('::warning::'+app+' '+id+' not writable by UIA. No edit.')
+      if(id!=='composer')missing++
+    }
   }
   for(const id of ['notes','reply']){
     if(!await attempt(id)){
@@ -168,4 +179,5 @@ try {
 } finally {
   await rm(profile,{recursive:true,force:true,maxRetries:3})
 }
+assert.equal(missing,0,'Unverified empty input or textarea')
 assert(verified>0,'No verified Windows browser insertion')

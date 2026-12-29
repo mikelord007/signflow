@@ -207,16 +207,22 @@ internal sealed class Target {
         }
         setter=(UIA.IUIAutomationValuePattern)edit.GetCurrentPattern(ValuePattern.Pattern.Id);
         var text=(UIA.IUIAutomationTextPattern)edit.GetCurrentPattern(TextPattern.Pattern.Id);
-        if (setter==null || setter.CurrentIsReadOnly!=0 || text==null) return false;
+        if (setter==null || setter.CurrentIsReadOnly!=0) return false;
         value=setter.CurrentValue;
-        if (value==null || value.Length>MaxField) return false;
+        if (value!=null && value.Length>MaxField) return false;
+        // Empty, childless Edits have only one possible caret. Require
+        // affirmative evidence of an empty string, not just absent patterns.
+        // Chromium can expose a null BSTR for an empty field on one API.
+        if (String.IsNullOrEmpty(value) && client.RawViewWalker.GetFirstChildElement(edit)==null) {
+            string visible=text==null ? null : text.DocumentRange.GetText(-1);
+            if ((value=="" || visible=="") && String.IsNullOrEmpty(visible)) {
+                value="";
+                return true;
+            }
+        }
+        if (text==null || value==null) return false;
         var doc=text.DocumentRange;
         if (doc.GetChildren().Length!=0) return false;
-        // In a genuinely empty editable there is exactly one possible
-        // caret. Some providers omit GetSelection until the first character.
-        if (value.Length==0 && String.IsNullOrEmpty(doc.GetText(-1)) &&
-            doc.CompareEndpoints(Endpoint.TextPatternRangeEndpoint_Start,doc,Endpoint.TextPatternRangeEndpoint_End)==0)
-            return true;
         // SetValue replaces the complete plain value. Never flatten a
         // formatted selection or a rich tree into a plain string.
         foreach (var attr in new [] { TextPattern.FontNameAttribute, TextPattern.FontSizeAttribute,
@@ -370,7 +376,7 @@ internal sealed class Target {
         if (setter!=null) {
             text=Regex.Replace(text,@"\r\n?|\n",value.Contains("\r\n") ? "\r\n" : "\n");
             expected=address ? AddressReplacement(value,start,end,text) : BrowserReplacement(value,start,end,text);
-            if (expected==null || current.setter.CurrentIsReadOnly!=0 || current.setter.CurrentValue!=value ||
+            if (expected==null || current.setter.CurrentIsReadOnly!=0 || (current.setter.CurrentValue ?? "")!=value ||
                 !StillFocused(ownPid)) return false;
             current.setter.SetValue(expected);
             // Chromium can update its accessibility cache after SetValue

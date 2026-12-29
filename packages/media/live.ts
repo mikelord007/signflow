@@ -73,6 +73,7 @@ export class Live {
   private second?:Turn
   private state:'setup'|'signing'|'finishing'|'reopening'|'closed'='setup'
   private admitted=false
+  private queued=false
   private closed=()=>this.abort.signal.aborted
   constructor(hooks:Hooks){this.hooks=hooks}
   private timeout(ms:number,fn:()=>void){
@@ -216,10 +217,12 @@ export class Live {
         return this.fail(errors[m.reason==='expired'?'session_expired':m.reason]||'Translation stopped. Try signing again.')
       }
       const initial=m.type==='session.created'?m.session?.status:undefined
-      if(this.state==='setup'&&(initial==='waiting'||m.type==='session.waiting')){
-        this.hooks.status('Waiting in queue'+(m.queue_position?' '+m.queue_position:''))
+      if(this.state==='setup'&&!this.admitted&&(initial==='waiting'||m.type==='session.waiting')){
+        this.queued=true
+        const position=m.queue_position??m.session?.queue_position
+        this.hooks.status('Waiting in queue'+(Number.isSafeInteger(position)&&position>=0?' '+position:''))
       }
-      if(initial==='active'||m.type==='session.admitted'){this.admitted=true;this.begin()}
+      if(initial==='active'||m.type==='session.admitted'){this.admitted=true;this.queued=false;this.begin()}
       if(m.type==='slr.stopped'&&this.state==='finishing'&&!this.attempted&&this.stopEvent&&
          (m.client_event_id==null||m.client_event_id===this.stopEvent)){
         this.acknowledged=true
@@ -267,7 +270,7 @@ export class Live {
     window.addEventListener('pagehide',this.cancel)
     window.addEventListener('offline',this.offline)
     let stage:keyof typeof setupFailures='camera'
-    this.timeout(60000,()=>this.fail('Setup timed out. '+setupFailures[stage]))
+    this.timeout(60000,()=>this.fail(this.queued?errors.waiting_timeout:'Setup timed out. '+setupFailures[stage]))
     try{
       status('Waiting for camera permission')
       const stream=preview??await navigator.mediaDevices.getUserMedia(cameraOptions)
@@ -275,7 +278,18 @@ export class Live {
       const track=this.attach(stream)
       stage='session'
       status('Starting live signing')
+      // A credential-free TLS handshake can overlap the local broker's
+      // request. Only hint after camera access, never at app launch.
+      let hint:HTMLLinkElement|undefined
+      if(origin==='app://signflow'&&typeof document!=='undefined'){
+        hint=document.createElement('link')
+        hint.rel='preconnect'
+        hint.crossOrigin='anonymous'
+        hint.href=new URL(base).origin
+        document.head.append(hint)
+      }
       const result=await fetch(origin+'/api/session',{method:'POST',signal,redirect:'error',headers:{Authorization:'Bearer '+code}})
+        .finally(()=>hint?.remove())
       const data=await result.json().catch(()=>null)
       if(!data||typeof data!=='object')return this.fail(errors.contract)
       if(!result.ok){
@@ -302,11 +316,31 @@ export class Live {
       pc.addTransceiver('audio',{direction:'recvonly'})
       this.sender=pc.addTrack(track,stream)
       await pc.setLocalDescription(await pc.createOffer())
-      if(pc.iceGatheringState!=='complete')await new Promise<void>((ok,reject)=>{
-        const early=setTimeout(ok,1450)
-        pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete'){clearTimeout(early);ok()}}
-        signal.addEventListener('abort',()=>{clearTimeout(early);reject(signal.reason)},{once:true})
-        signal.throwIfAborted()
+      // Start the call on the first public/relay route. Give host-only
+      // offers a short head start for STUN, then trickle any later routes.
+      // Keep the old upper bound if no interface has responded at all.
+      if(pc.iceGatheringState!=='complete')await new Promise<void>(resolve=>{
+        let hostReady=false
+        const finish=()=>{
+          clearTimeout(grace)
+          clearTimeout(limit)
+          pc.onicecandidate=null
+          pc.onicegatheringstatechange=null
+          signal.removeEventListener('abort',finish)
+          resolve()
+        }
+        const check=()=>{
+          const sdp=pc.localDescription?.sdp??''
+          if(signal.aborted||pc.iceGatheringState==='complete'||
+             /^a=candidate:.* typ (?:srflx|relay)\b/m.test(sdp)||
+             hostReady&&/^a=candidate:/m.test(sdp))finish()
+        }
+        const grace=setTimeout(()=>{hostReady=true;check()},250)
+        const limit=setTimeout(finish,1450)
+        pc.onicecandidate=check
+        pc.onicegatheringstatechange=check
+        signal.addEventListener('abort',finish,{once:true})
+        check()
       })
       signal.throwIfAborted()
       const offer=pc.localDescription!.sdp
