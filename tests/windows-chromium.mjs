@@ -46,9 +46,11 @@ async function exercise(page,app){
     await prepare(id,append)
     const initial=await snapshot()
     const proc=spawn(helper,[String(process.pid)],{windowsHide:true,stdio:['pipe','pipe','inherit']})
-    const timer=setTimeout(()=>proc.kill(),10000)
+    // Initial activation can start the runner's UIA service. Production
+    // continues to use the shorter deadline and falls back to explicit Copy.
+    const timer=setTimeout(()=>proc.kill(),id==='protected'?30000:10000)
     const closed=once(proc,'close').then(([code])=>{
-      assert([0,1].includes(code),'Helper timeout or process failure')
+      assert([0,1].includes(code),app+' '+id+' helper '+(proc.killed?'timed out':'failure '+code))
       return code
     })
     proc.stdin.on('error',e=>{if(e.code!=='EPIPE')throw e})

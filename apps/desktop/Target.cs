@@ -72,6 +72,7 @@ internal sealed class Target {
     string title, value, name, automationId, labelName, labelId, placement;
     int[] identity, document;
     string help, className;
+    static UIA.IUIAutomation client;
     UIA.IUIAutomationValuePattern setter; // Only for verified plain Chromium Edit elements.
 
     static IntPtr Focus(IntPtr top, out uint pid) {
@@ -146,14 +147,12 @@ internal sealed class Target {
     }
     [Conditional("TARGET_TEST")]
     static void GuardLog(string milestone) { Console.Error.WriteLine("Guard: "+milestone); }
-    bool ReadBrowser(AutomationElement e) {
+    bool ReadBrowser(AutomationElement e,UIA.IUIAutomationElement edit) {
         GuardLog("browser: chrome="+(e.Current.FrameworkId=="Chrome")+" edit="+(e.Current.ControlType==ControlType.Edit));
         if (!InDocument(e)) return false;
         // Use native UIA for range and value operations. Framework text
         // selection handles can become invalid on Chromium-backed edits.
         // Confirm this second client still sees the *same* Edit element.
-        var client=(UIA.IUIAutomation)new UIA.CUIAutomation();
-        var edit=client.GetFocusedElement();
         if (edit.CurrentProcessId!=pid || edit.CurrentHasKeyboardFocus==0 ||
             edit.CurrentIsPassword!=0 || edit.CurrentIsEnabled==0 || edit.CurrentIsOffscreen!=0 ||
             edit.CurrentControlType!=ControlType.Edit.Id || !identity.SequenceEqual(edit.GetRuntimeId().Cast<int>())) return false;
@@ -217,6 +216,14 @@ internal sealed class Target {
         var title = new StringBuilder(1024);
         if (GetWindowText(t.window,title,title.Capacity)>=title.Capacity-1) return null;
         t.title = title.ToString();
+        UIA.IUIAutomationElement edit=null;
+        if (browser) {
+            if (client==null) client=(UIA.IUIAutomation)new UIA.CUIAutomation();
+            GuardLog("initialized UIA");
+            edit=client.GetFocusedElement();
+            GuardLog("native UIA focus="+edit.CurrentHasKeyboardFocus+" role="+edit.CurrentControlType);
+            if (edit.CurrentProcessId!=t.pid || edit.CurrentIsPassword!=0 || edit.CurrentHasKeyboardFocus==0) return null;
+        }
         var e = browser ? AutomationElement.FocusedElement : AutomationElement.FromHandle(t.field);
         GuardLog("chrome="+(e.Current.FrameworkId=="Chrome")+" edit="+(e.Current.ControlType==ControlType.Edit)+" focus="+e.Current.HasKeyboardFocus+" pid="+(e.Current.ProcessId==t.pid)+" offscreen="+e.Current.IsOffscreen);
         if (e.Current.IsPassword || !e.Current.HasKeyboardFocus || e.Current.ProcessId!=t.pid ||
@@ -237,7 +244,7 @@ internal sealed class Target {
             try { t.placement=Placement(e.Current.BoundingRectangle); }
             catch (NotSupportedException) { t.placement=""; }
         }
-        if (browser) return t.ReadBrowser(e) ? t : null;
+        if (browser) return t.ReadBrowser(e,edit) ? t : null;
         object candidate;
         if (e.TryGetCurrentPattern(ValuePattern.Pattern,out candidate)) {
             var pattern=(ValuePattern)candidate;
