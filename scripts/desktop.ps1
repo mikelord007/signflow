@@ -53,7 +53,9 @@ foreach ($file in 'guard.cjs','shortcuts.cjs','local-proxy.cjs','main.cjs','prel
 }
 $common = @('/nologo','/platform:x64','/target:exe','/optimize+',"/r:$fw\WPF\WindowsBase.dll",
             "/r:$fw\WPF\UIAutomationClient.dll","/r:$fw\WPF\UIAutomationTypes.dll")
-& "$fw\csc.exe" @common "/out:$appDir\SignFlowTarget.exe" "$src\Target.cs"
+$targetOptions = @()
+if ($Smoke -and $SkipInstaller) { $targetOptions += '/define:TARGET_TEST' }
+& "$fw\csc.exe" @common @targetOptions "/out:$appDir\SignFlowTarget.exe" "$src\Target.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile native field adapter.' }
 & "$fw\csc.exe" @common "/out:$appDir\SignFlowCaps.exe" "$src\Caps.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile Caps Lock shortcut.' }

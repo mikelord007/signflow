@@ -14,6 +14,7 @@ const helper=resolve(process.argv[2])
 assert.equal(basename(helper),'SignFlowTarget.exe')
 const args=['--force-renderer-accessibility=complete','--disable-background-networking','--no-first-run']
 
+let verified=0
 async function exercise(page,app){
   await page.route('**/*',r=>r.abort())
   await page.setContent('<title>SignFlow UIA fixture</title><form>'+
@@ -31,18 +32,18 @@ async function exercise(page,app){
   const snapshot=()=>page.evaluate(()=>({
     values:[...document.querySelectorAll('input,textarea')].map(el=>el.value), ...counts
   }))
-  async function prepare(id){
-    await page.evaluate(id=>{
+  async function prepare(id,append=false){
+    await page.evaluate(({id,append})=>{
       const field=document.getElementById(id)
-      field.value='Hello Maya!'
+      field.value=append?'Hello ':'Hello Maya!'
       field.focus()
-      field.setSelectionRange(6,10)
+      field.setSelectionRange(6,append?6:10)
       counts.edits=0
-    },id)
+    },{id,append})
     await wait(200)
   }
-  async function attempt(id,change){
-    await prepare(id)
+  async function attempt(id,change,append=false){
+    await prepare(id,append)
     const initial=await snapshot()
     const proc=spawn(helper,[String(process.pid)],{windowsHide:true,stdio:['pipe','pipe','inherit']})
     const timer=setTimeout(()=>proc.kill(),10000)
@@ -60,7 +61,7 @@ async function exercise(page,app){
         return false
       }
       assert(!['protected','addressee'].includes(id),'Sensitive field accepted')
-      assert.equal(target.split('\t')[0].toLowerCase(),app+' - text field - replace 4 characters')
+      assert.equal(target.split('\t')[0].toLowerCase(),app+' - text field'+(append?'':' - replace 4 characters'))
       if(change)await change()
       const expected=await snapshot()
       if(proc.exitCode===null)proc.stdin.end(Buffer.from('Kai').toString('base64')+'\n')
@@ -69,7 +70,7 @@ async function exercise(page,app){
       if(change)assert.equal(code,1,'A changed destination must invalidate the capture')
       else {
         assert.equal(code,0,'The selected UIA field did not confirm its write')
-        expected.values[id==='notes'?0:1]='Hello Kai!'
+        expected.values[id==='notes'?0:1]=append?'Hello Kai':'Hello Kai!'
         expected.edits=1
       }
       assert.deepEqual(await snapshot(),expected)
@@ -90,6 +91,7 @@ async function exercise(page,app){
         'UIA capture unavailable.':'No browser foreground focus.')+' Direct insertion unverified for this field.')
       continue
     }
+    assert(await attempt(id,null,true),'Expected an append at the captured caret')
     for(const mutate of [
       ()=>page.evaluate(()=>document.activeElement.setSelectionRange(1,3)),
       ()=>page.evaluate(()=>{const el=document.activeElement;el.value='Hello Riya!';el.setSelectionRange(6,10)}),
@@ -99,7 +101,8 @@ async function exercise(page,app){
         await prepare(id) // Restore exact selection and value after moving away.
       }
     ])assert(await attempt(id,mutate),'Expected repeat capture')
-    console.log(app+' '+id+' selection, one edit, unchanged suffix, stale value, focus and selection checks passed.')
+    verified++
+    console.log(app+' '+id+' caret append, selection, one edit, unchanged suffix, stale value, focus and selection checks passed.')
   }
 }
 
@@ -123,3 +126,4 @@ try {
 } finally {
   await rm(profile,{recursive:true,force:true,maxRetries:3})
 }
+assert(verified>0,'No verified Windows browser insertion')

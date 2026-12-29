@@ -13,10 +13,10 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - run: npm ci --no-audit --no-fund
@@ -45,7 +45,7 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: ./tests/windows-upgrade.ps1
       - name: Store only the private setup and checksum
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: SignFlow-0.5.1-Windows-x64
           path: |

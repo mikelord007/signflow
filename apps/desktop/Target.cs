@@ -150,10 +150,14 @@ internal sealed class Target {
         return range.CompareEndpoints(TextPatternRangeEndpoint.Start,range,TextPatternRangeEndpoint.End)==0
             ? "" : range.GetText(-1);
     }
+    [Conditional("TARGET_TEST")]
+    static void GuardLog(string milestone) { Console.Error.WriteLine("Guard: "+milestone); }
     bool ReadBrowser(AutomationElement e) {
+        GuardLog("browser: chrome="+(e.Current.FrameworkId=="Chrome")+" edit="+(e.Current.ControlType==ControlType.Edit));
         object writable, readable;
         if (!InDocument(e) || !e.TryGetCurrentPattern(ValuePattern.Pattern,out writable) ||
             !e.TryGetCurrentPattern(TextPattern.Pattern,out readable)) return false;
+        GuardLog("doc, patterns found");
         setter=(ValuePattern)writable;
         if (setter.Current.IsReadOnly) return false;
         value=setter.Current.Value;
@@ -161,6 +165,7 @@ internal sealed class Target {
         var text=(TextPattern)readable;
         var doc=text.DocumentRange;
         var ranges=text.GetSelection();
+        GuardLog("ranges="+ranges.Length+" children="+doc.GetChildren().Length);
         if (ranges.Length!=1 || doc.GetChildren().Length!=0) return false;
         // SetValue replaces the complete plain value. Never flatten a
         // formatted selection or a rich tree into a plain string.
@@ -169,15 +174,20 @@ internal sealed class Target {
                 TextPattern.ForegroundColorAttribute, TextPattern.BackgroundColorAttribute }) {
             if (doc.GetAttributeValue(attr)==TextPattern.MixedAttributeValue) return false;
         }
+        GuardLog("uniform");
         var selection=ranges[0];
         if (doc.CompareEndpoints(TextPatternRangeEndpoint.Start,selection,TextPatternRangeEndpoint.Start)>0 ||
             doc.CompareEndpoints(TextPatternRangeEndpoint.End,selection,TextPatternRangeEndpoint.End)<0) return false;
+        GuardLog("within bounds");
         var left=doc.Clone();
         var right=doc.Clone();
         left.MoveEndpointByRange(TextPatternRangeEndpoint.End,selection,TextPatternRangeEndpoint.Start);
         right.MoveEndpointByRange(TextPatternRangeEndpoint.Start,selection,TextPatternRangeEndpoint.End);
         string prefix=RangeText(left), selected=RangeText(selection);
-        if (!Partition(value,RangeText(doc),prefix,selected,RangeText(right))) return false;
+        string full=RangeText(doc), suffix=RangeText(right);
+        GuardLog("lengths value="+value.Length+" doc="+full.Length+" left="+prefix.Length+" selection="+selected.Length+" right="+suffix.Length+" same="+(value==full));
+        if (!Partition(value,full,prefix,selected,suffix)) return false;
+        GuardLog("partitioned");
         start=prefix.Length;
         end=start+selected.Length;
         return true;
@@ -193,6 +203,7 @@ internal sealed class Target {
         t.className=className.ToString();
         t.rich=RichEdit(t.className);
         bool browser=t.className=="Chrome_RenderWidgetHostHWND" || Regex.IsMatch(t.className,@"^Chrome_WidgetWin_\d+$");
+        GuardLog("recognized browser widget="+browser);
         if (!browser) {
             if (t.field==t.window || (!t.rich && !Regex.IsMatch(t.className,
                 @"^(?:Edit|WindowsForms10\.EDIT\..+)$", RegexOptions.IgnoreCase))) return null;
@@ -203,6 +214,7 @@ internal sealed class Target {
         if (GetWindowText(t.window,title,title.Capacity)>=title.Capacity-1) return null;
         t.title = title.ToString();
         var e = browser ? AutomationElement.FocusedElement : AutomationElement.FromHandle(t.field);
+        GuardLog("focus="+e.Current.HasKeyboardFocus+" pid="+(e.Current.ProcessId==t.pid)+" offscreen="+e.Current.IsOffscreen);
         if (e.Current.IsPassword || !e.Current.HasKeyboardFocus || e.Current.ProcessId!=t.pid ||
             !e.Current.IsEnabled || e.Current.IsOffscreen || !browser && !SupportedRole(e.Current.ControlType,t.style)) return null;
         t.identity = e.GetRuntimeId();
@@ -337,6 +349,7 @@ internal sealed class Target {
             if (args.Length!=1 || !UInt32.TryParse(args[0],out ownPid)) return 1;
             Target t=Read(ownPid,true);
             if (t==null || !t.StillFocused(ownPid)) return 1;
+            GuardLog("focused");
             string app=Regex.Replace(Process.GetProcessById((int)t.pid).ProcessName,@"[^\w .-]","");
             Console.WriteLine(app+" - text field"+(t.end>t.start?" - replace "+(t.end-t.start)+" characters":"")+t.placement);
             var input=Task.Factory.StartNew(()=>Console.ReadLine());
@@ -347,6 +360,9 @@ internal sealed class Target {
             if (line==null || line.Length>65536) return 1;
             var text=new UTF8Encoding(false,true).GetString(Convert.FromBase64String(line));
             return t.Insert(ownPid,text) ? 0 : 1;
-        } catch { return 1; }
+        } catch (Exception ex) {
+            GuardLog(ex.GetType().Name+" at "+ex.TargetSite.Name);
+            return 1;
+        }
     }
 }

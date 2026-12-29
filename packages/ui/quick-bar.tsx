@@ -17,6 +17,9 @@ function Motion({stream,live}:{stream?:MediaStream,live?:Live}){
     const el=video.current
     if(!el||!stream||!live)return
     el.srcObject=stream
+    // Chromium can defer autoplay for an invisible video. Start the muted
+    // motion sampler explicitly, including on the first shortcut.
+    void el.play().catch(()=>{if(el.srcObject===stream)live.stalled(stream)})
     const canvas=document.createElement('canvas')
     canvas.width=count
     canvas.height=12
