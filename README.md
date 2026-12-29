@@ -6,7 +6,7 @@ Review an English draft, resolve a reference from context you choose, correct ju
 
 ### Quick signing on Windows
 
-Open SignFlow from Start. Double-tap Caps Lock or press Ctrl+Shift+Space. With local live signing enabled, the small bar opens and video-only signing starts immediately. Sign-Speak receives the video and sessions can consume credits. Wait for **Sign now**. Repeat the shortcut or choose ✓ to finish and insert once. Cancel with × or Escape. Started without a field? Click a text box after translation and press **Alt+Shift+Z**. See the [0.5.7 guide and private upgrade instructions](docs/quick-signing.md).
+Open SignFlow from Start. Double-tap Caps Lock or press Ctrl+Shift+Space. With live signing enabled, the small bar opens and video-only signing starts immediately. Sign-Speak receives the video and sessions can consume credits. Wait for **Sign now**. Place your caret where the translation should go. Repeat the shortcut or choose ✓ to finish and insert once. Cancel with × or Escape. Started without a field? Click a text box after translation and press **Alt+Shift+Z**. See the [0.5.8 guide and private upgrade instructions](docs/quick-signing.md).
 
 [Desktop architecture and macOS plan](docs/desktop-platforms.md) · [Real ASL camera test](docs/quick-signing.md#real-asl-camera-test)
 
@@ -16,7 +16,7 @@ In scripted practice, choose **Start scripted take** and **New message arrives**
 
 ### Start with the guided tour
 
-**SignFlow 0.5.7** introduces webcam signing, selected context, spelling suggestions, meaning review and insertion one step at a time. Choose **Quick tour** to start again. The [first-run guide](docs/onboarding.md) includes three starter signs, setup for a private Windows live session and instructions for enabling it in the existing SignFlow app.
+**SignFlow 0.5.8** introduces webcam signing, selected context, spelling suggestions, meaning review and insertion one step at a time. Choose **Quick tour** to start again. The [first-run guide](docs/onboarding.md) includes three starter signs, setup for a private Windows live session and instructions for enabling it in the existing SignFlow app.
 
 ### Try it locally
 
@@ -27,7 +27,7 @@ npm ci
 npm run dev
 ```
 
-Open [the inbox](http://127.0.0.1:4173/try) or [the homepage](http://127.0.0.1:4173/). The default build runs scripted practice without a camera, API account or credits. You can also open `release/SignFlow-0.5.7-Practice.html` directly after building. Rebuild after changes.
+Open [the inbox](http://127.0.0.1:4173/try) or [the homepage](http://127.0.0.1:4173/). The default build runs scripted practice without a camera, API account or credits. You can also open `release/SignFlow-0.5.8-Practice.html` directly after building. Rebuild after changes.
 
 Turn on **Use context**, click the highlighted time and choose **Re-sign last sentence** to simulate a correction. Try **Undo**, **Redo** and **Insert into Maya’s reply**. Choose **AI prompt** to compare two pinned products. [Judge guide](docs/judges.md)
 
@@ -50,7 +50,7 @@ npm run package:win
 
 **Chrome** — Extract the ZIP. Visit `chrome://extensions`, enable Developer mode if permitted and choose **Load unpacked**. Select the folder containing manifest.json. Focus a plain text field, click the toolbar action and choose **Target field**. Type or paste a draft, or choose the explicitly scripted example in an offline build. Select ordinary page text for context and approve each pin. Invoke the toolbar action on each new tab. Remove the extension from the same extensions page.
 
-**Windows** — Quit from the tray before upgrading. The unsigned per-user installer updates the app and its signing service together. Open SignFlow from Start. New users can practice immediately or choose **Set up live signing** with their own Sign-Speak key. Older live setups keep their existing configuration and usage ledger. [Installation guide](docs/onboarding.md#private-windows-live-preview) Right-click the bar to open the editor. Remap the shortcut or disable shortcut camera use in **Settings & privacy**. Check the original field before using Copy if insertion cannot be confirmed.
+**Windows** — Quit from the tray before upgrading. The unsigned per-user installer updates the app and its signing service together. Open SignFlow from Start. A connected installer signs automatically without a login or API key. The [Cloudflare owner setup](docs/shared-signing.md) supplies the shared signing address at build time. A test installer with no address opens practice mode on fresh profiles. Older live setups keep their existing configuration and usage ledger. [Installation guide](docs/onboarding.md#private-windows-live-preview) Right-click the bar to open the editor. Remap the shortcut or disable shortcut camera use in **Settings & privacy**. Check the original field before using Copy if insertion cannot be confirmed.
 
 ### Enable connected camera builds
 

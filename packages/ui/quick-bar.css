@@ -10,7 +10,7 @@ html:has(.quickBar),body:has(.quickBar),#root:has(.quickBar){
 }
 .quickPill{
   position:relative;display:flex;align-items:center;justify-content:space-between;
-  width:min(160px,100%);height:40px;border-radius:100px;padding:3px;background:#141518
+  width:min(160px,100%);height:40px;border-radius:20px;padding:3px;background:#141518
 }
 .quickPill:is([data-phase=opening],[data-phase=starting]){background:#474a51;border-color:#73767d}
 .quickPill[data-phase=signing]{
@@ -44,14 +44,18 @@ html:has(.quickBar),body:has(.quickBar),#root:has(.quickBar){
 .quickSensor video{width:1px;height:1px}
 .quickPreview,.quickPreviewNote{
   position:absolute;left:calc(50% - 80px);bottom:48px;width:160px;
-  overflow:hidden;border-radius:17px;background:#141518;color:#fff
+  overflow:hidden;isolation:isolate;border-radius:20px;background:#141518;color:#fff
 }
-.quickPreview video{display:block;width:160px;height:120px;object-fit:cover;transform:scaleX(-1)}
+/* Clip the mirrored video layer itself as well as the card on Windows. */
+.quickPreview video{
+  display:block;width:160px;height:120px;object-fit:cover;transform:scaleX(-1);
+  border-radius:inherit;clip-path:inset(0 round 20px)
+}
 .quickPreview p,.quickPreviewNote p{
   display:grid;place-items:center;height:36px;text-align:center;box-sizing:border-box;
   padding:0 8px;margin:0;font:500 11px/14px Inter,"Segoe UI",sans-serif;color:#eef1f3;text-wrap:balance
 }
-.quickPreview p.quickOverlay{position:absolute;bottom:0;width:100%;background:#141518}
+.quickPreview p{position:absolute;bottom:0;width:100%;background:#141518}
 button.quickHide{
   position:absolute;right:6px;top:6px;display:flex;gap:4px;align-items:center;justify-content:center;
   width:auto;height:26px;padding:0 8px;border:1px solid #ffffff40;background:#101113db;color:#fff;border-radius:20px;font:620 11px Inter,"Segoe UI",sans-serif
@@ -66,7 +70,7 @@ button.quickHide svg.lucide{width:13px;height:13px}
 @media(prefers-reduced-motion:no-preference){
   .quickPill[data-phase=opening]{clip-path:inset(15px 75px round 40px)}
   .quickPill[data-phase=opening]>*{opacity:0}
-  @keyframes previewIn{from{clip-path:inset(90% 8% 0 round 17px);opacity:0}to{clip-path:inset(0 round 17px);opacity:1}}
+  @keyframes previewIn{from{clip-path:inset(90% 8% 0 round 20px);opacity:0}to{clip-path:inset(0 round 20px);opacity:1}}
   @keyframes labelIn{from{opacity:0;transform:translateY(2px)}to{opacity:1;transform:none}}
   .quickPreview{animation:previewIn .2s cubic-bezier(.2,.75,.25,1)}
   .quickPreview p,.quickDetail,.quickLabel{animation:labelIn .14s ease-out}

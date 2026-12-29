@@ -147,7 +147,7 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
                 try{setPreview(await app.preview!(e.target.checked))}
                 catch{notify('Couldn’t save your preview setting.')}
               }}/>Show my camera preview while signing</label>
-          <p id="previewHint">By default, the preview appears once when you first sign with the shortcut. Turn this on to see it every time.</p>
+          <p id="previewHint">The preview stays on until you choose Hide. Turn it back on here.</p>
         </>}
         {app.sounds&&<label className="autoChoice">
           <input type="checkbox" disabled={sounds===undefined} checked={!!sounds} onChange={async e=>{

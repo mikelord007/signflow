@@ -34,9 +34,11 @@ async function fixture(){
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-function install({preview='off',savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,unavailable,recovered=true,holdRecover}){
+function install({preview,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
   if(panel)window.platform={localLive}
-  const calls=window.calls={preview:[],parks:0,checks:0,starts:0,stops:0,cues:[],insert:[],recover:[],pending:[],copy:[],close:0,editor:0,unexpected:[]}
+  window.focusedField=label
+  let captured=''
+  const calls=window.calls={lookups:[],fields:[],preview:[],parks:0,checks:0,starts:0,stops:0,cues:[],insert:[],recover:[],pending:[],copy:[],close:0,editor:0,unexpected:[]}
   Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{
     calls.copy.push(text)
     if(holdCopy)await new Promise(resolve=>{window.finishCopy=resolve})
@@ -72,7 +74,15 @@ function install({preview='off',savePreview=true,holdFrames,dismissSeconds,park=
     localLive,sounds:async()=>sounds,ready:async()=>({label:holdTarget?'':label,autoStart,dismissSeconds,preview}),resize:window.fit,
     preview:async action=>{calls.preview.push(action);return savePreview},
     dismiss:async()=>{calls.parks++;return park},
-    destination:async()=>holdTarget?new Promise(done=>{window.detect=()=>done(label)}):label,
+    destination:async when=>{
+      const field=captured=window.focusedField
+      calls.lookups.push([when??'open',field,calls.stops])
+      if(when==='finish'){
+        if(rejectFinish)throw Error('field unavailable')
+        if(holdFinish)await new Promise(done=>{window.resolveFinish=done})
+      }else if(holdTarget)await new Promise(done=>{window.detect=done})
+      return field
+    },
     pending:async enabled=>{
       calls.pending.push(enabled)
       if(holdPending)await new Promise(resolve=>{window.allowPending=resolve})
@@ -85,6 +95,7 @@ function install({preview='off',savePreview=true,holdFrames,dismissSeconds,park=
       return recovered
     },
     insert:async text=>{
+      calls.fields.push(captured)
       calls.insert.push(text)
       if(holdInsert)await new Promise(done=>{window.completeInsert=done})
       return accepted
@@ -176,14 +187,14 @@ async function open(options={}){
   }else if(options.waiting)await page.clock.install()
   await page.setContent('<!doctype html><div id="root"></div>')
   await page.addStyleTag({content:css})
-  await page.evaluate(install,{aslSample,label:'Sample - text field',autoStart:true,localLive:true,remaining:null,accepted:true,...options})
+  await page.evaluate(install,{aslSample,label:'Sample - text field',autoStart:true,localLive:true,remaining:null,accepted:true,preview:'off',...options})
   await page.addScriptTag({content:code})
 }
 const button=name=>page.getByRole('button',{name,exact:true})
 const click=name=>button(name).click()
 const calls=()=>page.evaluate(()=>window.calls)
 const translation=()=>page.getByRole('textbox',{name:'Translation'})
-const finish='Finish and insert'
+const finish='Finish and insert into the active text box'
 const text='Thursday works for me.'
 const final=()=>page.evaluate(value=>camera.final(value),text)
 const cameraOff=async()=>assert.equal(await page.evaluate(()=>camera.stream.active),false)
@@ -233,24 +244,31 @@ async function idle(ms,parks=0,closed=0){
 }
 try{
   const hidePreview='Hide camera preview'
-  await open({preview:'once',holdFrames:true,holdAdmission:true})
+  // Missing preference has the same behavior as explicitly enabled.
+  // Neither receiving a video frame nor finishing a take changes it.
+  await open({preview:undefined,holdFrames:true,holdAdmission:true})
   await button(hidePreview).waitFor()
-  await page.waitForFunction(()=>innerHeight===206)
+  await page.waitForFunction(()=>innerHeight===170)
   assert.deepEqual((await calls()).preview,[])
   await page.evaluate(()=>window.startFrames())
-  await page.waitForFunction(()=>calls.preview.length===1)
+  await page.waitForFunction(()=>document.querySelector('.quickPreview video').readyState>=2)
   assert(await button(finish).isDisabled())
   await page.evaluate(()=>camera.hooks.status('Signing'))
   await page.getByText('Sign now').waitFor()
-  await page.getByText('Off next time. Turn it back on in Settings.').waitFor()
-  assert.deepEqual(await page.locator('.quickPreview').boundingBox(),{x:2,y:2,width:160,height:156})
-  assert.deepEqual(await page.locator('.quickPill').boundingBox(),{x:2,y:164,width:160,height:40})
+  assert.deepEqual((await calls()).preview,[])
+  assert.equal(await page.locator('.quickPreview p,.quickPreviewNote').count(),0)
+  assert.deepEqual(await page.locator('.quickPreview').boundingBox(),{x:2,y:2,width:160,height:120})
+  assert.deepEqual(await page.locator('.quickPill').boundingBox(),{x:2,y:128,width:160,height:40})
   assert.equal(await button(hidePreview).innerText(),'Hide')
   assert(await page.evaluate(()=>{
     const el=window.original=document.querySelector('.quickPreview video')
-    const hint=document.querySelector('.quickPreview p')
+    const style=getComputedStyle(el)
+    const radius=getComputedStyle(document.querySelector('.quickPill')).borderRadius
+    const corners=[[3,3],[160,3],[3,120],[160,120]]
     return el.srcObject===camera.stream&&el.muted&&el.videoWidth>0&&
-      new DOMMatrix(getComputedStyle(el).transform).a===-1&&hint.scrollHeight<=hint.clientHeight
+      new DOMMatrix(style.transform).a===-1&&style.borderRadius===radius&&radius==='20px'&&
+      style.clipPath.includes('round 20px')&&getComputedStyle(el.parentElement).borderRadius===radius&&
+      corners.every(([x,y])=>!document.elementFromPoint(x,y)?.closest('.quickPreview'))
   }))
   await page.clock.install()
   await click(hidePreview)
@@ -259,7 +277,7 @@ try{
   assert.deepEqual(await page.locator('.quickPill').boundingBox(),{x:2,y:44,width:160,height:40})
   await page.clock.fastForward(5100)
   await compact()
-  assert.deepEqual((await calls()).preview,['seen','hide'])
+  assert.deepEqual((await calls()).preview,['hide'])
   assert(await page.evaluate(()=>document.querySelector('video')===original&&camera.stream.active&&original.srcObject===camera.stream))
   assert.equal((await calls()).stops,0)
   await click(finish)
@@ -270,7 +288,7 @@ try{
     await button(hidePreview).waitFor()
     await page.waitForFunction(()=>innerHeight===170)
     assert.deepEqual(await page.locator('.quickPreview').boundingBox(),{x:2,y:2,width:160,height:120})
-    assert.equal(await page.getByRole('note').count(),0)
+    assert.equal(await page.locator('.quickPreview p,.quickPreviewNote').count(),0)
     if(hide){
       await page.clock.install()
       await click(hidePreview)
@@ -287,16 +305,21 @@ try{
     await click('Cancel')
     await cameraOff()
   }
-  await open({preview:'once',savePreview:false})
-  await page.getByText(/Couldn’t save this preference/).waitFor()
+  await open({preview:'off'})
+  await compact()
+  assert.equal(await page.locator('.quickPreview,.quickPreviewNote').count(),0)
+  assert.deepEqual((await calls()).preview,[])
+  await click('Cancel')
+
+  await open({preview:'always',savePreview:false})
   await click(hidePreview)
-  await page.locator('.quickPreviewNote').waitFor()
+  await page.getByText('Preview hidden for now. Check Settings.').waitFor()
   assert.equal(await button(hidePreview).count(),0)
-  assert.deepEqual((await calls()).preview,['seen','hide'])
+  assert.deepEqual((await calls()).preview,['hide'])
   await click('Cancel')
   await cameraOff()
 
-  await open({preview:'once',denied:true})
+  await open({preview:'always',denied:true})
   await button('Open editor').waitFor()
   assert.deepEqual((await calls()).preview,[])
   assert.equal(await button(hidePreview).count(),0)
@@ -316,7 +339,9 @@ try{
   await page.locator('.quickPreviewNote').waitFor()
   await idle(3000)
   assert(await page.locator('.quickPreviewNote').isVisible())
-  await idle(140)
+  await idle(139)
+  assert.equal(await page.locator('.quickPreviewNote').count(),1)
+  await idle(1)
   await page.locator('.quickPreviewNote').waitFor({state:'detached'})
   await page.evaluate(()=>{document.querySelector('.quickCancel').click();window.repeat()})
   await cameraOff()
@@ -344,7 +369,7 @@ try{
   // the expanded card open, even if the card grows under that pointer.
   await open({clock:true,label:''})
   await page.getByText('Sign now').waitFor()
-  const check=await button('Finish').boundingBox()
+  const check=await button(finish).boundingBox()
   await page.mouse.click(check.x+check.width/2,check.y+check.height/2)
   await final()
   await page.getByText(/up to 2 minutes/).waitFor()
@@ -600,7 +625,7 @@ try{
   await page.getByText('Sign now').waitFor()
   assert.equal((await calls()).starts,1)
   assert.deepEqual((await calls()).pending,[])
-  await click('Finish')
+  await click(finish)
   await final()
   await button('Copy text').waitFor()
   await page.getByText('Alt + Shift + Z',{exact:true}).waitFor()
@@ -620,7 +645,7 @@ try{
   assert.deepEqual((await calls()).recover,['Edited reply.'])
 
   await open({label:'',unavailable:true})
-  await click('Finish')
+  await click(finish)
   await final()
   await page.getByText(/Alt \+ Shift \+ Z is unavailable/).waitFor()
   await click('Copy text')
@@ -628,7 +653,7 @@ try{
   assert.deepEqual((await calls()).recover,[])
 
   await open({label:'',recovered:false})
-  await click('Finish')
+  await click(finish)
   await final()
   await page.getByText('Alt + Shift + Z',{exact:true}).waitFor()
   await page.evaluate(()=>window.retarget())
@@ -640,7 +665,7 @@ try{
   assert.deepEqual((await calls()).recover,[text])
 
   await open({label:'',holdRecover:true})
-  await click('Finish')
+  await click(finish)
   await final()
   await page.getByText('Alt + Shift + Z',{exact:true}).waitFor()
   await page.evaluate(()=>window.retarget())
@@ -649,14 +674,57 @@ try{
   await page.evaluate(()=>window.allowRecover())
   assert.equal((await calls()).close,1)
 
+  // Use the field active on the gesture, even if it was selected after
+  // opening, switched away and back, or changed again during translation.
+  const first='First tab - text field',second='Second tab - text field'
+  for(const [initial,atFinish,trigger] of [[first,first,'repeat'],[first,second,'click'],['',second,'repeat']]){
+    await open({label:initial})
+    await compact()
+    assert.equal(await page.getByRole('status').getAttribute('aria-label'),'Sign now. Select a text box before finishing.')
+    await page.evaluate(field=>{window.focusedField=field},second)
+    await page.evaluate(field=>{window.focusedField=field},atFinish)
+    if(trigger==='repeat')await page.evaluate(()=>{window.repeat();window.repeat()})
+    else await click(finish)
+    await page.evaluate(()=>{window.focusedField='Third tab - text field'})
+    await final()
+    await page.waitForFunction(()=>calls.close===1)
+    assert.deepEqual((await calls()).lookups,[['open',initial,0],['finish',atFinish,0]])
+    assert.deepEqual((await calls()).fields,[atFinish])
+  }
+
+  // A late opening lookup cannot revive a lost field, change a review
+  // prompt or make a failed finish lookup eligible for auto-insertion.
+  for(const [atFinish,rejectFinish] of [['',false],[second,true],[second,false]]){
+    await open({label:first,holdTarget:true,rejectFinish})
+    await compact()
+    await page.evaluate(field=>{window.focusedField=field;window.repeat()},atFinish)
+    if(atFinish&&!rejectFinish)await page.evaluate(()=>camera.final('Tuesday works. Actually, Thursday works.'))
+    else await final()
+    await page.getByText('Alt + Shift + Z',{exact:true}).waitFor()
+    await page.evaluate(()=>window.detect())
+    await page.evaluate(()=>new Promise(requestAnimationFrame))
+    assert.deepEqual((await calls()).insert,[])
+    const prompt=await page.locator('.quickTarget').innerText()
+    assert(!prompt.includes(first))
+    if(atFinish&&!rejectFinish){
+      assert(prompt.includes(second))
+      await click('Insert text')
+      assert.deepEqual((await calls()).fields,[second])
+    }else{
+      assert.match(prompt,/forgot to select/)
+      assert.equal(await button('Insert text').count(),0)
+      await click('Cancel')
+    }
+  }
+
   for(const cancel of [true,false]){
-    await open({holdTarget:true})
-    await page.getByText('Sign now').waitFor()
-    await click('Finish')
+    await open({holdFinish:true})
+    await compact()
+    await click(finish)
     await final()
     assert.deepEqual((await calls()).insert,[])
     if(cancel)await click('Cancel')
-    await page.evaluate(()=>window.detect())
+    await page.evaluate(()=>window.resolveFinish())
     await page.waitForFunction(()=>calls.close===1)
     assert.deepEqual((await calls()).insert,cancel?[]:[text])
   }
@@ -665,6 +733,7 @@ try{
   await compact()
   await final()
   await button('Insert text').waitFor()
+  assert.deepEqual((await calls()).lookups,[['open','Sample - text field',0]])
   assert.deepEqual((await calls()).insert,[])
   await translation().fill('Friday works.')
   await click('Insert text')
@@ -719,5 +788,5 @@ try{
   }
   assert.deepEqual(errors,[])
   if(aslSample)console.log('Quick bar · 2M-Flores ASL dev 903 · simulated recognition')
-  console.log('Quick bar automatic start, provider queue, admission, repeat to finish, opt-out, scaled controls, camera errors, cancellation, one insert, deferred destination, late results, Copy and offline guards passed.')
+  console.log('Quick bar automatic start, provider queue, admission, repeat to finish, opt-out, scaled controls, camera errors, cancellation, one insert, finish-time destination, late results, Copy and offline guards passed.')
 }finally{await browser.close()}

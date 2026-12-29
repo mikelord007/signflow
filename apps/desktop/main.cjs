@@ -114,14 +114,8 @@ function placeBeside(field) {
 // and "ask" for a privacy reset. Honor both. Only missing settings default on.
 const autoSign=value=>preference('quick-sign.txt',value)
 const sounds=value=>preference('quick-sounds.txt',value)
-// Absence grants one preview, consumed only by a displayed video frame.
-// An explicit opt-out or unreadable setting never enables a preview.
-function previewMode(enabled) {
-  const file=path.join(app.getPath('userData'),'quick-preview.txt')
-  if (typeof enabled==='boolean') writeFileSync(file,enabled?'yes':'no')
-  try { return readFileSync(file,'utf8').trim()==='yes'?'always':'off' }
-  catch (error) { return error.code==='ENOENT'?'once':'off' }
-}
+// Preview stays on until explicitly hidden. Preserve all prior opt-outs.
+const preview=value=>preference('quick-preview.txt',value)
 function dismissSeconds(value) {
   const allowed=[0,3,5,10,15,30,60]
   const file=path.join(app.getPath('userData'),'quick-dismiss.txt')
@@ -150,7 +144,7 @@ function trusted(win,sender) {
 function barEvent(event,item=bar) {
   return item&&trusted(item.win,event.sender)&&event.senderFrame===event.sender.mainFrame
 }
-// Only an explicit hotkey during review authorizes a fresh snapshot. Start
+// During review only an explicit hotkey authorizes a fresh snapshot. Start
 // the helper at the key event, before requesting the edited draft via IPC.
 const destinationKey='Alt+Shift+Z'
 function disarm(item) {
@@ -351,6 +345,33 @@ function createBar(area) {
   win.loadURL(page).catch(failed)
   return item
 }
+function canFinish(item) {
+  return item.ready&&!item.reviewed&&!item.dismissed&&!item.recovery&&item.win.isVisible()&&
+    !item.lifetime.signal.aborted&&!inserting&&!quitting
+}
+async function destination(item,action) {
+  const finish=action==='finish'
+  if(finish){
+    if(!canFinish(item))return ''
+    if(!item.finishRequested){
+      // Capture at the explicit gesture, before translation completes. Even
+      // a failed lookup permanently supersedes the opening field and caret.
+      item.finishRequested=true
+      reset()
+      item.field=undefined
+      item.target=captureTarget()
+    }
+  }else if(action!==undefined||item.finishRequested)return ''
+  const target=item.target
+  if(!target)return ''
+  const field=await target.found
+  if(bar!==item||item.canceled||item.target!==target||capture!==target||quitting)return ''
+  if(finish){
+    if(!canFinish(item)){reset();return ''}
+    item.field=field
+  }
+  return target.label
+}
 function configureBar(){
   const handle=(name,fn)=>ipcMain.handle('signflow:bar-'+name,(event,value)=>{
     if(!barEvent(event)||bar.canceled)throw Error('Unavailable')
@@ -384,20 +405,16 @@ function configureBar(){
     if(panel.isVisible())panel.hide()
     item.win.webContents.invalidate()
     item.dismissSeconds=dismissSeconds()
-    item.preview=previewMode()
+    item.preview=preview()?'always':'off'
     return {label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview}
   })
   handle('sounds',()=>sounds())
   handle('preview',(item,action)=>{
-    if (!item.ready||item.expanded||!item.win.isVisible()||!['seen','hide'].includes(action)) return false
-    if (action==='seen' && (item.preview!=='once'||previewMode()!=='once')) return true
-    item.preview=previewMode(false)
+    if (!item.ready||item.expanded||!item.win.isVisible()||action!=='hide'||item.preview!=='always') return false
+    item.preview=preview(false)?'always':'off'
     return item.preview==='off'
   })
-  handle('destination',async item=>{
-    await item.target?.found
-    return bar===item&&!item.canceled&&capture===item.target ? capture?.label||'' : ''
-  })
+  handle('destination',destination)
   handle('resize',(item,size)=>{
     const bounds=barBounds(item.area,size?.width,size?.height)
     if(!item.ready||!bounds)return
@@ -412,7 +429,7 @@ function configureBar(){
     // A local take expands only after completion or failure (e.g. denied camera).
     else if(localProxy)item.lifetime.abort()
     item.win.setFocusable(expanded)
-    if(expanded)item.win.focus()
+    if(expanded){item.reviewed=true;item.win.focus()}
   })
   handle('pending',pending)
   handle('dismiss',dismissReview)
@@ -439,8 +456,8 @@ function pickTarget() {
   if (bar?.dismissed) disposeBar(bar)
   if (bar) {
     if (!bar.ready) return cancelBar()
-    // Only the current renderer knows whether it is signing, connecting
-    // or already finalizing. Never recapture the foreground field on repeat.
+    // Only the renderer knows whether a repeat means Finish or Cancel.
+    // Finish requests its own foreground snapshot through destination().
     if (!bar.canceled && !bar.win.isDestroyed()) bar.win.webContents.send('signflow:repeat')
     return
   }
@@ -588,7 +605,7 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
   })
   handle('sounds',sounds)
   handle('dismiss-seconds',dismissSeconds)
-  handle('preview',enabled=>previewMode(enabled)==='always')
+  handle('preview',preview)
   handle('auto-sign',value=>{
     const enabled=autoSign(value)
     if(!enabled)discardStandby()

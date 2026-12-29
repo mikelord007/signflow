@@ -128,3 +128,48 @@ jobs:
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: node tests/windows-chromium.mjs .work/desktop-test/stage/resources/app/SignFlowTarget.exe chrome
+  signing:
+    if: github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check anonymous sessions, shared limits and credential handling
+        run: node --test tests/signing.test.mjs
+      - name: Simulate the Cloudflare Worker and two desktop clients offline
+        working-directory: apps/signing
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+  owner-setup:
+    if: github.event.repository.private
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - name: Build and dry-run the owner kit without login or credentials
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          ./scripts/package-owner.ps1
+          Expand-Archive (Get-Item release/*Owner-Setup.zip) -DestinationPath "$env:RUNNER_TEMP/owner"
+          Set-Location "$env:RUNNER_TEMP/owner/apps/signing"
+          npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { throw 'Owner tools failed to install.' }
+          node --check owner.mjs
+          if ($LASTEXITCODE) { throw 'Invalid owner script.' }
+          node node_modules/wrangler/bin/wrangler.js deploy --config wrangler.jsonc --dry-run

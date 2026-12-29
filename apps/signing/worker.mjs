@@ -20,8 +20,11 @@ export default {
       const release=url.pathname==='/desktop/session/release'
       if(req.method!=='POST'||url.search||!['/desktop/session','/desktop/status','/desktop/session/release'].includes(url.pathname)||
         req.headers.get('Origin')!=='app://signflow'||!uuid.test(client)||
-        req.headers.has('Transfer-Encoding')||(req.body!==null&&req.headers.get('Content-Length')!=='0')||
+        req.headers.has('Transfer-Encoding')||(req.headers.get('Content-Length')??'0')!=='0'||
         (release?(!auth?.startsWith('Bearer ')||!uuid.test(auth.slice(7))):auth!==null))return fail(403,'access')
+      // Workers can expose a stream even for Content-Length zero.
+      if(req.body&&(req.headers.get('Content-Length')!=='0'||!(await req.body.getReader().read()).done))
+        return fail(403,'access')
       const ip=req.headers.get('CF-Connecting-IP')
       if(!ip)return fail(403,'access')
       // Forward only validated fields over the internal binding. No camera,

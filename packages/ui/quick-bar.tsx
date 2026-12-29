@@ -82,9 +82,9 @@ const animateBar=()=>!document.hidden&&matchMedia('(prefers-reduced-motion: no-p
 function retreat(node:HTMLElement|null,done:()=>void,collapse?:'preview'|'note'){
   if(!node||!animateBar()){done();return}
   const animation=node.animate(collapse?[
-    {clipPath:'inset(0 round 17px)',opacity:1},
-    collapse==='preview'?{clipPath:'inset(calc(100% - 36px) 0 0 round 17px)',opacity:1}:
-      {clipPath:'inset(99% 9% 0 round 17px)',opacity:0}
+    {clipPath:'inset(0 round 20px)',opacity:1},
+    collapse==='preview'?{clipPath:'inset(calc(100% - 36px) 0 0 round 20px)',opacity:1}:
+      {clipPath:'inset(99% 9% 0 round 20px)',opacity:0}
   ]:[
     {transform:'translateY(0) scale(1)',opacity:1},
     {transform:'translateY(9px) scale(.85)',opacity:0}
@@ -116,9 +116,8 @@ export function QuickBar(){
   const [recovery,setRecovery]=useState({checking:false})
   const [stream,setStream]=useState<MediaStream>()
   const video=useRef<HTMLVideoElement>(null)
-  const [preview,setPreview]=useState<'once'|'always'|'off'>('off')
+  const [preview,setPreview]=useState(true)
   const [previewError,setPreviewError]=useState(false)
-  const seen=useRef(false)
   const hiding=useRef(false)
   const previewCard=useRef<HTMLDivElement>(null)
   const [hiddenNote,setHiddenNote]=useState(false)
@@ -137,9 +136,9 @@ export function QuickBar(){
   const commit=useRef<'ready'|'writing'|'recovering'|'failed'>('ready')
   const expanded=phase==='review'||phase==='error'
   const capturing=!!stream&&(phase==='starting'||phase==='signing')
-  const visible=capturing&&preview!=='off'
-  const hint=capturing&&(preview==='once'||hiddenNote)
-  const height=44+(visible||hint?6:0)+(visible?120:0)+(hint&&preview!=='always'?36:0)
+  const visible=capturing&&preview
+  const hint=capturing&&hiddenNote
+  const height=visible?170:hint?86:44
   useLayoutEffect(()=>{
     const node=root.current
     if(!node||!expanded){
@@ -153,34 +152,16 @@ export function QuickBar(){
     return ()=>observer.disconnect()
   },[expanded,phase,height])
 
-  // The motion indicator already decodes this stream. Consume the one-time
-  // preview only when Chromium submits a real frame for presentation.
-  useEffect(()=>{
-    const el=video.current
-    if(!visible||preview!=='once'||seen.current||!el)return
-    let active=true
-    const frame=el.requestVideoFrameCallback(()=>{
-      if(!active||seen.current||closed.current||document.hidden||el.srcObject!==stream||!stream?.active)return
-      seen.current=true
-      void bar.preview('seen').catch(()=>false).then(ok=>{
-        if(active&&!hiding.current&&!ok)setPreviewError(true)
-      })
-    })
-    return ()=>{active=false;el.cancelVideoFrameCallback(frame)}
-  },[visible,preview,stream])
-
   function hidePreview(){
     if(hiding.current||closed.current)return
     hiding.current=true
-    seen.current=true
-    setPreviewError(false)
     setHiddenNote(true)
     const saved=bar.preview('hide').catch(()=>false)
     let reset:(()=>void)|undefined
     reset=retreat(previewCard.current,()=>{
       reset?.()
       if(closed.current)return
-      setPreview('off')
+      setPreview(false)
       void saved.then(ok=>{if(!closed.current&&!ok)setPreviewError(true)})
     },'preview')
   }
@@ -339,13 +320,14 @@ export function QuickBar(){
         take.current=undefined
         const rows=review.finish('quick',value,id,elapsed())
         const flagged=!!notice||checkOutput(value,duration)||restarts(rows).length||rows.some(row=>row.earlier)
-        // Field discovery runs alongside camera setup. Only its original
-        // snapshot can authorize insertion, even if the final arrived first.
+        // Only publish a destination once the user has finished or the
+        // provider has stopped. An opening lookup can finish out of order.
         setPhase('finishing')
         const label=await destination.current
         if(closed.current)return
         // A time limit or early provider final is never a requested insert.
         if(label&&confirmed.current&&!flagged)return void insert(value)
+        setTarget(label)
         setText(value)
         setMessage(notice||(flagged?'Check the wording before inserting.':confirmed.current?'':'Your camera stopped. Review the text before inserting.'))
         setPhase('review')
@@ -366,7 +348,7 @@ export function QuickBar(){
     })
     window.addEventListener('keydown',key)
     document.addEventListener('visibilitychange',hide)
-    void bar.ready().then(({label,autoStart,dismissSeconds=5,preview='once'})=>{
+    void bar.ready().then(({autoStart,dismissSeconds=5,preview='always'})=>{
       if(closed.current)return
       // Standby windows can wait offscreen for hours. Open only on activation.
       if(animateBar())root.current?.animate([
@@ -374,13 +356,11 @@ export function QuickBar(){
         {clipPath:'inset(4px 55px round 40px)',offset:.26},
         {clipPath:'inset(-2px round 40px)'}
       ],{duration:230,easing:'cubic-bezier(.22,.76,.23,1)'})
-      setPreview(preview)
+      setPreview(preview==='always')
       setDismissSeconds(dismissSeconds)
-      setTarget(label)
       if(!bar.localLive)return failed('Live signing is off. Open Settings & privacy to check availability.')
       if(!autoStart)return failed('The shortcut won’t start your camera. You can turn it on in Settings & privacy.')
       destination.current=bar.destination().catch(()=>'')
-      void destination.current.then(value=>{if(!closed.current)setTarget(value)})
       start()
     }).catch(()=>failed('Couldn’t connect to SignFlow. Reopen the bar to try again.'))
     return ()=>{
@@ -396,6 +376,9 @@ export function QuickBar(){
   function finish(){
     if(current.current!=='signing'||confirmed.current||closed.current||!take.current)return
     confirmed.current=true
+    // Snapshot the field on the finish gesture, before stopping the camera.
+    // Never fall back to the opening field if the new lookup fails.
+    destination.current=bar.destination('finish').catch(()=>'')
     setPhase('finishing')
     take.current.stop()
   }
@@ -406,13 +389,13 @@ export function QuickBar(){
     catch{setMessage('Select your translation and press Ctrl+C to copy.')}
     finally{setCopying(false)}
   }
-  const action=target?'Finish and insert':'Finish'
+  const action='Finish and insert into the active text box'
   const waiting=phase==='starting'||phase==='opening'
   const processing=phase==='finishing'||phase==='inserting'
   const status=phase==='signing'?'Sign now':phase==='finishing'?'Translating…':
     phase==='inserting'?'Inserting…':message==='Waiting for camera permission'?'Camera…':'Loading…'
   const description=waiting?status+' Wait for “Sign now”.':
-    phase==='signing'&&target?status+' · '+target:status
+    phase==='signing'?status+'. Select a text box before finishing.':status
   const cross=<button type="button" className="quickCancel" disabled={phase==='inserting'} onClick={cancel}
     aria-label="Cancel" title="Cancel (Esc)"><X/></button>
   // A stationary pointer left on Finish can be over the expanded card.
@@ -428,6 +411,7 @@ export function QuickBar(){
       {phase==='review'?<>
         <textarea aria-label="Translation" rows={3} value={text} readOnly={recovery.checking} onChange={e=>{setText(e.target.value);setCopied(false)}}/>
         <p className="quickTarget" role="status">
+          {target&&!recovery.checking&&<>Selected field · {target}<br/></>}
           {recovery.checking?'Checking the selected text box…':!hasText?'Enter text to insert.':
             hotkey==='unavailable'?'Alt + Shift + Z is unavailable. Choose Copy text and paste it yourself.':
             hotkey==='loading'?'Preparing shortcut…':<>
@@ -461,7 +445,7 @@ export function QuickBar(){
     <video autoPlay muted playsInline ref={video} aria-hidden="true"/>
     {visible&&<button type="button" className="quickHide" aria-label="Hide camera preview"
       title="Hide camera preview" onClick={hidePreview}><EyeOff/>Hide</button>}
-    {hint&&<p role="note" key={hiddenNote?'hidden':'once'} className={preview==='always'?'quickOverlay':''}>{previewError?'Couldn’t save this preference. Check Settings.':
-      hiddenNote?'Preview hidden. Turn it back on in Settings.':'Off next time. Turn it back on in Settings.'}</p>}
+    {hint&&<p role="status">{previewError?'Preview hidden for now. Check Settings.':
+      'Preview hidden. Turn it back on in Settings.'}</p>}
   </div>}</>
 }

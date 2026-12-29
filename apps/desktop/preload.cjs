@@ -12,7 +12,7 @@ if (process.argv.includes('--signflow-bar')) {
     localLive: process.argv.includes('--signflow-local-mode'),
     ready: () => invoke('bar-ready'),
     sounds: () => invoke('bar-sounds'),
-    destination: () => invoke('bar-destination'),
+    destination: action => invoke('bar-destination',action),
     preview: action => invoke('bar-preview',action),
     dismiss: () => invoke('bar-dismiss'),
     pending: enabled => invoke('bar-pending',enabled),

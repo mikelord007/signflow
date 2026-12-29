@@ -67,10 +67,10 @@ app.whenReady().then(async () => {
   assert(result.noNode && !result.target && !result.insert && result.controls > 0 && result.css > 0, JSON.stringify(result))
   // Offline, isolated test process. No keyboard registration, field capture,
   // media access or provider. Exercise native show and paint twice.
-  assert.equal(await wc.executeJavaScript('window.platform.preview()'),false)
-  assert.equal(await wc.executeJavaScript('window.platform.preview(true)'),true)
   assert.equal(await wc.executeJavaScript('window.platform.preview()'),true)
   assert.equal(await wc.executeJavaScript('window.platform.preview(false)'),false)
+  assert.equal(await wc.executeJavaScript('window.platform.preview()'),false)
+  assert.equal(await wc.executeJavaScript('window.platform.preview(true)'),true)
   assert.equal(await wc.executeJavaScript('window.platform.dismissSeconds()'),5)
   assert.equal(await wc.executeJavaScript('window.platform.dismissSeconds(3)'),3)
   assert.equal(await wc.executeJavaScript('window.platform.dismissSeconds()'),3)

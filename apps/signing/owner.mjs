@@ -1,0 +1,112 @@
+// Run only on the owner's PC. Never include this utility in a desktop build.
+import {spawnSync} from 'node:child_process'
+import {existsSync,readFileSync,rmSync,statSync} from 'node:fs'
+import {join,resolve} from 'node:path'
+import {createInterface} from 'node:readline/promises'
+import {setTimeout as delay} from 'node:timers/promises'
+import {fileURLToPath,pathToFileURL} from 'node:url'
+import {parseEnv} from 'node:util'
+import {randomUUID} from 'node:crypto'
+
+const cwd=fileURLToPath(new URL('.',import.meta.url))
+const cli=join(cwd,'node_modules','wrangler','bin','wrangler.js')
+const env={...process.env,WRANGLER_SEND_METRICS:'false',WRANGLER_WRITE_LOGS:'false',
+  WRANGLER_HIDE_BANNER:'true',WRANGLER_LOG_SANITIZE:'true',CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV:'false'}
+for(const name of Object.keys(env)){
+  if(/^(SIGNFLOW_|SIGN_SPEAK_|CLOUDFLARE_API_|CF_API_|WRANGLER_API_|NODE_OPTIONS$)/i.test(name))delete env[name]
+}
+
+async function ask(message){
+  const rl=createInterface({input:process.stdin,output:process.stdout})
+  try{return (await rl.question(message+' ')).trim()}finally{rl.close()}
+}
+
+export function secrets(contents,takes){
+  const key=parseEnv(contents).SIGN_SPEAK_API_KEY
+  if(!/^[!-~]{10,512}$/.test(key||'')||!/^[1-9]\d{0,8}$/.test(takes))throw Error()
+  return {SIGN_SPEAK_API_KEY:key,SIGNFLOW_PROVIDER_CAP_CONFIRMED:'yes',SIGNFLOW_TAKES:takes}
+}
+export function workerAddress(lines){
+  for(const line of lines.trim().split('\n').reverse()){
+    const item=JSON.parse(line)
+    if(item.type!=='deploy'||item.worker_name!=='signflow-signing')continue
+    const url=item.targets.find(t=>/^https:\/\/signflow-signing\.[a-z0-9-]+\.workers\.dev$/.test(t))
+    if(url)return url
+  }
+  throw Error()
+}
+function wrangler(args,options={}){
+  const result=spawnSync(process.execPath,[cli,...args],{cwd,env,stdio:'inherit',...options})
+  if(result.status!==0)throw Error()
+}
+function findSettings(){
+  if(process.platform!=='win32'||!process.env.LOCALAPPDATA)return
+  const helper=join(process.env.LOCALAPPDATA,'Programs','SignFlow','resources','app','LegacyConfig.exe')
+  if(!existsSync(helper))return
+  const result=spawnSync(helper,[],{timeout:4000,windowsHide:true,encoding:'utf8'})
+  if(result.status!==0)return
+  const file=join(result.stdout.trim(),'.env')
+  if(existsSync(file))return file
+}
+export async function ready(url,request=fetch){
+  const result=await request(url+'/desktop/status',{method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
+    headers:{Origin:'app://signflow','X-SignFlow-Client':randomUUID()}})
+  return result.status===200&&(await result.json()).remaining===null
+}
+
+async function main(){
+  console.log('SignFlow owner setup\nThis publishes an anonymous signing service named signflow-signing.')
+  console.log('Anyone who discovers its address can use your Sign-Speak credits.')
+  console.log('Set a spending limit with Sign-Speak and disable automatic top-ups first.')
+  console.log('Your existing key will be stored as a Cloudflare secret. Never paste it here.')
+  let file=findSettings()
+  if(file&&await ask('Use the settings from your existing installation? [y/N]')!=='y')file=undefined
+  if(!file){
+    const location=(await ask('Drag your original SignFlow project folder into this window, then press Enter.')).replace(/^"|"$/g,'')
+    if(!location)return
+    file=join(resolve(location),'.env')
+  }
+  if(!existsSync(file)||!statSync(file).isFile()||statSync(file).size>65536){
+    console.error('Could not find the original .env settings file. Choose the folder that contains it.')
+    process.exitCode=1
+    return
+  }
+  const takes=await ask('How many total session requests should all shared installations have together? Enter a whole number.')
+  let packet
+  try{packet=secrets(readFileSync(file,'utf8'),takes)}
+  catch{
+    console.error('Check your existing Sign-Speak settings and enter a positive whole number for the allowance.')
+    process.exitCode=1
+    return
+  }
+  console.log('Failed and canceled requests count. Re-running this setup changes the lifetime limit without resetting usage.')
+  if(await ask('Type YES to confirm the provider limit is active and continue with Cloudflare.')!=='YES')return
+  wrangler(['login'])
+  wrangler(['whoami'])
+  if(await ask('Check your Cloudflare account above. Type DEPLOY to create or update signflow-signing in this account.')!=='DEPLOY')return
+  const report=join(cwd,'deploy-'+randomUUID()+'.log')
+  let url
+  try{
+    wrangler(['deploy','--config','wrangler.jsonc'],{env:{...env,WRANGLER_OUTPUT_FILE_PATH:report}})
+    url=workerAddress(readFileSync(report,'utf8'))
+  }finally{rmSync(report,{force:true})}
+  console.log('Storing the settings privately in Cloudflare...')
+  // Send only the approved settings to Wrangler on stdin. Never put them on
+  // the command line, in generated files, or in deployment output.
+  wrangler(['secret','bulk','--config','wrangler.jsonc'],{input:JSON.stringify(packet)+'\n',stdio:['pipe','ignore','ignore']})
+  for(let i=0;i<12;i++){
+    if(await ready(url).catch(()=>false)){
+      console.log('\nSetup complete. Send only this public address to your SignFlow builder.\n'+url)
+      return
+    }
+    await delay(3000)
+  }
+  console.error('Deployment returned '+url+' but the service is not ready yet. Check Workers & Pages in Cloudflare.')
+  process.exitCode=1
+}
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
+  main().catch(()=>{
+    console.error('Setup stopped. Check Cloudflare access and the last successful step before trying again. Do not share your key or settings file.')
+    process.exitCode=1
+  })
+}

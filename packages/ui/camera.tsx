@@ -170,7 +170,7 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
       delta:(s,id)=>{review?.delta(s,id);setInterim(s);onDelta?.(s)},
       final:(s,id,segments,turns,notice)=>{
         const value=review?review.finish(s,id,segments,piece,turns):s
-        end(notice||'Translation ready')
+        end(localLive&&notice?desktopLiveError(notice):notice||'Translation ready')
         if(value)onText(value)
       },failed:message=>fail(localLive?desktopLiveError(message):message)})
     live.current=take

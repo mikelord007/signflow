@@ -1,0 +1,26 @@
+# Shared Windows signing
+
+## Set up your Cloudflare account once
+
+Only the SignFlow owner runs this setup. Do not distribute the owner utility to people installing SignFlow.
+
+1. Set an enforced spending limit with Sign-Speak and disable automatic top-ups. Confirm your account permits providing sessions to others. Anyone who finds this public address can request sessions and use the allowance. The service cannot verify who is running the client.
+2. On the Windows PC with the original SignFlow project, extract the entire owner ZIP into a new folder. Leave the original project and its private settings in place. The tool uses Node.js 22.19 or later with npm. Node 24 LTS is recommended. End users do not need these tools.
+3. Double-click **Start Setup.cmd**. If the tool cannot find your settings, drag your original SignFlow project folder into the window and press Enter. Never paste a key. The tool reads the existing key from that folder’s .env file.
+4. Set a total number of session requests for all shared users combined. This is a separate lifetime counter. Each attempt that reaches the provider can count even if canceled or unsuccessful. The owner’s local usage ledger stays separate. Only the provider can enforce a hard spending limit across both.
+5. Confirm your limit, sign in to Cloudflare in the browser and check the account. Choose a workers.dev subdomain if prompted. Approve deployment only if you control the signflow-signing Worker in this account or are creating it for the first time. The tool installs the Worker and stores only the key, the confirmed spending-limit flag and the shared allowance through Cloudflare’s secrets interface.
+6. Return just the public HTTPS address shown after the status check to the person building the Windows installer. Keep the settings file, login and key private. The status check uses no recognition credits. It verifies configuration, not whether the provider will accept the key.
+
+If you need to pause shared signing, remove the SIGN_SPEAK_API_KEY secret from the Worker in Cloudflare and deploy that change. This prevents new sessions. Existing direct calls can continue. To increase the allowance or rotate the key, rerun setup in the same account with the same Worker and updated settings. Choose a new total above the number of previous requests. Keep the Durable Object and its storage intact to preserve the count.
+
+## Build the connected installer
+
+The installer contains only the public HTTPS origin. Use a single line like https://signflow-signing.example.workers.dev in apps/desktop/signing-origin.txt, or set the GitHub Actions repository variable SIGNFLOW_SIGNING_ORIGIN. A manual workflow run can supply signing_origin and requires an address. For local builds set SIGNFLOW_REQUIRE_SIGNING_ORIGIN to true to enforce this. A blank origin on an ordinary test build allows offline practice and existing owner configurations. Do not distribute that build as a connected installer.
+
+Before delivery, check the owner’s status result and the private Windows workflow for the correct origin. Exercise a clean profile with camera consent. Never use a real key or provider in CI. A setup ZIP can be recreated with PowerShell 7 by running ./scripts/package-owner.ps1 in the repository. For local Worker testing run npm ci --ignore-scripts and npm test in apps/signing. The tests replace every provider request with an offline response.
+
+## Operation and privacy
+
+The desktop app creates a new random ID each time it opens. It can request one temporary session at a time. A Cloudflare Worker and one SQLite Durable Object enforce a combined allowance, eight simultaneous outstanding leases, 20 starts per minute per source address and 60 starts per minute across all users. Releases free slots without refunding the counter. Lost leases expire after 135 seconds. These limits cover issuance, not active WebRTC connections.
+
+Cloudflare sees the source IP and handles session credentials. The service keeps the cumulative count and a random salt. It stores temporary client IDs, lease hashes and salted address hashes for rate limiting, removing expired records on subsequent signing requests. The client sends no camera footage or draft to Cloudflare. Video goes directly to Sign-Speak, which may use it for training. Audio is off. Opening Settings and starting the app request no provider session.

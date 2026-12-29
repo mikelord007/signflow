@@ -8,6 +8,7 @@ import {createInterface} from 'node:readline'
 import {mkdtemp,rm} from 'node:fs/promises'
 import {chromium,_electron} from 'playwright'
 import {build} from 'esbuild'
+import {runBar} from './comet-bar.mjs'
 
 assert(process.platform==='win32' && process.env.GITHUB_ACTIONS==='true' &&
   process.env.RUNNER_ENVIRONMENT==='github-hosted','Requires a GitHub-hosted Windows runner')
@@ -88,6 +89,16 @@ async function exercise(page,app){
     values:Object.fromEntries([...document.querySelectorAll('input,textarea,[contenteditable]')]
       .map(el=>[el.id||el.dataset.case,el.value??el.textContent])), ...counts
   }))
+  const editorState=id=>page.locator('#'+id).evaluate(field=>{
+    const state=editors[field.id].state
+    const selection=getSelection()
+    if(document.activeElement!==field||!selection.isCollapsed||!field.contains(selection.focusNode)||
+        field.childElementCount!==1||field.firstElementChild.tagName!=='P')return null
+    const prefix=document.createRange()
+    prefix.selectNodeContents(field)
+    prefix.setEnd(selection.focusNode,selection.focusOffset)
+    return {prefix:prefix.toString(),model:state.doc.textContent,from:state.selection.from,to:state.selection.to}
+  })
   async function prepare(id,mode='selection'){
     await page.evaluate(({id,mode})=>{
       const field=document.getElementById(id)||document.querySelector('[data-case="'+id+'"]')
@@ -152,16 +163,7 @@ async function exercise(page,app){
           expected.edits=actual.edits
         }
         if(rich){
-          const result=await page.locator('#'+id).evaluate(field=>{
-            const state=editors[field.id].state
-            const selection=getSelection()
-            if(document.activeElement!==field||!selection.isCollapsed||!field.contains(selection.focusNode)||
-                field.childElementCount!==1||field.firstElementChild.tagName!=='P')return null
-            const prefix=document.createRange()
-            prefix.selectNodeContents(field)
-            prefix.setEnd(selection.focusNode,selection.focusOffset)
-            return {prefix:prefix.toString(),model:state.doc.textContent,from:state.selection.from,to:state.selection.to}
-          })
+          const result=await editorState(id)
           const prefix=(mode==='empty'?'':'Hello ')+text
           const pos=prefix.length+1
           assert.deepEqual(result,{prefix,model:expected.values[id],from:pos,to:pos},app+' '+id+' '+mode+' editor state')
@@ -232,6 +234,51 @@ async function exercise(page,app){
     ])assert(await attempt(id,mutate)||mayDecline,label+' expected repeat capture')
     assert(await attempt(id,()=>page.locator('#other').focus(),'empty'),label+' expected empty capture')
   }
+  if(app==='msedge'){
+    // Real staged shell + UIA helper, mocked local WebRTC peer. Move focus
+    // after capture starts, while the original native helper is watching it.
+    const away=await page.context().newPage()
+    await away.route('**/*',r=>r.abort())
+    await away.setContent('<title>Other fixture</title><input aria-label="Notes" value="Unchanged">')
+    await away.evaluate(()=>{
+      window.changes=0
+      document.addEventListener('input',()=>changes++)
+    })
+    const text='signflow example'
+    const original='prompt-textarea'
+    for(const button of [false,true]){
+      const target=button?'textbox':original
+      await page.bringToFront()
+      await prepare(original,'selection')
+      const before=await snapshot()
+      let expected
+      await runBar({button,move:async()=>{
+        await away.bringToFront()
+        await away.locator('input').focus()
+        await wait(800)
+        await page.bringToFront()
+        assert.deepEqual(await snapshot(),before,'Unexpected edit before Finish')
+        // Back to the same role-less editor with the selection collapsed,
+        // or choose a different blank editor in the original tab.
+        await prepare(target,button?'empty':'caret')
+        expected=await snapshot()
+      }})
+      const prefix=(button?'':'Hello ')+text
+      const pos=prefix.length+1
+      const model=prefix+(button?'':'Maya!')
+      const actual=await snapshot()
+      assert([1,text.length].includes(actual.edits),'Expected exactly one insertion')
+      assert(actual.keys-expected.keys<=text.length,'Unexpected extra keys')
+      expected.keys=actual.keys
+      expected.edits=actual.edits
+      expected.values[target]=model
+      assert.deepEqual(actual,expected,'Only the Finish destination may change')
+      assert.deepEqual(await editorState(target),{prefix,model,from:pos,to:pos})
+      assert(await away.evaluate(()=>changes===0&&document.querySelector('input').value==='Unchanged'))
+      console.log('Edge tab switch and '+(button?'Finish button in a different editor':'repeat at the new ProseMirror caret')+' verified.')
+    }
+    await away.close()
+  }
 }
 
 if(process.argv[3]==='chrome'){
@@ -275,7 +322,8 @@ try {
       if(target.exitCode===null)target.kill()
     }
   }
-  await exercise(await browser.newPage(),'msedge')
+  const context=await browser.newContext({serviceWorkers:'block'})
+  await exercise(await context.newPage(),'msedge')
 } finally {
   await browser.close()
 }

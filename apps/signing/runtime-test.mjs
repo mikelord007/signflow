@@ -1,0 +1,60 @@
+// Build the same worker as the owner kit, execute it in workerd, and intercept
+// every outbound request. No Cloudflare login, provider or real secrets.
+import {Miniflare,Response,convertV4MiniflareOptions} from 'miniflare'
+import {spawnSync} from 'node:child_process'
+import {readFileSync} from 'node:fs'
+import assert from 'node:assert/strict'
+import {ready,secrets,workerAddress} from './owner.mjs'
+import {connectShared} from '../desktop/local-proxy.cjs'
+
+const url=workerAddress(JSON.stringify({type:'deploy',worker_name:'signflow-signing',
+  targets:['https://signflow-signing.fixture.workers.dev']}))
+const config=JSON.parse(readFileSync('wrangler.jsonc'))
+const settings=secrets('SIGN_SPEAK_API_KEY=offline-owner-fixture\nSIGNFLOW_ACCESS_CODE=omit-this-code','3')
+assert.deepEqual(Object.keys(settings).sort(),['SIGNFLOW_PROVIDER_CAP_CONFIRMED','SIGNFLOW_TAKES','SIGN_SPEAK_API_KEY'])
+assert.throws(()=>secrets('SIGN_SPEAK_API_KEY=offline-owner-fixture','unlimited'))
+assert.throws(()=>workerAddress('{"type":"deploy","worker_name":"signflow-signing","targets":["https://signflow-signing.fixture.workers.dev.attacker.example"]}'))
+const build=spawnSync(process.execPath,['node_modules/wrangler/bin/wrangler.js','deploy','--dry-run','--outdir','.work/worker-build'],{
+  stdio:'inherit',env:{...process.env,WRANGLER_SEND_METRICS:'false',WRANGLER_HIDE_BANNER:'true'}
+})
+assert.equal(build.status,0)
+let count=0
+const mf=new Miniflare(convertV4MiniflareOptions({
+  cf:false,modules:true,scriptPath:'.work/worker-build/worker.js',
+  compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,
+  durableObjects:{LEDGER:{className:'SigningLedger',useSQLite:true}},bindings:settings,
+  outboundService:async req=>{
+    assert.equal(req.url,'https://api.sign-speak.com/v1/realtime/client_secrets')
+    assert.equal(req.headers.get('authorization'),'Bearer '+settings.SIGN_SPEAK_API_KEY)
+    return Response.json({client_secret:{value:'temporary-'+(++count)},ice_servers:[],extra:settings.SIGN_SPEAK_API_KEY})
+  }
+}))
+try{
+  const request=(endpoint,options)=>mf.dispatchFetch(endpoint,{
+    method:options.method,headers:{...options.headers,'CF-Connecting-IP':'192.0.2.1'}
+  })
+  assert(await ready(url,request))
+  assert.equal(count,0)
+  const a=connectShared(url,request),b=connectShared(url,request)
+  const start=async proxy=>{
+    const response=await proxy(new Request('app://signflow/api/session',{method:'POST'}),true)
+    assert.equal(response.status,200)
+    const result=await response.json()
+    assert(!JSON.stringify(result).includes(settings.SIGN_SPEAK_API_KEY))
+    return result
+  }
+  const release=async(proxy,token)=>{
+    const response=await proxy(new Request('app://signflow/api/session/release',{method:'POST',
+      headers:{Authorization:'Bearer '+token}}),false)
+    assert.equal(response.status,204)
+  }
+  const [one,two]=await Promise.all([start(a),start(b)])
+  assert.notEqual(one.secret,two.secret)
+  await Promise.all([release(a,one.lease),release(b,two.lease)])
+  await release(a,(await start(a)).lease)
+  const stopped=await b(new Request('app://signflow/api/session',{method:'POST'}),true)
+  assert.equal(stopped.status,429)
+  assert.equal((await stopped.json()).error,'budget')
+  assert.equal(count,3)
+  console.log('Owner status and workerd passed with two anonymous desktop clients, repeated signing and enforced capacity.')
+}finally{await mf.dispose()}

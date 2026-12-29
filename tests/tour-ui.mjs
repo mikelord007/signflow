@@ -68,7 +68,7 @@ try{
           close:()=>{this.channel.readyState='closed'}}
       }
       addTransceiver(){}
-      addTrack(){}
+      addTrack(){return {replaceTrack:async()=>{}}}
       async createOffer(){return {type:'offer',sdp:'mock-offer'}}
       async setLocalDescription(desc){this.localDescription=desc}
       async setRemoteDescription(){
@@ -258,7 +258,7 @@ try{
     const mode=location.hash.slice(1)||'shared'
     if(mode==='shared'||mode==='practice')localStorage.removeItem('signflow:tour:1')
     else localStorage.setItem('signflow:tour:1','done')
-    let automatic=true,dismissSeconds=5,preview=false
+    let automatic=true,dismissSeconds=5,preview=true
     window.platform={name:'Windows',localLive:true,currentShortcut:async()=> 'Double Caps Lock',
       shortcut:async()=>true,autoSign:async value=>{
         if(value!==undefined)automatic=value
@@ -361,10 +361,10 @@ try{
   const option=p.getByRole('checkbox',{name:'Start live signing with the shortcut when connected'})
   assert(await option.isChecked())
   const showPreview=p.getByRole('checkbox',{name:'Show my camera preview while signing',exact:true})
-  assert.equal(await showPreview.isChecked(),false)
-  assert.match(await tour.innerText(),/preview appears once when you first sign with the shortcut/)
-  await showPreview.check()
-  assert.equal(await p.evaluate(()=>window.platform.preview()),true)
+  assert(await showPreview.isChecked())
+  assert.match(await tour.innerText(),/preview stays on until you choose Hide/)
+  await showPreview.uncheck()
+  assert.equal(await p.evaluate(()=>window.platform.preview()),false)
   const delay=p.getByRole('combobox',{name:'Hide idle prompts and errors after'})
   assert.equal(await delay.inputValue(),'5')
   assert.deepEqual(await delay.locator('option').allTextContents(),
@@ -378,9 +378,9 @@ try{
   await p.getByRole('button',{name:'Close settings'}).click()
   await settings.click()
   assert.equal(await option.isChecked(),false)
-  assert(await showPreview.isChecked())
-  await showPreview.uncheck()
-  assert.equal(await p.evaluate(()=>window.platform.preview()),false)
+  assert.equal(await showPreview.isChecked(),false)
+  await showPreview.check()
+  assert.equal(await p.evaluate(()=>window.platform.preview()),true)
   assert.equal(await delay.inputValue(),'0')
   await delay.selectOption('30')
   assert.equal(await p.evaluate(()=>window.platform.dismissSeconds()),30)
@@ -414,6 +414,20 @@ try{
     await editorStatus(pattern)
     await noCredentials()
   }
+  // A failed continuation can return a completed first turn with a notice.
+  await p.evaluate(()=>{window.failure=''})
+  await startSigning.click()
+  await editorStatus(/^Signing/)
+  await emit('slr.transcript.delta','Thursday works.')
+  await p.getByRole('button',{name:'Finish',exact:true}).click()
+  await emit('slr.stopped','')
+  await p.getByRole('button',{name:'Continue signing'}).click()
+  await editorStatus(/second turn/)
+  await emit('slr.transcript.done','Thursday works.')
+  await p.evaluate(()=>fixture.peers.at(-1).emit({type:'session.error',error:{code:'access'}}))
+  await editorStatus(/couldn’t connect.*completed translation is still here/)
+  assert.equal(await p.getByLabel('Your draft').inputValue(),'Thursday works.')
+  assert.doesNotMatch(await p.locator('.cameraState').innerText(),/access code/i)
   assert.equal(await p.evaluate(()=>fixture.tracks.every(track=>track.readyState==='ended')),true)
 
   const profile=async mode=>{

@@ -26,11 +26,11 @@ declare global {interface Window {platform?:Platform,quickBar?:QuickBarBridge}}
 
 type QuickBarBridge={
   localLive:boolean
-  ready:()=>Promise<{label:string,autoStart:boolean,dismissSeconds?:number,preview?:'once'|'always'|'off'}>
-  preview:(action:'seen'|'hide')=>Promise<boolean>
+  ready:()=>Promise<{label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off'}>
+  preview:(action:'hide')=>Promise<boolean>
   dismiss:()=>Promise<boolean>
   sounds:()=>Promise<boolean>
-  destination:()=>Promise<string>
+  destination:(when?:'finish')=>Promise<string>
   pending:(enabled:boolean)=>Promise<boolean>
   recover:(text:string)=>Promise<boolean>
   onDestination:(callback:()=>void)=>()=>void
@@ -45,9 +45,11 @@ type QuickBarBridge={
 // The web client can ask the person signing to fix credentials or billing.
 // Windows signs through its own service and never collects those details.
 export function desktopLiveError(message:string){
+  const kept=' Your completed translation is still here.'
+  const suffix=message.endsWith(kept)?kept:''
   if(/access code|account access|renew your session/i.test(message))
-    return 'SignFlow couldn’t connect to live signing. Check your connection and try again.'
+    return 'SignFlow couldn’t connect to live signing. Check your connection and try again.'+suffix
   if(/Sign-Speak (credits|usage limit)|live signing limit/i.test(message))
-    return 'The signing service has reached its usage limit. Try again later.'
+    return 'The signing service has reached its usage limit. Try again later.'+suffix
   return message
 }
