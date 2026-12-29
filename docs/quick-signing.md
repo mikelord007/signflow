@@ -36,6 +36,14 @@ Use Node 22.14+ and PowerShell 7. In a clean checkout run `npm ci`, `npm run pac
 
 The private Windows workflow checks the real native helpers, sandbox and bar paints, the launcher, synthetic Edge and Electron forms and a silent installation followed by an in-place reinstall with synthetic preferences. A browser field warning means the helper declined the field and direct insertion remains unverified there. The workflow checks the staged allowlist, secret and fixture markers, NSIS checksum, payload digests and installed files. Only the installer and its SHA-256 file go into the private artifact. These checks do not measure signing accuracy or physical webcam behavior.
 
+## Real ASL camera test
+
+Prefer `npm run test:asl` when developing camera and bar changes outside CI. Use the same prerequisites as above plus curl and FFmpeg with HEVC decoding and libvpx-vp9. This command downloads one public 17 MB clip, verifies its SHA-256, strips audio and metadata, scales to 640 pixels wide at 24 fps and removes the downloaded file after decoding. The silent copy stays in memory for both tests. Run only where that download is permitted. The default offline suite and Windows CI use synthetic inputs.
+
+The test plays a complete ASL sentence through the packaged Chrome camera path to a local WebRTC receiver, counts received frames and checks repeated starts, cancellation, stalled video and release. The bar uses the same clip for its motion indicator and interaction tests. Recognition is mocked. The scripted English results are test events and do not translate the clip. No webcam or paid recognition service is used. Do not upload the recording to a provider or include it in a package.
+
+The clip is [2M-Flores ASL, dev sentence 903](https://huggingface.co/datasets/facebook/2M-Flores-ASL/blob/b450c1a427738e78f06362fc4619674f5d74f774/data/dev/dev_903_0.mov) from Meta, based on FLORES-200. [Dataset and license](https://huggingface.co/datasets/facebook/2M-Flores-ASL) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) · Marta R. Costa-jussà et al., [2M-BELEBELE](https://arxiv.org/abs/2412.08274), 2024.
+
 ## Hands-on checks for the owner
 
 Use an ordinary text document and a real **unsent** email draft with harmless sample text. Leave recipients empty. Do not send anything. Live checks can consume credits.

@@ -7,6 +7,7 @@
     "typecheck":"node node_modules/typescript/bin/tsc --noEmit",
     "build":"node scripts/build.mjs",
     "test":"node --experimental-strip-types --test tests/*.test.mjs",
+    "test:asl":"node tests/asl.mjs --asl-sample",
     "test:packaged-camera":"node tests/packaged-camera.mjs",
     "test:browser":"node tests/browser.mjs",
     "package:win":"pwsh -NoProfile -File scripts/package.ps1",

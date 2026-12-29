@@ -1,6 +1,7 @@
 // Offline integration test. Run on Windows with PowerShell 7, Chrome and npm ci.
 // Optional --synthetic-avatar uses ONLY .work/test-avatar.mp4, a locally
 // authorized synthetic signing fixture. No secret, real webcam or live endpoint.
+import {aslSample} from './asl-sample.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {copyFileSync,cpSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync} from 'node:fs'
@@ -10,6 +11,8 @@ import {chromium} from 'playwright'
 const avatar=process.argv.includes('--synthetic-avatar')
 const clip=resolve('.work/test-avatar.mp4')
 if(avatar)assert(statSync(clip).size<=20*1024*1024,'Supply an authorized synthetic .work/test-avatar.mp4 up to 20 MiB.')
+const asl=!!aslSample
+const bytes=aslSample||(avatar?readFileSync(clip,'base64'):null)
 const origin='https://packaged-camera.invalid'
 const calls='https://api.sign-speak.com/v1/realtime/calls'
 const temp=resolve('.work')
@@ -54,7 +57,7 @@ try{
   const cdp=await browser.browser().newBrowserCDPSession()
   const {id}=await cdp.send('Extensions.loadUnpacked',{path})
   const p=browser.pages()[0]
-  p.setDefaultTimeout(12000)
+  p.setDefaultTimeout(asl?20000:12000)
   const extension='chrome-extension://'+id
   let leases=0,releases=0,offers=0,deletes=0,unrecognized=0,errors=0
   p.on('pageerror',()=>errors++)
@@ -85,17 +88,31 @@ try{
     return route.abort()
   })
   await p.goto(extension+'/index.html')
-  await p.evaluate(async bytes=>{
+  await p.evaluate(async ({bytes,asl})=>{
     const label=document.createElement('div')
-    label.textContent=bytes?'TEST · Synthetic signing clip · Simulated results':'TEST · Moving canvas · Simulated results'
+    label.textContent=asl?'TEST · 2M-Flores ASL · Simulated results':bytes?'TEST · Synthetic signing clip · Simulated results':'TEST · Moving canvas · Simulated results'
     document.body.prepend(label)
     const f=window.fixture={tracks:[],events:[],frames:0,stall:false}
     let video
     if(bytes){
       video=document.createElement('video')
       video.loop=true;video.muted=true
-      video.src=URL.createObjectURL(new Blob([Uint8Array.from(atob(bytes),c=>c.charCodeAt(0))],{type:'video/mp4'}))
+      video.src=URL.createObjectURL(new Blob([Uint8Array.from(atob(bytes),c=>c.charCodeAt(0))],{type:asl?'video/webm':'video/mp4'}))
       await video.play()
+      if(asl)f.playSentence=async()=>{
+        const before=f.frames
+        video.loop=false
+        video.currentTime=0
+        await new Promise((done,fail)=>{
+          const timer=setTimeout(()=>fail(Error('Clip did not finish')),15000)
+          video.onended=()=>{clearTimeout(timer);done()}
+          video.play().catch(fail)
+        })
+        const seconds=video.currentTime
+        video.loop=true
+        await video.play()
+        return {seconds,frames:f.frames-before}
+      }
     }
     // No permission requests. Simulated tracks originate in this page.
     navigator.mediaDevices.getUserMedia=async options=>{
@@ -151,7 +168,7 @@ try{
       })
       return peer.localDescription.sdp
     }
-  },avatar?readFileSync(clip).toString('base64'):null)
+  },{bytes,asl})
   const click=name=>p.getByRole('button',{name,exact:true}).click()
   const status=s=>p.locator('.capture [role=status]').filter({hasText:s}).waitFor()
   const send=(item_id,text,final=false)=>p.evaluate(msg=>fixture.send(msg),
@@ -177,6 +194,11 @@ try{
   assert.equal(await p.locator('.editor > .capture').count(),1)
   await p.getByLabel('SignFlow access code',{exact:true}).fill('fixture')
   await begin()
+  if(asl){
+    const {seconds,frames}=await p.evaluate(()=>fixture.playSentence())
+    assert(seconds>5.7&&frames>=24,'Expected a complete sentence and sustained remote video')
+    console.log('2M-Flores ASL dev 903 · '+seconds.toFixed(2)+' s · '+frames+' frames at local receiver')
+  }
   await send('first','Thank you.')
   await finish()
   await click('Continue signing')
@@ -205,7 +227,7 @@ try{
   for(let i=0;i<40&&(releases<3||deletes<3);i++)await p.waitForTimeout(50)
   assert.deepEqual({leases,releases,offers,deletes,unrecognized,errors},
     {leases:3,releases:3,offers:3,deletes:3,unrecognized:0,errors:0})
-  console.log('Packaged Chrome '+browser.browser().version()+' · '+(avatar?'authorized synthetic signing clip':'moving canvas fixture'))
+  console.log('Packaged Chrome '+browser.browser().version()+' · '+(asl?'licensed ASL sample':avatar?'authorized synthetic signing clip':'moving canvas fixture'))
   console.log('Transport passed · local WebRTC video, ordered channel, one lease across both turns, teardown')
   console.log('UI passed · out-of-order and duplicate finals, editable draft, cancel, stalled track, camera shutdown')
   console.log('Mock recognition · no provider requests or signer accuracy measurements')

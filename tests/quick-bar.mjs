@@ -1,5 +1,6 @@
 // Offline Windows bar renderer checks. Only this temporary bundle substitutes
 // the recognition client. The camera is a canvas, and the field is an array.
+import {aslSample} from './asl-sample.mjs'
 import assert from 'node:assert/strict'
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {resolve} from 'node:path'
@@ -28,7 +29,7 @@ async function fixture(){
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-function install({label,autoStart,localLive,remaining,accepted,holdStatus,denied}){
+function install({label,autoStart,localLive,remaining,accepted,holdStatus,denied,aslSample}){
   const calls=window.calls={starts:0,stops:0,insert:[],copy:[],close:0,editor:0,unexpected:[]}
   Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{calls.copy.push(text)}}})
   Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>{calls.unexpected.push('camera');throw Error()}}})
@@ -52,6 +53,17 @@ function install({label,autoStart,localLive,remaining,accepted,holdStatus,denied
       if(origin!=='app://signflow'||code!=='local')calls.unexpected.push('configuration')
       calls.starts++
       if(denied)return this.hooks.failed('Camera access denied. Check camera permissions.')
+      if(aslSample){
+        const player=this.player=document.createElement('video')
+        player.muted=true
+        player.loop=true
+        player.src=URL.createObjectURL(new Blob([Uint8Array.from(atob(aslSample),c=>c.charCodeAt(0))],{type:'video/webm'}))
+        await player.play()
+        this.stream=player.captureStream()
+        this.hooks.preview(this.stream)
+        this.hooks.status('Signing · up to 45 seconds')
+        return
+      }
       const canvas=document.createElement('canvas')
       canvas.width=160;canvas.height=120
       const ctx=canvas.getContext('2d')
@@ -68,6 +80,11 @@ function install({label,autoStart,localLive,remaining,accepted,holdStatus,denied
     }
     release(){
       clearInterval(this.timer)
+      if(this.player){
+        this.player.pause()
+        URL.revokeObjectURL(this.player.src)
+        this.player=null
+      }
       this.stream.getTracks().forEach(t=>t.stop())
       this.hooks.preview(null)
     }
@@ -95,13 +112,13 @@ async function open(options={}){
   }
   page=await browser.newPage({viewport:{width:166,height:46},
     deviceScaleFactor:options.scale||1,serviceWorkers:'block',reducedMotion:options.motion?'no-preference':'reduce'})
-  page.setDefaultTimeout(4000)
+  page.setDefaultTimeout(aslSample?10000:4000)
   page.on('pageerror',e=>errors.push(e.name))
   await page.route('**/*',route=>{errors.push('network');return route.abort()})
   await page.exposeFunction('fit',(width,height)=>page.setViewportSize({width,height}))
   await page.setContent('<!doctype html><div id="root"></div>')
   await page.addStyleTag({content:css})
-  await page.evaluate(install,{label:'Sample - text field',autoStart:true,localLive:true,remaining:null,accepted:true,...options})
+  await page.evaluate(install,{aslSample,label:'Sample - text field',autoStart:true,localLive:true,remaining:null,accepted:true,...options})
   await page.addScriptTag({content:code})
 }
 const button=name=>page.getByRole('button',{name,exact:true})
@@ -243,5 +260,6 @@ try{
     assert.deepEqual((await calls()).unexpected,[])
   }
   assert.deepEqual(errors,[])
+  if(aslSample)console.log('Quick bar · 2M-Flores ASL dev 903 · simulated recognition')
   console.log('Quick bar automatic start, opt-out, scaled controls, camera errors, cancellation, one insert, late results, Copy and offline guards passed.')
 }finally{await browser.close()}

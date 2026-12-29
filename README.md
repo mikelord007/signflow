@@ -8,6 +8,8 @@ Review an English draft, resolve a reference from context you choose, correct ju
 
 Open SignFlow from Start. In a supported field, double-tap Caps Lock or press Ctrl+Shift+Space. With local live signing enabled, the small bar opens and video-only signing starts immediately. Sign-Speak receives the video and sessions can consume credits. Choose ✓ to finish and insert once or × to cancel. See the [0.5.1 guide and private upgrade instructions](docs/quick-signing.md).
 
+[Desktop architecture and macOS plan](docs/desktop-platforms.md) · [Real ASL camera test](docs/quick-signing.md#real-asl-camera-test)
+
 ### Try a changing invitation
 
 In scripted practice, choose **Start scripted take** and **New message arrives**. Compare Maya’s two invitations, pick which one to answer and approve the updated draft. The editor also offers a written alternative to phone-only instructions, restart review, unusual-result warnings and passage search. Chrome can recover a lost cursor inside the original supported editor. See the [30-second walkthrough](docs/judges.md) and [0.4.0 test report](docs/follow-up-2.md).

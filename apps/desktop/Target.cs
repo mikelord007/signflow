@@ -329,14 +329,10 @@ internal sealed class Target {
                 !StillFocused(ownPid)) return false;
             current.setter.SetValue(expected);
             // Chromium can update its accessibility cache after SetValue
-            // returns. Only observe the bound element while it still has
-            // focus. Never issue a second write or depend on a new caret.
+            // returns. Read back only through the same value pattern, even
+            // if focus moves after the edit. Never retarget or write again.
             clock.Restart();
             do {
-                if (!StillFocused(ownPid)) {
-                    GuardLog("post-write focus changed");
-                    return false;
-                }
                 string result=current.setter.CurrentValue;
                 GuardLog("bound value matches="+(result==expected)+" original="+(result==value));
                 if (result==expected) return true;

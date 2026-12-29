@@ -1,0 +1,3 @@
+// Sequential imports share one in-memory sample. No file passed into either build.
+await import('./packaged-camera.mjs')
+await import('./quick-bar.mjs')
