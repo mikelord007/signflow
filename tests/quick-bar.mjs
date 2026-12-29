@@ -34,10 +34,13 @@ async function fixture(){
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-function install({panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,unavailable,recovered=true,holdRecover}){
+function install({preview='off',savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,unavailable,recovered=true,holdRecover}){
   if(panel)window.platform={localLive}
-  const calls=window.calls={checks:0,starts:0,stops:0,cues:[],insert:[],recover:[],pending:[],copy:[],close:0,editor:0,unexpected:[]}
-  Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{calls.copy.push(text)}}})
+  const calls=window.calls={preview:[],parks:0,checks:0,starts:0,stops:0,cues:[],insert:[],recover:[],pending:[],copy:[],close:0,editor:0,unexpected:[]}
+  Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{
+    calls.copy.push(text)
+    if(holdCopy)await new Promise(resolve=>{window.finishCopy=resolve})
+  }}})
   Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>{calls.unexpected.push('camera');throw Error()}}})
   window.fetch=async(url,init)=>{
     if(String(url)!=='app://signflow/api/local/status'||init?.method!=='POST'){
@@ -66,9 +69,15 @@ function install({panel,waiting,sounds=false,label,autoStart,localLive,remaining
     }
   }
   window.quickBar={
-    localLive,sounds:async()=>sounds,ready:async()=>({label:holdTarget?'':label,autoStart}),resize:window.fit,
+    localLive,sounds:async()=>sounds,ready:async()=>({label:holdTarget?'':label,autoStart,dismissSeconds,preview}),resize:window.fit,
+    preview:async action=>{calls.preview.push(action);return savePreview},
+    dismiss:async()=>{calls.parks++;return park},
     destination:async()=>holdTarget?new Promise(done=>{window.detect=()=>done(label)}):label,
-    pending:async enabled=>{calls.pending.push(enabled);return enabled&&!unavailable},
+    pending:async enabled=>{
+      calls.pending.push(enabled)
+      if(holdPending)await new Promise(resolve=>{window.allowPending=resolve})
+      return enabled&&!unavailable
+    },
     onDestination:callback=>{window.retarget=callback;return ()=>{window.retarget=null}},
     recover:async value=>{
       calls.recover.push(value)
@@ -95,7 +104,7 @@ function install({panel,waiting,sounds=false,label,autoStart,localLive,remaining
         this.hooks.preview(this.stream)
         throw Error('private fixture details')
       }
-      if(aslSample){
+      if(aslSample&&!holdFrames){
         const player=this.player=document.createElement('video')
         player.muted=true
         player.loop=true
@@ -112,7 +121,9 @@ function install({panel,waiting,sounds=false,label,autoStart,localLive,remaining
       // Hold each shade across several video frames. Toggling faster than
       // both the camera and the motion sampler can alias to a still image.
       let n=0
+      window.startFrames=()=>{holdFrames=false}
       this.timer=setInterval(()=>{
+        if(holdFrames)return
         ctx.fillStyle=Math.floor(n++/4)%2?'#111':'#eee'
         ctx.fillRect(0,0,160,120)
       },60)
@@ -158,7 +169,11 @@ async function open(options={}){
   page.on('pageerror',e=>errors.push(e.name))
   await page.route('**/*',route=>{errors.push('network');return route.abort()})
   await page.exposeFunction('fit',(width,height)=>page.setViewportSize({width,height}))
-  if(options.waiting)await page.clock.install()
+  if(options.clock){
+    const time=Date.now()
+    await page.clock.install({time})
+    await page.clock.pauseAt(time+10000)
+  }else if(options.waiting)await page.clock.install()
   await page.setContent('<!doctype html><div id="root"></div>')
   await page.addStyleTag({content:css})
   await page.evaluate(install,{aslSample,label:'Sample - text field',autoStart:true,localLive:true,remaining:null,accepted:true,...options})
@@ -184,7 +199,7 @@ async function appearance(color,animation='none'){
 async function processing(motion){
   await appearance('rgb(20, 21, 24)')
   assert(await button(finish).isDisabled())
-  assert(!await page.locator('.quickWave').isVisible())
+  assert(!await page.locator('.quickHand').isVisible())
   const spiral=page.locator('.quickSpiral')
   assert(await spiral.isVisible())
   assert.equal(await spiral.evaluate(el=>getComputedStyle(el).animationName),motion?'processingSpin':'none')
@@ -196,14 +211,218 @@ async function compact(){
   assert.equal(await button('Start signing').count(),0)
   assert.equal(await page.getByRole('checkbox').count(),0)
   await page.getByText('Sign now',{exact:true}).waitFor()
-  assert(await page.locator('.quickWave').isVisible())
+  assert(await page.locator('.quickHand').isVisible())
   assert.deepEqual(await page.locator('.quickPill').boundingBox(),{x:2,y:2,width:160,height:40})
   for(const name of ['Cancel',finish]){
     const r=await button(name).boundingBox()
     assert(r&&r.width>=32&&r.height>=32&&r.x>=0&&r.y>=0&&r.x+r.width<=164&&r.y+r.height<=44)
   }
 }
+async function reviewPrompt(options={}){
+  await open({clock:true,label:'',...options})
+  await page.getByText('Sign now').waitFor()
+  await page.evaluate(()=>window.repeat())
+  await final()
+  await button('Copy text').waitFor()
+}
+async function idle(ms,parks=0,closed=0){
+  await page.clock.fastForward(ms)
+  const log=await calls()
+  assert.equal(log.parks,parks)
+  assert.equal(log.close,closed)
+}
 try{
+  const hidePreview='Hide camera preview'
+  await open({preview:'once',holdFrames:true,holdAdmission:true})
+  await button(hidePreview).waitFor()
+  await page.waitForFunction(()=>innerHeight===206)
+  assert.deepEqual((await calls()).preview,[])
+  await page.evaluate(()=>window.startFrames())
+  await page.waitForFunction(()=>calls.preview.length===1)
+  assert(await button(finish).isDisabled())
+  await page.evaluate(()=>camera.hooks.status('Signing'))
+  await page.getByText('Sign now').waitFor()
+  await page.getByText('Off next time. Turn it back on in Settings.').waitFor()
+  assert.deepEqual(await page.locator('.quickPreview').boundingBox(),{x:2,y:2,width:160,height:156})
+  assert.deepEqual(await page.locator('.quickPill').boundingBox(),{x:2,y:164,width:160,height:40})
+  assert.equal(await button(hidePreview).innerText(),'Hide')
+  assert(await page.evaluate(()=>{
+    const el=window.original=document.querySelector('.quickPreview video')
+    const hint=document.querySelector('.quickPreview p')
+    return el.srcObject===camera.stream&&el.muted&&el.videoWidth>0&&
+      new DOMMatrix(getComputedStyle(el).transform).a===-1&&hint.scrollHeight<=hint.clientHeight
+  }))
+  await page.clock.install()
+  await click(hidePreview)
+  await page.getByText('Preview hidden. Turn it back on in Settings.').waitFor()
+  await page.waitForFunction(()=>innerHeight===86)
+  assert.deepEqual(await page.locator('.quickPill').boundingBox(),{x:2,y:44,width:160,height:40})
+  await page.clock.fastForward(5100)
+  await compact()
+  assert.deepEqual((await calls()).preview,['seen','hide'])
+  assert(await page.evaluate(()=>document.querySelector('video')===original&&camera.stream.active&&original.srcObject===camera.stream))
+  assert.equal((await calls()).stops,0)
+  await click(finish)
+  await cameraOff()
+
+  for(const hide of [true,false]){
+    await open({preview:'always',scale:1.5,dismissSeconds:0})
+    await button(hidePreview).waitFor()
+    await page.waitForFunction(()=>innerHeight===170)
+    assert.deepEqual(await page.locator('.quickPreview').boundingBox(),{x:2,y:2,width:160,height:120})
+    assert.equal(await page.getByRole('note').count(),0)
+    if(hide){
+      await page.clock.install()
+      await click(hidePreview)
+      await page.waitForFunction(()=>innerHeight===86)
+      await page.clock.fastForward(6000)
+      assert(await page.locator('.quickPreviewNote').isVisible())
+    }else{
+      await page.evaluate(()=>window.repeat())
+      await page.waitForFunction(()=>innerHeight===44)
+    }
+    assert.equal(await button(hidePreview).count(),0)
+    assert.deepEqual((await calls()).preview,hide?['hide']:[])
+    assert.equal(await page.evaluate(()=>camera.stream.active),hide)
+    await click('Cancel')
+    await cameraOff()
+  }
+  await open({preview:'once',savePreview:false})
+  await page.getByText(/Couldn’t save this preference/).waitFor()
+  await click(hidePreview)
+  await page.locator('.quickPreviewNote').waitFor()
+  assert.equal(await button(hidePreview).count(),0)
+  assert.deepEqual((await calls()).preview,['seen','hide'])
+  await click('Cancel')
+  await cameraOff()
+
+  await open({preview:'once',denied:true})
+  await button('Open editor').waitFor()
+  assert.deepEqual((await calls()).preview,[])
+  assert.equal(await button(hidePreview).count(),0)
+
+  // Only the visual close can lag. Capture must end in the event handler.
+  await open({motion:true,clock:true,preview:'always',dismissSeconds:3})
+  await button(hidePreview).waitFor()
+  const animations=await page.evaluate(()=>{
+    const preview=document.querySelector('.quickPreview')
+    const appear=getComputedStyle(preview).animationName
+    preview.querySelector('button').click()
+    const collapsing=preview.getAnimations().some(a=>a.effect.getKeyframes().some(f=>f.clipPath?.includes('36px')))
+    return [appear,collapsing,camera.stream.active]
+  })
+  assert.deepEqual(animations,['previewIn',true,true])
+  await idle(140)
+  await page.locator('.quickPreviewNote').waitFor()
+  await idle(3000)
+  assert(await page.locator('.quickPreviewNote').isVisible())
+  await idle(140)
+  await page.locator('.quickPreviewNote').waitFor({state:'detached'})
+  await page.evaluate(()=>{document.querySelector('.quickCancel').click();window.repeat()})
+  await cameraOff()
+  await idle(139)
+  await idle(1,0,1)
+
+  await reviewPrompt({motion:true,dismissSeconds:3})
+  await page.getByText(/up to 2 minutes/).waitFor()
+  await idle(3000)
+  await idle(139)
+  await idle(1,1)
+
+  // Automatic dismissal is for idle information, never an active take.
+  for(const dismissSeconds of [undefined,10,0]){
+    await open({clock:true,denied:true,dismissSeconds})
+    await button('Open editor').waitFor()
+    if(dismissSeconds===0)await idle(120000)
+    else{
+      await idle((dismissSeconds??5)*1000-1)
+      await idle(1,0,1)
+    }
+  }
+
+  // A pointer resting on the clicked checkmark is not a request to keep
+  // the expanded card open, even if the card grows under that pointer.
+  await open({clock:true,label:''})
+  await page.getByText('Sign now').waitFor()
+  const check=await button('Finish').boundingBox()
+  await page.mouse.click(check.x+check.width/2,check.y+check.height/2)
+  await final()
+  await page.getByText(/up to 2 minutes/).waitFor()
+  await idle(5000,1)
+
+  // Start the timer only after hotkey registration. A hidden draft remains
+  // recoverable once, without an automatic write or a clipboard change.
+  await reviewPrompt({holdPending:true})
+  await page.getByText('Preparing shortcut…').waitFor()
+  await idle(6000)
+  await page.evaluate(()=>window.allowPending())
+  await page.getByText(/up to 2 minutes/).waitFor()
+  await idle(4999)
+  await idle(1,1)
+  assert.deepEqual((await calls()).copy,[])
+  assert.deepEqual((await calls()).pending,[true])
+  await page.evaluate(()=>window.retarget())
+  assert.deepEqual((await calls()).recover,[text])
+  await idle(5000,1,1)
+
+  await reviewPrompt({dismissSeconds:3,holdCopy:true})
+  await page.getByText(/up to 2 minutes/).waitFor()
+  await page.mouse.move(0,0)
+  await page.mouse.move(70,25)
+  await idle(4000)
+  await page.mouse.move(0,0)
+  await idle(2000)
+  await translation().focus()
+  await translation().fill('Edited reply.')
+  await idle(4000)
+  await translation().blur()
+  await button('Copy text').evaluate(b=>b.click())
+  await idle(4000)
+  await page.evaluate(()=>window.finishCopy())
+  await button('Copied').waitFor()
+  await idle(2999)
+  await idle(1,1)
+  await page.evaluate(()=>window.retarget())
+  assert.deepEqual((await calls()).recover,['Edited reply.'])
+
+  await reviewPrompt({park:false})
+  await page.getByText(/up to 2 minutes/).waitFor()
+  await idle(5000,1)
+  await page.getByText(/up to 2 minutes/).waitFor({state:'detached'})
+  await idle(10000,1)
+  assert.equal(await translation().inputValue(),text)
+  assert(await button('Copy text').isEnabled())
+
+  for(const options of [{dismissSeconds:0},{unavailable:true},{label:'Sample - text field',accepted:false}]){
+    await reviewPrompt(options)
+    await idle(61000)
+    assert.equal(await translation().inputValue(),text)
+    assert.equal(await page.getByText(/up to 2 minutes/).count(),0)
+  }
+
+  await reviewPrompt({holdRecover:true,recovered:false})
+  await page.getByText(/up to 2 minutes/).waitFor()
+  await idle(4000)
+  await page.evaluate(()=>window.retarget())
+  await idle(6000)
+  await page.evaluate(()=>window.allowRecover())
+  await page.getByText(/avoid inserting twice/).waitFor()
+  await idle(6000)
+  assert.equal(await translation().inputValue(),text)
+
+  await open({clock:true,holdAdmission:true,label:''})
+  await page.getByText('Camera…').waitFor()
+  await idle(6000)
+  await page.evaluate(()=>camera.hooks.status('Signing'))
+  await page.getByText('Sign now').waitFor()
+  await idle(6000)
+  await page.evaluate(()=>window.repeat())
+  await page.getByText('Translating…').waitFor()
+  await idle(6000)
+  await page.evaluate(()=>camera.hooks.final('Early text','sample',undefined,undefined,'Check for missing words.'))
+  await page.getByText('Check for missing words.').waitFor()
+  await idle(6000)
+
   // A slow broker must leave a visible, cancelable first frame. A late
   // response must never request the camera after the shortcut was canceled.
   await open({holdStatus:true})
@@ -230,7 +449,7 @@ try{
     assert.equal(await state.innerText(),'Loading…')
     const label=await page.getByText('Loading…',{exact:true}).boundingBox()
     assert(label&&Math.abs(label.x+label.width/2-82)<1&&Math.abs(label.y+label.height/2-22)<1)
-    assert.equal(await page.locator('.quickWave').isVisible(),false)
+    assert.equal(await page.locator('.quickHand').isVisible(),false)
     assert(await button(finish).isDisabled())
     const box=await page.locator('.quickState').boundingBox()
     assert(box&&box.width<=88&&box.height<=32)
@@ -298,8 +517,9 @@ try{
 
   await open({motion:true})
   await compact()
-  assert.equal(await page.locator('.quickWave i').first().evaluate(el=>getComputedStyle(el).animationName),'signingPulse')
-  await page.waitForFunction(()=>[...document.querySelectorAll('.quickWave i')].some(el=>parseInt(el.style.height)>8),null,{polling:50,timeout:10000})
+  assert.equal(await page.locator('.quickHand .lucide-hand').count(),1)
+  await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('.quickMarks')).opacity)>0,
+    null,{polling:50,timeout:10000})
   await page.evaluate(()=>camera.hooks.delta('Provisional text','sample'))
   await button(finish).evaluate(b=>{b.click();b.click()})
   assert.equal((await calls()).stops,1)

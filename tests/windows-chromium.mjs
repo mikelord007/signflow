@@ -28,9 +28,17 @@ const editorBundle=await build({
 let verified=0,missing=0
 async function exercise(page,app){
   await page.route('**/*',r=>r.abort())
+  const fields=['search','subject','url','phone','comment','message','query','composer','blank-edit']
   const composers=['prompt-textarea','textbox']
-  const blocked=['protected','addressee','locked','readonly-composer','fake-composer']
+  const blocked=['picker','cc','pin','protected','addressee','locked','readonly-composer','fake-composer']
   await page.setContent('<title>SignFlow UIA fixture</title><form>'+
+    '<input type="search" id="search" placeholder="Search"><input id="subject" aria-label="Subject" maxlength="120">'+
+    '<input type="url" id="url" aria-label="Website"><input type="tel" id="phone" aria-label="Phone">'+
+    '<textarea id="comment" placeholder="Write a comment"></textarea><input enterkeyhint="send" id="message" placeholder="Message">'+
+    '<textarea id="query" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Search"></textarea>'+
+    '<div contenteditable="true" role="textbox" id="blank-edit" aria-label="Reply"></div>'+
+    '<input id="picker" role="combobox" aria-label="Pick one" aria-expanded="false">'+
+    '<input id="cc" aria-label="Bcc"><input id="pin" aria-label="One-time code">'+
     '<input id="notes" aria-label="Message body"><textarea id="reply" aria-label="Reply body"></textarea>'+
     '<input id="other" aria-label="Other notes"><input id="addressee" aria-label="To">'+
     '<input id="protected" type="password"><input id="locked" readonly>'+
@@ -126,7 +134,7 @@ async function exercise(page,app){
       if(proc.exitCode===null)proc.stdin.end(Buffer.from(text).toString('base64')+'\n')
       const code=await closed
       await wait(200)
-      if(id==='composer' && code===1){
+      if(fields.includes(id) && code===1){
         assert.deepEqual(await snapshot(),initial)
         return false
       }
@@ -135,7 +143,7 @@ async function exercise(page,app){
       else {
         expected.values[id]=mode==='empty'?text:'Hello '+text+(mode==='caret'?'Maya!':mode==='selection'?'!':'')
         expected.edits=1
-        if(rich||id==='composer'){
+        if(rich||fields.includes(id)||mode==='empty'){
           // A single edit, or a Unicode input event per character. The final
           // content must still be exact and no Enter/submit may be emitted.
           assert([1,text.length].includes(actual.edits),app+' '+id+' unexpected edit count '+actual.edits)
@@ -169,11 +177,17 @@ async function exercise(page,app){
     }
   }
   for(const id of blocked)assert.equal(await attempt(id),false)
-  for(const id of ['unnamed','empty','composer']){
+  for(const id of fields){
+    for(const mode of (['composer','blank-edit'].includes(id)?['empty']:['empty','selection'])){
+      if(await attempt(id,null,mode))console.log(app+' '+id+' '+mode+' verified.')
+      else {missing++;console.warn('::warning::'+app+' '+id+' '+mode+' declined without editing.')}
+    }
+  }
+  for(const id of ['unnamed','empty']){
     if(await attempt(id,null,'empty'))console.log(app+' empty '+id+' insertion verified.')
     else {
       console.warn('::warning::'+app+' '+id+' not writable by UIA. No edit.')
-      if(id!=='composer')missing++
+      missing++
     }
   }
   for(const id of ['notes','reply']){
@@ -183,6 +197,7 @@ async function exercise(page,app){
       const focused=await page.evaluate(()=>document.hasFocus())
       console.warn('::warning::'+app+' '+id+' declined without a write. '+(focused?
         'UIA capture unavailable.':'No browser foreground focus.')+' Direct insertion unverified for this field.')
+      missing++
       continue
     }
     assert(await attempt(id,null,'append'),'Expected an append at the captured caret')
@@ -219,6 +234,14 @@ async function exercise(page,app){
   }
 }
 
+if(process.argv[3]==='chrome'){
+  const chrome=await chromium.launch({channel:'chrome',headless:false,args})
+  try {
+    await exercise(await chrome.newPage(),'chrome')
+  } finally {
+    await chrome.close()
+  }
+} else {
 const browser=await chromium.launch({channel:'msedge',headless:false,args})
 try {
   const probe=resolve('.work/omnibox.exe')
@@ -269,6 +292,7 @@ try {
   }
 } finally {
   await rm(profile,{recursive:true,force:true,maxRetries:3})
+}
 }
 assert.equal(missing,0,'Unverified browser fields')
 assert(verified>0,'No verified Windows browser insertion')

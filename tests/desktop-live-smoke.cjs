@@ -150,6 +150,25 @@ app.whenReady().then(async()=>{
     }
     assert(ready,stage)
     greenTimes.push(green)
+    stage='first-use camera preview '+(i+1)
+    const shownPreview=await wc.executeJavaScript(`(()=>{
+      const card=document.querySelector('.quickPreview')
+      if(!card)return false
+      const video=card.querySelector('video')
+      const rect=card.getBoundingClientRect(),pill=document.querySelector('.quickPill').getBoundingClientRect()
+      return rect.top>=0&&rect.bottom<pill.top&&rect.width===pill.width&&video.readyState>=2&&
+        video.srcObject?.getVideoTracks()[0]===fixture.tracks[0]&&fixture.tracks.length===1&&
+        !!card.querySelector('button[aria-label="Hide camera preview"]')
+    })()`)
+    assert.equal(shownPreview,i===0,stage)
+    assert.equal(bar.isFocusable(),false)
+    if(i===0&&!comet){
+      await wc.executeJavaScript("document.querySelector('.quickHide').click()")
+      await wait(450)
+      assert(await wc.executeJavaScript("!document.querySelector('.quickPreview')&&fixture.tracks[0].readyState==='live'&&fixture.starts===1"))
+      assert.equal(bar.getBounds().height,86)
+      assert(await wc.executeJavaScript("!!document.querySelector('.quickPreviewNote')"))
+    }
     if(comet){
       stage='Comet destination'
       assert.match(await wc.executeJavaScript('window.quickBar.destination()'),/^comet - address bar/i)

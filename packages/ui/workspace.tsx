@@ -25,11 +25,22 @@ type Interval={a:number,b:number,revision:number}
 function Settings({app,current,update}:{app:Platform,current:string,update:(v:string)=>void}){
   const [keys,setKeys]=useState('')
   const [automatic,setAuto]=useState<boolean>()
+  const [preview,setPreview]=useState<boolean>()
   const [sounds,setSounds]=useState<boolean>()
+  const [dismissSeconds,setDismissSeconds]=useState<number>()
   const [usage,setUsage]=useState('')
   const sheet=useRef<HTMLDialogElement>(null)
   async function showSettings(){
+    notify('')
     sheet.current?.showModal()
+    if(app.preview){
+      setPreview(undefined)
+      void app.preview().then(setPreview).catch(()=>notify('Couldn’t read your preview setting.'))
+    }
+    if(app.dismissSeconds){
+      setDismissSeconds(undefined)
+      void app.dismissSeconds().then(setDismissSeconds).catch(()=>notify('Couldn’t read the auto-hide setting.'))
+    }
     if(app.sounds){
       setSounds(undefined)
       void app.sounds().then(setSounds).catch(()=>notify('Couldn’t read your sound setting.'))
@@ -60,15 +71,35 @@ function Settings({app,current,update}:{app:Platform,current:string,update:(v:st
         <IconButton label="Close settings" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
       {app.shortcut&&<section><h3>Quick signing</h3>
         <p>{current==='Double Caps Lock'?'Tap Caps Lock twice or press Ctrl + Shift + Space':current?'Press '+current:'Use your shortcut'} to open the signing bar. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Repeating while you wait cancels. You can also cancel with × or Escape.</p>
-        <p>Sign when the bar turns green. While connecting, SignFlow holds video in memory and sends it in order once connected. Even a camera error can use credits. You can sign before choosing a field. When your translation appears, click a text box and press Alt + Shift + Z to insert it.</p>
+        <p>Sign when the bar turns green. While connecting, SignFlow holds video in memory and sends it in order once connected. Even a camera error can use credits.</p>
         {app.autoSign&&<label className="autoChoice">
           <input type="checkbox" disabled={automatic===undefined} checked={!!automatic} onChange={async e=>{
             try{setAuto(await app.autoSign!(e.target.checked))}catch{notify('Couldn’t save your choice.')}
           }}/>Start live signing with the shortcut when connected</label>}
+        {app.preview&&<>
+          <label className="autoChoice">
+            <input type="checkbox" aria-describedby="previewHint" disabled={preview===undefined} checked={!!preview}
+              onChange={async e=>{
+                try{setPreview(await app.preview!(e.target.checked))}
+                catch{notify('Couldn’t save your preview setting.')}
+              }}/>Show my camera preview while signing</label>
+          <p id="previewHint">By default, the preview appears once when you first sign with the shortcut. Turn this on to see it every time.</p>
+        </>}
         {app.sounds&&<label className="autoChoice">
           <input type="checkbox" disabled={sounds===undefined} checked={!!sounds} onChange={async e=>{
             try{setSounds(await app.sounds!(e.target.checked))}catch{notify('Couldn’t save your sound setting.')}
           }}/>Play sounds for the signing bar</label>}
+        {app.dismissSeconds&&<label className="dismissChoice">Hide idle prompts and errors after
+          <select value={dismissSeconds??5} disabled={dismissSeconds===undefined} aria-describedby="dismissHint"
+            onChange={async e=>{
+              try{setDismissSeconds(await app.dismissSeconds!(Number(e.target.value)))}
+              catch{notify('Couldn’t save the auto-hide setting.')}
+            }}>
+            {[0,3,5,10,15,30,60].map(n=><option key={n} value={n}>{n?n+' seconds':'Never'}</option>)}
+          </select>
+        </label>}
+        <p id="dismissHint">If you signed without selecting a field, click a text box and press Alt + Shift + Z to insert your translation.
+          {app.dismissSeconds&&' After the bar hides, you have up to two minutes. Opening SignFlow or using the signing shortcut again clears the hidden translation.'}</p>
         <details><summary>Change shortcut</summary>
           <p>Use Ctrl + Shift + Space or choose a combination with Ctrl and a second modifier.</p>
           <div className="row"><input value={keys} aria-label="Global shortcut" onChange={e=>setKeys(e.target.value)}/>

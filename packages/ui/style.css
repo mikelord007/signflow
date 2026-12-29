@@ -292,7 +292,11 @@ input[type=checkbox]{accent-color:var(--green);height:18px;width:18px}
 .settingsSheet h2{margin:0;font-family:inherit;font-size:20px;letter-spacing:-.04em;font-weight:650}
 .settingsSheet h3{margin:0;font-weight:620;font-size:15px}
 .settingsSheet section{border-bottom:1px solid var(--line);padding:14px 0}
-.settingsSheet .autoChoice{font-size:13px;align-items:start;margin:6px 0 11px}
+.settingsSheet .autoChoice{display:flex;font-size:13px;align-items:start;margin:6px 0 11px}
+.settingsSheet .dismissChoice{display:flex;flex-wrap:wrap;justify-content:space-between;font-size:13px;margin:4px 0}
+.settingsSheet .dismissChoice select{border:1px solid var(--line);border-radius:8px;background:white;padding:6px}
+.settingsSheet #dismissHint,.settingsSheet #previewHint{color:var(--muted);font-size:12px;line-height:1.5;margin:6px 0 12px}
+.settingsSheet #previewHint{margin:-6px 0 12px 25px}
 .settingsSheet input[type=checkbox]{flex:none;width:17px;height:17px;margin:2px 0}
 .settingsSheet .row input{width:0;min-width:110px;flex:1}
 .settingsSheet .row{display:flex}

@@ -2,14 +2,14 @@ html.barWindow,html.barWindow body{background:transparent;min-width:0;overflow:h
 html:has(.quickBar),body:has(.quickBar),#root:has(.quickBar){
   margin:0;padding:0;min-width:0;overflow:hidden;background:transparent
 }
-#root:has(.quickBar){display:grid;justify-items:center;align-content:end;min-height:100vh;padding:2px}
+#root:has(.quickBar){position:relative;display:grid;justify-items:center;align-content:end;min-height:100vh;padding:2px}
 .quickBar{
   color:#fff;background:#080809;border:1px solid #ffffff24;color-scheme:dark;
   font:500 13px/1.45 Inter,"Segoe UI",sans-serif;letter-spacing:-.015em;
   box-sizing:border-box;user-select:none
 }
 .quickPill{
-  display:flex;align-items:center;justify-content:space-between;
+  position:relative;display:flex;align-items:center;justify-content:space-between;
   width:min(160px,100%);height:40px;border-radius:100px;padding:3px;background:#141518
 }
 .quickPill:is([data-phase=opening],[data-phase=starting]){background:#474a51;border-color:#73767d}
@@ -40,21 +40,50 @@ html:has(.quickBar),body:has(.quickBar),#root:has(.quickBar){
 .quickState{position:relative;display:grid;place-items:center;flex:1;font-size:11px;line-height:14px;font-weight:600;font-variant-numeric:tabular-nums}
 .quickPill:is([data-phase=opening],[data-phase=starting]) .quickState{font-size:13px;line-height:18px}
 .quickLive{color:#fff;font-weight:700}
-.quickState video{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
-.quickWave{display:none;align-items:center;justify-content:center;gap:3px;height:16px}
-.quickLive .quickWave{display:flex}
-.quickWave i{display:block;width:3px;height:4px;border-radius:8px;background:#fff;transition:height .13s ease-out}
+.quickSensor,.quickPreviewNote video{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+.quickSensor video{width:1px;height:1px}
+.quickPreview,.quickPreviewNote{
+  position:absolute;left:calc(50% - 80px);bottom:48px;width:160px;
+  overflow:hidden;border-radius:17px;background:#141518;color:#fff
+}
+.quickPreview video{display:block;width:160px;height:120px;object-fit:cover;transform:scaleX(-1)}
+.quickPreview p,.quickPreviewNote p{
+  display:grid;place-items:center;height:36px;text-align:center;box-sizing:border-box;
+  padding:0 8px;margin:0;font:500 11px/14px Inter,"Segoe UI",sans-serif;color:#eef1f3;text-wrap:balance
+}
+.quickPreview p.quickOverlay{position:absolute;bottom:0;width:100%;background:#141518}
+button.quickHide{
+  position:absolute;right:6px;top:6px;display:flex;gap:4px;align-items:center;justify-content:center;
+  width:auto;height:26px;padding:0 8px;border:1px solid #ffffff40;background:#101113db;color:#fff;border-radius:20px;font:620 11px Inter,"Segoe UI",sans-serif
+}
+button.quickHide:hover{background:#101113}
+button.quickHide:focus-visible{outline:2px solid #9adcc9;outline-offset:1px}
+button.quickHide svg.lucide{width:13px;height:13px}
+.quickHand{display:none;position:relative;width:26px;height:24px;align-items:center;justify-content:center}
+.quickHand .quickMarks{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.quickLive{display:flex;align-items:center;justify-content:center;gap:3px;white-space:nowrap}
+.quickLive .quickHand{display:flex;order:-1}
 @media(prefers-reduced-motion:no-preference){
+  .quickPill[data-phase=opening]{clip-path:inset(15px 75px round 40px)}
+  .quickPill[data-phase=opening]>*{opacity:0}
+  @keyframes previewIn{from{clip-path:inset(90% 8% 0 round 17px);opacity:0}to{clip-path:inset(0 round 17px);opacity:1}}
+  @keyframes labelIn{from{opacity:0;transform:translateY(2px)}to{opacity:1;transform:none}}
+  .quickPreview{animation:previewIn .2s cubic-bezier(.2,.75,.25,1)}
+  .quickPreview p,.quickDetail,.quickLabel{animation:labelIn .14s ease-out}
+
   @keyframes readyGlow{
     40%{box-shadow:0 0 0 2px #47f597,inset 0 0 12px #6effbbaa}
   }
   .quickPill[data-phase=signing]{animation:readyGlow .7s ease-out}
   @keyframes processingSpin{to{transform:rotate(1turn)}}
   .quickSpiral{animation:processingSpin .85s linear infinite}
-  @keyframes signingPulse{from{opacity:.54}to{opacity:1}}
-  .quickWave i{animation:signingPulse .85s ease-in-out infinite alternate}
-  .quickWave i:nth-child(2n){animation-delay:-.3s}
-  .quickWave i:nth-child(3n){animation-delay:-.6s}
+  .quickHand .quickMarks{
+    opacity:var(--movement,0);transition:opacity .18s ease-out,transform .2s ease-out;
+    transform:scale(calc(.86 + .14 * var(--movement,0)))
+  }
+  .quickHand svg.lucide{
+    transform-origin:50% 86%;transform:rotate(calc(-8deg * var(--movement,0)));transition:transform .2s ease-out
+  }
 }
 .quickDetail{
   display:flex;flex-direction:column;gap:11px;
@@ -75,6 +104,6 @@ html:has(.quickBar),body:has(.quickBar),#root:has(.quickBar){
 .quickActions button{flex:1 1 auto;padding:9px 8px}
 @media(forced-colors:active){
   .quickBar button,.quickBar{border:1px solid ButtonText}
-  .quickWave i{background:CanvasText;forced-color-adjust:none}
+  .quickPreview,.quickPreviewNote{outline:1px solid CanvasText}
   .quickPill[data-phase=signing]{border-color:Highlight;box-shadow:none;animation:none}
 }

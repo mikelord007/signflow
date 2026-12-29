@@ -7,7 +7,9 @@ export type Platform={
     cancel:()=>void
   }
   autoSign?:(value?:boolean)=>Promise<boolean>,
+  preview?:(enabled?:boolean)=>Promise<boolean>,
   sounds?:(enabled?:boolean)=>Promise<boolean>,
+  dismissSeconds?:(value?:number)=>Promise<number>,
   setCapturing?:(active:boolean)=>void,
   localLive?:boolean,
   name:'Chrome'|'Windows', version:string, target:()=>Promise<string>,insert:(text:string)=>Promise<boolean>,
@@ -21,7 +23,9 @@ declare global {interface Window {platform?:Platform,quickBar?:QuickBarBridge}}
 
 type QuickBarBridge={
   localLive:boolean
-  ready:()=>Promise<{label:string,autoStart:boolean}>
+  ready:()=>Promise<{label:string,autoStart:boolean,dismissSeconds?:number,preview?:'once'|'always'|'off'}>
+  preview:(action:'seen'|'hide')=>Promise<boolean>
+  dismiss:()=>Promise<boolean>
   sounds:()=>Promise<boolean>
   destination:()=>Promise<string>
   pending:(enabled:boolean)=>Promise<boolean>

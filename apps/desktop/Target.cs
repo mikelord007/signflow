@@ -72,7 +72,7 @@ internal sealed class Target {
     string title, value, name, automationId, labelName, labelId, placement;
     int[] identity, document;
     string help, className, framework, controlClass;
-    bool address, unicode;
+    bool address, unicode, search;
     static UIA.IUIAutomation client;
     UIA.IUIAutomationValuePattern setter; // Only for verified plain UIA edits.
 
@@ -141,7 +141,7 @@ internal sealed class Target {
         for (int depth=0; e!=null && depth<40; depth++) {
             int role=e.CurrentControlType;
             if (e.CurrentProcessId!=pid || role==ControlType.List.Id) return false;
-            if (role==ControlType.ComboBox.Id) picker=true;
+            if (role==ControlType.ComboBox.Id && !(depth==0 && search)) picker=true;
             if (role==ControlType.ToolBar.Id && toolbarDepth<0) toolbarDepth=depth;
             if (browser && depth>0 && document==null && location==null && toolbarDepth<0) {
                 string cls=e.CurrentClassName;
@@ -242,9 +242,14 @@ internal sealed class Target {
             }
         }
         bool group=browser && edit.CurrentControlType==ControlType.Group.Id;
+        // Search sites often expose an editable textarea as a combobox.
+        // Only consider the focused search edit, never a list or its items.
+        search=browser && edit.CurrentControlType==ControlType.ComboBox.Id &&
+            edit.CurrentAriaRole=="combobox" && Regex.IsMatch(edit.CurrentName??"",@"\bsearch\b",RegexOptions.IgnoreCase) &&
+            !(edit.CurrentAriaProperties??"").Contains("expanded=true");
         if (edit.CurrentProcessId!=pid || edit.CurrentHasKeyboardFocus==0 ||
             edit.CurrentIsPassword!=0 || edit.CurrentIsEnabled==0 || edit.CurrentIsOffscreen!=0 ||
-            (!group && edit.CurrentControlType!=ControlType.Edit.Id)) return false;
+            (!group && !search && edit.CurrentControlType!=ControlType.Edit.Id)) return false;
         identity=edit.GetRuntimeId().Cast<int>().ToArray();
         if (identity.Length==0) return false;
         framework=edit.CurrentFrameworkId;
@@ -269,6 +274,7 @@ internal sealed class Target {
         }
         setter=(UIA.IUIAutomationValuePattern)edit.GetCurrentPattern(ValuePattern.Pattern.Id);
         var text=(UIA.IUIAutomationTextPattern)edit.GetCurrentPattern(TextPattern.Pattern.Id);
+        if (search && (document==null || text==null || client.RawViewWalker.GetFirstChildElement(edit)!=null)) return false;
         if (browser && document!=null) {
             var child=client.RawViewWalker.GetFirstChildElement(edit);
             bool br;
@@ -288,13 +294,18 @@ internal sealed class Target {
         // affirmative evidence of an empty string, not just absent patterns.
         // Chromium can expose a null BSTR for an empty field on one API.
         if (String.IsNullOrEmpty(value) && client.RawViewWalker.GetFirstChildElement(edit)==null) {
-            // Comet exposes the search prompt as document text even when
-            // the writable value is empty. Only trust this discrepancy on
-            // the verified native toolbar edit with a single caret at zero.
-            if (address && value=="" && text!=null) {
+            // Chromium can expose a search prompt or accessible label as
+            // document text. Require the actual writable value to be empty,
+            // no child content and one collapsed caret at the start.
+            if (browser && value=="" && text!=null) {
                 var documentRange=text.DocumentRange;
                 var selections=text.GetSelection();
                 if (documentRange.GetChildren().Length!=0 || selections.Length!=1) return false;
+                // SetValue can silently bypass a web composer's input
+                // event. Use verified Unicode for empty rich textboxes.
+                var aria=edit.CurrentAriaProperties??"";
+                unicode=document!=null && edit.CurrentAriaRole=="textbox" &&
+                    (aria.Length==0 || aria.Contains("multiline=true"));
                 var caret=selections.GetElement(0);
                 return caret.CompareEndpoints(Endpoint.TextPatternRangeEndpoint_Start,documentRange,Endpoint.TextPatternRangeEndpoint_Start)==0 &&
                     caret.CompareEndpoints(Endpoint.TextPatternRangeEndpoint_End,documentRange,Endpoint.TextPatternRangeEndpoint_Start)==0;
@@ -404,7 +415,7 @@ internal sealed class Target {
     }
     bool SameElement(Target other) {
         return other!=null && window==other.window && field==other.field && pid==other.pid &&
-            unicode==other.unicode && address==other.address && framework==other.framework && controlClass==other.controlClass &&
+            unicode==other.unicode && search==other.search && address==other.address && framework==other.framework && controlClass==other.controlClass &&
             className==other.className && help==other.help &&
             (document==null ? other.document==null : other.document!=null && document.SequenceEqual(other.document)) &&
             rich==other.rich && style==other.style && title==other.title && name==other.name && automationId==other.automationId &&

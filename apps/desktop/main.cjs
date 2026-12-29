@@ -95,6 +95,23 @@ function placeBeside(field) {
 // and "ask" for a privacy reset. Honor both. Only missing settings default on.
 const autoSign=value=>preference('quick-sign.txt',value)
 const sounds=value=>preference('quick-sounds.txt',value)
+// Absence grants one preview, consumed only by a displayed video frame.
+// An explicit opt-out or unreadable setting never enables a preview.
+function previewMode(enabled) {
+  const file=path.join(app.getPath('userData'),'quick-preview.txt')
+  if (typeof enabled==='boolean') writeFileSync(file,enabled?'yes':'no')
+  try { return readFileSync(file,'utf8').trim()==='yes'?'always':'off' }
+  catch (error) { return error.code==='ENOENT'?'once':'off' }
+}
+function dismissSeconds(value) {
+  const allowed=[0,3,5,10,15,30,60]
+  const file=path.join(app.getPath('userData'),'quick-dismiss.txt')
+  if (allowed.includes(value)) writeFileSync(file,String(value))
+  try {
+    const raw=readFileSync(file,'utf8').trim()
+    return allowed.find(seconds=>String(seconds)===raw)??5
+  } catch { return 5 }
+}
 let bar, standby, editorCapturing=false
 function preference(name,value) {
   const file=path.join(app.getPath('userData'),name)
@@ -122,6 +139,18 @@ function disarm(item) {
   item.hotkey=undefined
   globalShortcut.unregister(destinationKey)
 }
+// Keep the unsent draft in its existing renderer for a bounded recovery
+// window. Only an explicit destination shortcut can initiate insertion.
+function dismissReview(item) {
+  if (!item.ready||!item.expanded||!item.hotkey||item.recovery||item.dismissed||
+      !item.win.isVisible()||capture?.label||inserting||quitting||!item.dismissSeconds) return false
+  reset()
+  releaseEscape()
+  item.dismissed=true
+  item.win.hide()
+  item.timeout=setTimeout(()=>disposeBar(item),120000)
+  return true
+}
 function pending(item,enabled) {
   if (enabled!==true) {
     disarm(item)
@@ -138,6 +167,12 @@ function pending(item,enabled) {
     disarm(item)
     reset()
     item.recovery={snapshot:captureTarget(),used:false}
+    if (item.dismissed) {
+      clearTimeout(item.timeout)
+      item.dismissed=false
+      watchEscape()
+      item.win.showInactive()
+    }
     item.win.webContents.send('signflow:destination')
   }
   try {
@@ -329,9 +364,17 @@ function configureBar(){
     // first frame unpainted until a resize, even with controls in the tree.
     if(panel.isVisible())panel.hide()
     item.win.webContents.invalidate()
-    return {label:capture?.label||'',autoStart:autoSign()}
+    item.dismissSeconds=dismissSeconds()
+    item.preview=previewMode()
+    return {label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview}
   })
   handle('sounds',()=>sounds())
+  handle('preview',(item,action)=>{
+    if (!item.ready||item.expanded||!item.win.isVisible()||!['seen','hide'].includes(action)) return false
+    if (action==='seen' && (item.preview!=='once'||previewMode()!=='once')) return true
+    item.preview=previewMode(false)
+    return item.preview==='off'
+  })
   handle('destination',async item=>{
     await item.target?.found
     return bar===item&&!item.canceled&&capture===item.target ? capture?.label||'' : ''
@@ -353,6 +396,7 @@ function configureBar(){
     if(expanded)item.win.focus()
   })
   handle('pending',pending)
+  handle('dismiss',dismissReview)
   handle('recover',recover)
   handle('insert',(item,text)=>{
     // A simultaneous recovery gesture must not authorize the original
@@ -373,6 +417,7 @@ function preferences(ses,quick=false) {
 
 function pickTarget() {
   if (inserting||quitting) return
+  if (bar?.dismissed) disposeBar(bar)
   if (bar) {
     if (!bar.ready) return cancelBar()
     // Only the current renderer knows whether it is signing, connecting
@@ -483,7 +528,7 @@ function configure(proxy){
   const ses=session.fromPartition('persist:signflow',{cache:false})
   configureSession(ses,()=>panel)
   configureSession(session.fromPartition('signflow-bar',{cache:false}),
-    ()=>bar?.ready&&!bar.canceled?bar.win:undefined,autoSign)
+    ()=>bar?.ready&&!bar.canceled&&!bar.dismissed?bar.win:undefined,autoSign)
   configureBar()
   panel = new BrowserWindow({
     title: 'SignFlow', icon, width: 464, height: 780, minWidth: 348, minHeight: 440,
@@ -505,6 +550,8 @@ function configure(proxy){
     return fn(value)
   })
   handle('sounds',sounds)
+  handle('dismiss-seconds',dismissSeconds)
+  handle('preview',enabled=>previewMode(enabled)==='always')
   handle('auto-sign',value=>{
     const enabled=autoSign(value)
     if(!enabled)discardStandby()

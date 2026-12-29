@@ -13,6 +13,8 @@ if (process.argv.includes('--signflow-bar')) {
     ready: () => invoke('bar-ready'),
     sounds: () => invoke('bar-sounds'),
     destination: () => invoke('bar-destination'),
+    preview: action => invoke('bar-preview',action),
+    dismiss: () => invoke('bar-dismiss'),
     pending: enabled => invoke('bar-pending',enabled),
     recover: text => invoke('bar-recover',text),
     onDestination: callback => subscribe('signflow:destination',callback),
@@ -25,11 +27,13 @@ if (process.argv.includes('--signflow-bar')) {
   })
 } else contextBridge.exposeInMainWorld('platform', {
   autoSign: value => invoke('auto-sign',value),
+  preview: enabled => invoke('preview',enabled),
+  dismissSeconds: value => invoke('dismiss-seconds',value),
   sounds: value => invoke('sounds',value),
   setCapturing: active => ipcRenderer.send('signflow:capturing',active),
   name: 'Windows',
   localLive: process.argv.includes('--signflow-local-mode'),
-  version: '0.5.5',
+  version: '0.5.6',
   target: () => invoke('target'),
   insert: text => invoke('insert', text),
   reset: () => { void invoke('reset') },

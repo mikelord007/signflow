@@ -253,11 +253,23 @@ try{
   script=Buffer.from(await bundle(false,''))
   await p.addInitScript(()=>{
     localStorage.removeItem('signflow:tour:1')
-    let automatic=true
+    let automatic=true,dismissSeconds=5,preview=false
     window.platform={name:'Windows',localLive:true,currentShortcut:async()=> 'Double Caps Lock',
       shortcut:async()=>true,autoSign:async value=>{
         if(value!==undefined)automatic=value
         return automatic
+      },preview:async value=>{
+        if(value!==undefined){
+          if(typeof value!=='boolean')throw Error('Expected a boolean preview setting')
+          preview=value
+        }
+        return preview
+      },dismissSeconds:async value=>{
+        if(value!==undefined){
+          if(typeof value!=='number')throw Error('Expected a numeric delay')
+          dismissSeconds=value
+        }
+        return dismissSeconds
       }}
     window.fetch=async url=>{
       if(url!=='app://signflow/api/local/status')throw Error('Unexpected request')
@@ -298,11 +310,30 @@ try{
   await settings.click()
   const option=p.getByRole('checkbox',{name:'Start live signing with the shortcut when connected'})
   assert(await option.isChecked())
+  const showPreview=p.getByRole('checkbox',{name:'Show my camera preview while signing',exact:true})
+  assert.equal(await showPreview.isChecked(),false)
+  assert.match(await tour.innerText(),/preview appears once when you first sign with the shortcut/)
+  await showPreview.check()
+  assert.equal(await p.evaluate(()=>window.platform.preview()),true)
+  const delay=p.getByRole('combobox',{name:'Hide idle prompts and errors after'})
+  assert.equal(await delay.inputValue(),'5')
+  assert.deepEqual(await delay.locator('option').allTextContents(),
+    ['Never','3 seconds','5 seconds','10 seconds','15 seconds','30 seconds','60 seconds'])
+  assert.match(await tour.innerText(),/Alt \+ Shift \+ Z.*up to two minutes.*clears the hidden translation/)
+  assert.ok(await tour.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await delay.selectOption('0')
+  assert.equal(await p.evaluate(()=>window.platform.dismissSeconds()),0)
   assert.match(await p.getByRole('dialog').innerText(),/camera video to Sign-Speak.*training.*microphone stays off/)
   await option.uncheck()
   await p.getByRole('button',{name:'Close settings'}).click()
   await settings.click()
   assert.equal(await option.isChecked(),false)
+  assert(await showPreview.isChecked())
+  await showPreview.uncheck()
+  assert.equal(await p.evaluate(()=>window.platform.preview()),false)
+  assert.equal(await delay.inputValue(),'0')
+  await delay.selectOption('30')
+  assert.equal(await p.evaluate(()=>window.platform.dismissSeconds()),30)
   await option.check()
   await p.getByRole('button',{name:/Disable camera shortcuts/}).click()
   assert.equal(await option.isChecked(),false)
