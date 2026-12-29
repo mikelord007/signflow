@@ -64,9 +64,7 @@ $tool = if ($importer.Source) { $importer.Source } else { $importer.FullName }
 $interop = Join-Path $work 'uia.dll'
 & $tool "$env:WINDIR\System32\UIAutomationCore.dll" /namespace:UIA "/out:$interop" /silent
 if ($LASTEXITCODE -ne 0) { throw 'Could not import Windows UI Automation interfaces.' }
-$targetOptions = @("/link:$interop")
-if ($Smoke -and $SkipInstaller) { $targetOptions += '/define:TARGET_TEST' }
-& "$fw\csc.exe" @common @targetOptions "/out:$appDir\SignFlowTarget.exe" "$src\Target.cs"
+& "$fw\csc.exe" @common "/link:$interop" "/out:$appDir\SignFlowTarget.exe" "$src\Target.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile native field adapter.' }
 & "$fw\csc.exe" @common "/out:$appDir\SignFlowCaps.exe" "$src\Caps.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile Caps Lock shortcut.' }

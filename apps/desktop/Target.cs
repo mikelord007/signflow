@@ -118,23 +118,24 @@ internal sealed class Target {
     // A browser widget HWND represents many inputs. Bind the focused UIA
     // field to a particular document and to the actual foreground HWND.
     // Reject browser chrome (address bars), recipient pickers and subframes.
-    bool InDocument(AutomationElement e) {
-        if (e.Current.FrameworkId!="Chrome" || e.Current.ControlType!=ControlType.Edit ||
+    bool InDocument(UIA.IUIAutomationElement e) {
+        if (e.CurrentFrameworkId!="Chrome" ||
             (String.IsNullOrWhiteSpace(name) && String.IsNullOrWhiteSpace(automationId))) return false;
+        var walker=client.RawViewWalker;
         for (int depth=0; e!=null && depth<40; depth++) {
-            var info=e.Current;
-            if (info.ProcessId!=pid || info.ControlType==ControlType.ComboBox ||
-                info.ControlType==ControlType.List || info.ControlType==ControlType.ToolBar) return false;
-            if (info.ControlType==ControlType.Document) {
+            int role=e.CurrentControlType;
+            if (e.CurrentProcessId!=pid || role==ControlType.ComboBox.Id ||
+                role==ControlType.List.Id || role==ControlType.ToolBar.Id) return false;
+            if (role==ControlType.Document.Id) {
                 if (document!=null) return false;
-                document=e.GetRuntimeId();
+                document=e.GetRuntimeId().Cast<int>().ToArray();
             }
-            if (info.NativeWindowHandle!=0) {
-                var hwnd=new IntPtr(info.NativeWindowHandle);
+            var hwnd=(IntPtr)e.CurrentNativeWindowHandle;
+            if (hwnd!=IntPtr.Zero) {
                 if (hwnd!=window && !IsChild(window,hwnd)) return false;
                 if (hwnd==window) return document!=null && document.Length>0;
             }
-            e=TreeWalker.RawViewWalker.GetParent(e);
+            e=walker.GetParentElement(e);
         }
         return false;
     }
@@ -145,18 +146,33 @@ internal sealed class Target {
         return value!=null && value.Length<=MaxField && !value.Contains('\uFFFC') && !value.Contains('\0') &&
             value==full && before!=null && selected!=null && after!=null && before+selected+after==value;
     }
-    [Conditional("TARGET_TEST")]
-    static void GuardLog(string milestone) { Console.Error.WriteLine("Guard: "+milestone); }
-    bool ReadBrowser(AutomationElement e,UIA.IUIAutomationElement edit) {
-        GuardLog("browser: chrome="+(e.Current.FrameworkId=="Chrome")+" edit="+(e.Current.ControlType==ControlType.Edit));
-        if (!InDocument(e)) return false;
-        // Use native UIA for range and value operations. Framework text
-        // selection handles can become invalid on Chromium-backed edits.
-        // Confirm this second client still sees the *same* Edit element.
+    bool ReadBrowser(bool locate) {
+        // Use one native UIA client throughout. The managed bridge can
+        // report a different focused object for a Chromium accessibility tree.
+        if (client==null) client=(UIA.IUIAutomation)new UIA.CUIAutomation();
+        var edit=client.GetFocusedElement();
         if (edit.CurrentProcessId!=pid || edit.CurrentHasKeyboardFocus==0 ||
             edit.CurrentIsPassword!=0 || edit.CurrentIsEnabled==0 || edit.CurrentIsOffscreen!=0 ||
-            edit.CurrentControlType!=ControlType.Edit.Id || !identity.SequenceEqual(edit.GetRuntimeId().Cast<int>())) return false;
-        GuardLog("matched COM focus");
+            edit.CurrentControlType!=ControlType.Edit.Id) return false;
+        identity=edit.GetRuntimeId().Cast<int>().ToArray();
+        if (identity.Length==0) return false;
+        help=edit.CurrentHelpText;
+        name=edit.CurrentName;
+        automationId=edit.CurrentAutomationId;
+        var label=edit.CurrentLabeledBy;
+        if (label!=null) {
+            labelName=label.CurrentName;
+            labelId=label.CurrentAutomationId;
+        }
+        if (ProtectedField(title,name,automationId,labelName,labelId) ||
+            Sensitive(help ?? "") || Recipient(help) || !InDocument(edit)) return false;
+        if (locate) {
+            try {
+                var bounds=edit.GetCurrentPropertyValue(AutomationElement.BoundingRectangleProperty.Id) as double[];
+                if (bounds!=null && bounds.Length==4 && bounds[2]>0 && bounds[3]>0)
+                    placement=Placement(new System.Windows.Rect(bounds[0],bounds[1],bounds[2],bounds[3]));
+            } catch (COMException) { placement=""; }
+        }
         setter=(UIA.IUIAutomationValuePattern)edit.GetCurrentPattern(ValuePattern.Pattern.Id);
         var text=(UIA.IUIAutomationTextPattern)edit.GetCurrentPattern(TextPattern.Pattern.Id);
         if (setter==null || setter.CurrentIsReadOnly!=0 || text==null) return false;
@@ -171,25 +187,20 @@ internal sealed class Target {
                 TextPattern.ForegroundColorAttribute, TextPattern.BackgroundColorAttribute }) {
             if (Object.ReferenceEquals(doc.GetAttributeValue(attr.Id),client.ReservedMixedAttributeValue)) return false;
         }
-        GuardLog("uniform");
         // Use separate document ranges for the prefix and suffix. Mutating
         // their endpoints does not change the application's selection.
         var ranges=text.GetSelection();
         if (ranges.Length!=1) return false;
         var selection=ranges.GetElement(0);
         string selected=selection.GetText(-1) ?? "";
-        GuardLog("selected="+selected.Length);
         string full=text.DocumentRange.GetText(-1) ?? "";
-        GuardLog("doc="+full.Length+" value="+value.Length);
         if (full!=value) return false;
         var left=text.DocumentRange;
         left.MoveEndpointByRange(Endpoint.TextPatternRangeEndpoint_End,selection,Endpoint.TextPatternRangeEndpoint_Start);
         string prefix=left.GetText(-1) ?? "";
-        GuardLog("prefix="+prefix.Length);
         var right=text.DocumentRange;
         right.MoveEndpointByRange(Endpoint.TextPatternRangeEndpoint_Start,selection,Endpoint.TextPatternRangeEndpoint_End);
         string suffix=right.GetText(-1) ?? "";
-        GuardLog("suffix="+suffix.Length);
         if (!Partition(value,full,prefix,selected,suffix)) return false;
         start=prefix.Length;
         end=start+selected.Length;
@@ -206,7 +217,6 @@ internal sealed class Target {
         t.className=className.ToString();
         t.rich=RichEdit(t.className);
         bool browser=t.className=="Chrome_RenderWidgetHostHWND" || Regex.IsMatch(t.className,@"^Chrome_WidgetWin_\d+$");
-        GuardLog("recognized browser widget="+browser);
         if (!browser) {
             if (t.field==t.window || (!t.rich && !Regex.IsMatch(t.className,
                 @"^(?:Edit|WindowsForms10\.EDIT\..+)$", RegexOptions.IgnoreCase))) return null;
@@ -216,18 +226,10 @@ internal sealed class Target {
         var title = new StringBuilder(1024);
         if (GetWindowText(t.window,title,title.Capacity)>=title.Capacity-1) return null;
         t.title = title.ToString();
-        UIA.IUIAutomationElement edit=null;
-        if (browser) {
-            if (client==null) client=(UIA.IUIAutomation)new UIA.CUIAutomation();
-            GuardLog("initialized UIA");
-            edit=client.GetFocusedElement();
-            GuardLog("native UIA focus="+edit.CurrentHasKeyboardFocus+" role="+edit.CurrentControlType);
-            if (edit.CurrentProcessId!=t.pid || edit.CurrentIsPassword!=0 || edit.CurrentHasKeyboardFocus==0) return null;
-        }
-        var e = browser ? AutomationElement.FocusedElement : AutomationElement.FromHandle(t.field);
-        GuardLog("chrome="+(e.Current.FrameworkId=="Chrome")+" edit="+(e.Current.ControlType==ControlType.Edit)+" focus="+e.Current.HasKeyboardFocus+" pid="+(e.Current.ProcessId==t.pid)+" offscreen="+e.Current.IsOffscreen);
+        if (browser) return t.ReadBrowser(locate) ? t : null;
+        var e = AutomationElement.FromHandle(t.field);
         if (e.Current.IsPassword || !e.Current.HasKeyboardFocus || e.Current.ProcessId!=t.pid ||
-            !e.Current.IsEnabled || e.Current.IsOffscreen || !browser && !SupportedRole(e.Current.ControlType,t.style)) return null;
+            !e.Current.IsEnabled || e.Current.IsOffscreen || !SupportedRole(e.Current.ControlType,t.style)) return null;
         t.identity = e.GetRuntimeId();
         if (t.identity==null || t.identity.Length==0) return null;
         t.help=e.Current.HelpText;
@@ -244,7 +246,6 @@ internal sealed class Target {
             try { t.placement=Placement(e.Current.BoundingRectangle); }
             catch (NotSupportedException) { t.placement=""; }
         }
-        if (browser) return t.ReadBrowser(e,edit) ? t : null;
         object candidate;
         if (e.TryGetCurrentPattern(ValuePattern.Pattern,out candidate)) {
             var pattern=(ValuePattern)candidate;
@@ -334,7 +335,6 @@ internal sealed class Target {
             clock.Restart();
             do {
                 string result=current.setter.CurrentValue;
-                GuardLog("bound value matches="+(result==expected)+" original="+(result==value));
                 if (result==expected) return true;
                 if (result!=value) return false;
                 Thread.Sleep(20);
@@ -355,8 +355,9 @@ internal sealed class Target {
     bool StillFocused(uint ownPid) {
         if (FocusState(ownPid)!=Restore.Ready) return false;
         if (setter==null) return true;
-        var focused=AutomationElement.FocusedElement;
-        return focused.Current.ProcessId==pid && identity.SequenceEqual(focused.GetRuntimeId());
+        var focused=client.GetFocusedElement();
+        return focused.CurrentProcessId==pid && focused.CurrentHasKeyboardFocus!=0 &&
+            identity.SequenceEqual(focused.GetRuntimeId().Cast<int>());
     }
 
     // During a non-activating bar session, an observed focus change
@@ -373,7 +374,6 @@ internal sealed class Target {
             if (args.Length!=1 || !UInt32.TryParse(args[0],out ownPid)) return 1;
             Target t=Read(ownPid,true);
             if (t==null || !t.StillFocused(ownPid)) return 1;
-            GuardLog("focused");
             string app=Regex.Replace(Process.GetProcessById((int)t.pid).ProcessName,@"[^\w .-]","");
             Console.WriteLine(app+" - text field"+(t.end>t.start?" - replace "+(t.end-t.start)+" characters":"")+t.placement);
             var input=Task.Factory.StartNew(()=>Console.ReadLine());
@@ -384,9 +384,6 @@ internal sealed class Target {
             if (line==null || line.Length>65536) return 1;
             var text=new UTF8Encoding(false,true).GetString(Convert.FromBase64String(line));
             return t.Insert(ownPid,text) ? 0 : 1;
-        } catch (Exception ex) {
-            GuardLog(ex.GetType().Name+" code "+ex.HResult+" at "+ex.StackTrace);
-            return 1;
-        }
+        } catch { return 1; }
     }
 }

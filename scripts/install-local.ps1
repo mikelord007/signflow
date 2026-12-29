@@ -31,7 +31,21 @@ function Set-SignFlowTarget([string]$Target) {
     $shortcut.TargetPath = $Target
     $shortcut.WorkingDirectory = $dest
     $shortcut.IconLocation = "$dest\resources\app\icon.ico,0"
-    $shortcut.Save()
+    # Start menu indexing may briefly lock a freshly created installer link.
+    for ($attempt = 0; ; $attempt++) {
+        Assert-SignFlowPath $link
+        try {
+            $shortcut.Save()
+            break
+        } catch {
+            if ($attempt -ge 10) { throw }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+    $saved = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    if ($saved.TargetPath -ne $Target -or $saved.Arguments) {
+        throw 'The Start menu shortcut could not be verified.'
+    }
 }
 
 if (-not $CheckOnly) {
