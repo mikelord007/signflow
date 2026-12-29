@@ -110,7 +110,10 @@ async function main(){
   if(await ask('Type YES to confirm the provider limit is active and continue with Cloudflare.')!=='YES')return
   wrangler(['login'])
   wrangler(['whoami'])
-  if(await ask('Check your Cloudflare account above. Type DEPLOY to create or update signflow-signing in this account.')!=='DEPLOY')return
+  if(await ask('Check the account above. Type DEPLOY to publish signflow-signing or press Enter to cancel.')!=='DEPLOY'){
+    console.log('Setup canceled. No service was published and your key stayed on this PC.')
+    return
+  }
   const report=join(cwd,'deploy-'+randomUUID()+'.log')
   let url
   try{

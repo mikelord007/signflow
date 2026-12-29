@@ -236,6 +236,20 @@ async function reviewPrompt(options={}){
   await final()
   await button('Copy text').waitFor()
 }
+async function border(progress,host='.quickDetail'){
+  const line=page.locator('.quickCountdown rect')
+  if(progress===null){assert.equal(await line.count(),0);return}
+  const [offset,correct]=await line.evaluate((rect,host)=>{
+    const style=getComputedStyle(rect)
+    const box=rect.getBoundingClientRect(),card=rect.closest(host)?.getBoundingClientRect()
+    return [parseFloat(style.strokeDashoffset),card&&rect.pathLength.baseVal===1&&
+      rect.parentElement.getAttribute('aria-hidden')==='true'&&style.pointerEvents==='none'&&
+      style.stroke==='rgb(255, 255, 255)'&&rect.rx.baseVal.value>12&&
+      Math.abs(card.width-box.width-4)<1&&Math.abs(card.height-box.height-4)<1]
+  },host)
+  assert(correct)
+  assert(Math.abs(offset-progress)<.01,offset+' vs '+progress)
+}
 async function idle(ms,parks=0,closed=0){
   await page.clock.fastForward(ms)
   const log=await calls()
@@ -270,6 +284,7 @@ try{
       style.clipPath.includes('round 20px')&&getComputedStyle(el.parentElement).borderRadius===radius&&
       corners.every(([x,y])=>!document.elementFromPoint(x,y)?.closest('.quickPreview'))
   }))
+  await border(null)
   await page.clock.install()
   await click(hidePreview)
   await page.getByText('Preview hidden. Turn it back on in Settings.').waitFor()
@@ -295,6 +310,7 @@ try{
       await page.waitForFunction(()=>innerHeight===86)
       await page.clock.fastForward(6000)
       assert(await page.locator('.quickPreviewNote').isVisible())
+      await border(null)
     }else{
       await page.evaluate(()=>window.repeat())
       await page.waitForFunction(()=>innerHeight===44)
@@ -337,7 +353,11 @@ try{
   assert.deepEqual(animations,['previewIn',true,true])
   await idle(140)
   await page.locator('.quickPreviewNote').waitFor()
-  await idle(3000)
+  await border(0,'.quickPreviewNote')
+  await idle(1500)
+  await border(.5,'.quickPreviewNote')
+  await idle(1500)
+  await border(1,'.quickPreviewNote')
   assert(await page.locator('.quickPreviewNote').isVisible())
   await idle(139)
   assert.equal(await page.locator('.quickPreviewNote').count(),1)
@@ -350,7 +370,11 @@ try{
 
   await reviewPrompt({motion:true,dismissSeconds:3})
   await page.getByText(/up to 2 minutes/).waitFor()
-  await idle(3000)
+  await border(0)
+  await idle(750)
+  await border(.25)
+  await idle(2250)
+  await border(1)
   await idle(139)
   await idle(1,1)
 
@@ -358,9 +382,14 @@ try{
   for(const dismissSeconds of [undefined,10,0]){
     await open({clock:true,denied:true,dismissSeconds})
     await button('Open editor').waitFor()
-    if(dismissSeconds===0)await idle(120000)
+    if(dismissSeconds===0){await border(null);await idle(120000)}
     else{
-      await idle((dismissSeconds??5)*1000-1)
+      // Reduced motion changes only on whole-second boundaries.
+      await idle(999)
+      await border(0)
+      await idle(1)
+      await border(1/(dismissSeconds??5))
+      await idle((dismissSeconds??5)*1000-1001)
       await idle(1,0,1)
     }
   }
@@ -379,6 +408,7 @@ try{
   // recoverable once, without an automatic write or a clipboard change.
   await reviewPrompt({holdPending:true})
   await page.getByText('Preparing shortcut…').waitFor()
+  await border(null)
   await idle(6000)
   await page.evaluate(()=>window.allowPending())
   await page.getByText(/up to 2 minutes/).waitFor()
@@ -395,16 +425,21 @@ try{
   await page.mouse.move(0,0)
   await page.mouse.move(70,25)
   await idle(4000)
+  await border(0)
   await page.mouse.move(0,0)
   await idle(2000)
+  await border(2/3)
   await translation().focus()
   await translation().fill('Edited reply.')
   await idle(4000)
+  await border(0)
   await translation().blur()
   await button('Copy text').evaluate(b=>b.click())
   await idle(4000)
+  await border(null)
   await page.evaluate(()=>window.finishCopy())
   await button('Copied').waitFor()
+  await border(0)
   await idle(2999)
   await idle(1,1)
   await page.evaluate(()=>window.retarget())
@@ -421,6 +456,7 @@ try{
   for(const options of [{dismissSeconds:0},{unavailable:true},{label:'Sample - text field',accepted:false}]){
     await reviewPrompt(options)
     await idle(61000)
+    await border(null)
     assert.equal(await translation().inputValue(),text)
     assert.equal(await page.getByText(/up to 2 minutes/).count(),0)
   }
@@ -432,6 +468,7 @@ try{
   await idle(6000)
   await page.evaluate(()=>window.allowRecover())
   await page.getByText(/avoid inserting twice/).waitFor()
+  await border(null)
   await idle(6000)
   assert.equal(await translation().inputValue(),text)
 
@@ -446,6 +483,7 @@ try{
   await idle(6000)
   await page.evaluate(()=>camera.hooks.final('Early text','sample',undefined,undefined,'Check for missing words.'))
   await page.getByText('Check for missing words.').waitFor()
+  await border(null)
   await idle(6000)
 
   // A slow broker must leave a visible, cancelable first frame. A late

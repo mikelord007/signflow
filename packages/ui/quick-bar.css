@@ -89,8 +89,13 @@ button.quickHide svg.lucide{width:13px;height:13px}
     transform-origin:50% 86%;transform:rotate(calc(-8deg * var(--movement,0)));transition:transform .2s ease-out
   }
 }
+.quickCountdown{
+  position:absolute;inset:1px;width:calc(100% - 2px);height:calc(100% - 2px);
+  overflow:visible;pointer-events:none;fill:none;stroke:#fff;stroke-width:1.5;stroke-dasharray:1
+}
+.quickPreviewNote .quickCountdown{inset:2px;width:calc(100% - 4px);height:calc(100% - 4px)}
 .quickDetail{
-  display:flex;flex-direction:column;gap:11px;
+  position:relative;display:flex;flex-direction:column;gap:11px;
   border-radius:22px;padding:14px 17px 16px;width:min(352px,100%);
   max-height:354px;overflow:auto;overflow-wrap:anywhere
 }
@@ -106,6 +111,7 @@ button.quickHide svg.lucide{width:13px;height:13px}
 .quickDetail textarea{min-height:70px}
 .quickActions button{flex:1 1 auto;padding:9px 8px}
 @media(forced-colors:active){
+  .quickCountdown{stroke:CanvasText}
   .quickBar button,.quickBar{border:1px solid ButtonText}
   .quickPreview,.quickPreviewNote{outline:1px solid CanvasText}
   .quickPill[data-phase=signing]{border-color:Highlight;box-shadow:none;animation:none}

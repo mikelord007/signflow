@@ -93,6 +93,62 @@ function retreat(node:HTMLElement|null,done:()=>void,collapse?:'preview'|'note')
   return ()=>{window.clearTimeout(timer);animation.cancel()}
 }
 
+function Countdown({note=false}){
+  return <svg className="quickCountdown" aria-hidden="true">
+    <rect width="100%" height="100%" rx={note?16:20} pathLength="1"/>
+  </svg>
+}
+
+// The stroke and the action share one deadline. Reset both on interaction,
+// including when an intentional hover or keyboard focus ends.
+function countdown(card:HTMLElement,seconds:number,expire:()=>void|(()=>void)){
+  const line=card.querySelector<SVGRectElement>('.quickCountdown rect')!
+  let timer:number,paint:number,hover=false
+  let restore:(()=>void)|undefined
+  const stop=()=>{
+    window.clearTimeout(timer)
+    window.clearInterval(paint)
+    restore?.()
+    restore=undefined
+  }
+  const reset=()=>{
+    stop()
+    line.style.strokeDashoffset='0'
+    if(hover||card.matches(':focus-within'))return
+    const start=performance.now(),duration=seconds*1000
+    const smooth=animateBar()
+    paint=window.setInterval(()=>{
+      const elapsed=performance.now()-start
+      const progress=(smooth?elapsed:Math.floor(elapsed/1000)*1000)/duration
+      line.style.strokeDashoffset=String(Math.min(1,progress))
+    },smooth?33:1000)
+    timer=window.setTimeout(()=>{
+      window.clearInterval(paint)
+      line.style.strokeDashoffset='1'
+      restore=expire()||undefined
+    },duration)
+  }
+  // A stationary pointer left over Finish can be inside the newly expanded
+  // card. Only actual movement or a press there counts as hovering.
+  const enter=(e:PointerEvent)=>{
+    if(!hover&&(e.type==='pointerdown'||e.movementX||e.movementY)){hover=true;reset()}
+  }
+  const leave=()=>{if(hover){hover=false;reset()}}
+  card.addEventListener('pointermove',enter)
+  card.addEventListener('pointerdown',enter)
+  card.addEventListener('pointerleave',leave)
+  const events=['focusin','focusout','keydown','input']
+  events.forEach(event=>card.addEventListener(event,reset))
+  reset()
+  return ()=>{
+    stop()
+    card.removeEventListener('pointermove',enter)
+    card.removeEventListener('pointerdown',enter)
+    card.removeEventListener('pointerleave',leave)
+    events.forEach(event=>card.removeEventListener(event,reset))
+  }
+}
+
 export function QuickBar(){
   const bar=window.quickBar!
   const [phase,renderPhase]=useState<Phase>('opening')
@@ -124,8 +180,7 @@ export function QuickBar(){
   const [copied,setCopied]=useState(false)
   const [copying,setCopying]=useState(false)
   const [dismissSeconds,setDismissSeconds]=useState(5)
-  const idle=useRef<number>()
-  const hovered=useRef(false)
+  const idle=useRef<()=>void>()
   const root=useRef<HTMLElement>(null)
   const take=useRef<Live>()
   // One window per shortcut. Synchronous guards also cover two activations
@@ -166,12 +221,9 @@ export function QuickBar(){
     },'preview')
   }
   useEffect(()=>{
-    if(!hiddenNote||visible||!capturing||!dismissSeconds)return
-    let reset:(()=>void)|undefined
-    const timer=window.setTimeout(()=>{
-      reset=retreat(previewCard.current,()=>setHiddenNote(false),'note')
-    },dismissSeconds*1000)
-    return ()=>{window.clearTimeout(timer);reset?.()}
+    const card=previewCard.current
+    if(!card||!hiddenNote||visible||!capturing||!dismissSeconds)return
+    return countdown(card,dismissSeconds,()=>retreat(card,()=>setHiddenNote(false),'note'))
   },[hiddenNote,visible,capturing,dismissSeconds])
 
   // The expanded card must be visible before the shell grants the temporary
@@ -191,44 +243,33 @@ export function QuickBar(){
   // final or an unverified write always needs explicit review.
   const parkable=phase==='review'&&dismissSeconds>0&&!target&&!message&&hasText&&
     hotkey==='ready'&&!recovery.checking&&confirmed.current&&commit.current==='ready'
+  const autoDismiss=dismissSeconds>0&&!copying&&(phase==='error'||parkable)
   useEffect(()=>{
     const card=root.current
-    if(!card||!dismissSeconds||copying||!(phase==='error'||parkable))return
-    let sent=false
-    let restore:(()=>void)|undefined
-    const reset=()=>{
-      window.clearTimeout(idle.current)
-      if(sent||closed.current)return
-      restore?.()
-      idle.current=window.setTimeout(()=>{
-        if(closed.current||current.current!==phase||document.hidden||commit.current!=='ready'||
-          card.matches(':focus-within')||hovered.current&&card.matches(':hover'))return
-        if(phase==='error')return cancel()
-        if(!latest.current.trim())return
-        // Keep the draft and shortcut alive. Undo the fade if the shell
-        // cannot park the window or the destination key interrupts it.
-        restore=retreat(card,()=>{
-          if(closed.current||commit.current!=='ready')return
-          sent=true
-          void bar.dismiss().catch(()=>false).then(ok=>{
-            restore?.()
-            if(!ok&&!closed.current)setDismissSeconds(0)
-          })
+    if(!card||!autoDismiss)return
+    idle.current=countdown(card,dismissSeconds,()=>{
+      if(closed.current||current.current!==phase||document.hidden||commit.current!=='ready')return
+      if(phase==='error')return cancel()
+      if(!latest.current.trim())return
+      // Keep the draft and shortcut alive. Undo the fade if the shell
+      // cannot park the window or the destination key interrupts it.
+      let sent=false
+      const restore=retreat(card,()=>{
+        if(closed.current||commit.current!=='ready')return
+        sent=true
+        idle.current?.()
+        void bar.dismiss().catch(()=>false).then(ok=>{
+          restore?.()
+          if(!ok&&!closed.current)setDismissSeconds(0)
         })
-      },dismissSeconds*1000)
-    }
-    reset()
-    const events=['pointerenter','pointerleave','pointerdown','focusin','focusout','keydown','input']
-    events.forEach(event=>card.addEventListener(event,reset))
-    return ()=>{
-      window.clearTimeout(idle.current)
-      restore?.()
-      events.forEach(event=>card.removeEventListener(event,reset))
-    }
-  },[phase,parkable,dismissSeconds,copying])
+      })
+      return ()=>{if(!sent)restore?.()}
+    })
+    return ()=>{idle.current?.();idle.current=undefined}
+  },[phase,autoDismiss,dismissSeconds])
 
   function stop(){
-    window.clearTimeout(idle.current)
+    idle.current?.()
     closeSound()
     closed.current=true
     take.current?.cancel()
@@ -259,7 +300,7 @@ export function QuickBar(){
     if(closed.current||commit.current==='writing'||commit.current==='recovering')return
     if(recover){
       if(current.current!=='review')return
-      window.clearTimeout(idle.current)
+      idle.current?.()
       // A key event may already be in flight as the last character is erased.
       // Consume the shell's one-shot grant with an invalid, unwritable value.
       if(!value.trim()){void bar.recover('').catch(()=>{});return}
@@ -383,7 +424,7 @@ export function QuickBar(){
     take.current.stop()
   }
   async function copy(){
-    window.clearTimeout(idle.current)
+    idle.current?.()
     setCopying(true)
     try{await navigator.clipboard.writeText(text);setCopied(true)}
     catch{setMessage('Select your translation and press Ctrl+C to copy.')}
@@ -398,11 +439,8 @@ export function QuickBar(){
     phase==='signing'?status+'. Select a text box before finishing.':status
   const cross=<button type="button" className="quickCancel" disabled={phase==='inserting'} onClick={cancel}
     aria-label="Cancel" title="Cancel (Esc)"><X/></button>
-  // A stationary pointer left on Finish can be over the expanded card.
-  // Pause only after the user moves over or interacts with the card itself.
-  return <><main data-phase={phase} className={'quickBar '+(expanded?'quickDetail':'quickPill')} ref={root} aria-label="SignFlow"
-    onPointerMove={e=>{if(expanded&&(e.movementX||e.movementY))hovered.current=true}}
-    onPointerDown={()=>{hovered.current=expanded}} onPointerLeave={()=>{hovered.current=false}}>
+  return <><main data-phase={phase} className={'quickBar '+(expanded?'quickDetail':'quickPill')} ref={root} aria-label="SignFlow">
+    {autoDismiss&&<Countdown/>}
     {expanded?<><div className="quickHead">
       <strong>{phase==='review'?'Your translation':'SignFlow'}</strong>
       {cross}
@@ -445,6 +483,7 @@ export function QuickBar(){
     <video autoPlay muted playsInline ref={video} aria-hidden="true"/>
     {visible&&<button type="button" className="quickHide" aria-label="Hide camera preview"
       title="Hide camera preview" onClick={hidePreview}><EyeOff/>Hide</button>}
+    {hint&&!visible&&dismissSeconds>0&&<Countdown note/>}
     {hint&&<p role="status">{previewError?'Preview hidden for now. Check Settings.':
       'Preview hidden. Turn it back on in Settings.'}</p>}
   </div>}</>

@@ -25,11 +25,11 @@ Canceling also plays the lower tick. To mute all three cues, clear **Play sounds
 
 ### Camera preview
 
-A small mirrored preview with rounded corners appears just above the bar on every take by default. **Hide** turns off this preview now and on future takes. Camera capture continues. The bar stays in place while the preview collapses into a confirmation. This is the only time the confirmation appears. It disappears after five seconds by default. **×** on the bar cancels signing. Restore the preview under **Settings & privacy → Quick signing → Show my camera preview while signing**. The preview shares the existing camera stream. Older versions saved the same off setting on first use and on manual Hide. Upgrades preserve it, so some existing users will need to re-enable the preview once.
+A small mirrored preview with rounded corners appears just above the bar on every take by default. **Hide** turns off this preview now and on future takes. Camera capture continues. The bar stays in place while the preview collapses into a confirmation. This is the only time the confirmation appears. A thin white line around its edge shrinks until the message disappears after five seconds by default. **×** on the bar cancels signing. Restore the preview under **Settings & privacy → Quick signing → Show my camera preview while signing**. The preview shares the existing camera stream. Older versions saved the same off setting on first use and on manual Hide. Upgrades preserve it, so some existing users will need to re-enable the preview once.
 
 ### Hiding idle prompts
 
-In **Settings & privacy → Quick signing**, set **Hide idle prompts and errors after** to 3, 5, 10, 15, 30 or 60 seconds, or **Never**. The default is five seconds. Idle errors and ordinary missing-field prompts disappear automatically. Signing, setup, processing, uncertain edits and translations needing review stay open.
+In **Settings & privacy → Quick signing**, set **Hide idle prompts and errors after** to 3, 5, 10, 15, 30 or 60 seconds, or **Never**. The default is five seconds. A white outline shows the time left on messages that dismiss automatically. Choosing **Never** removes this countdown. Idle errors and ordinary missing-field prompts disappear automatically. Signing, setup, processing, uncertain edits and translations needing review stay open.
 
 After a missing-field prompt hides, click a text box and press **Alt+Shift+Z** within two minutes. The draft stays in memory until then. Starting another take or opening the editor discards it. SignFlow only inserts when you explicitly press the recovery shortcut. If the shortcut is unavailable the prompt stays visible for Copy.
 
