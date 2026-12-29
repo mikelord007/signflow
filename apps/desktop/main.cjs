@@ -91,13 +91,15 @@ function placeBeside(field) {
   } catch { /* Geometry is optional. Keep the panel where the user left it. */ }
 }
 
-const autoFile=path.join(app.getPath('userData'),'quick-sign.txt')
+// 0.5.0 wrote "no" for a disabled shortcut or unchecked remember box,
+// and "ask" for a privacy reset. Honor both. Only missing settings default on.
+const autoSign=value=>preference('quick-sign.txt',value)
+const sounds=value=>preference('quick-sounds.txt',value)
 let bar, standby, editorCapturing=false
-function autoSign(value) {
-  if (typeof value === 'boolean') writeFileSync(autoFile,value?'yes':'no')
-  // 0.5.0 wrote "no" for a disabled setting or unchecked remember box,
-  // and "ask" for a privacy reset. Honor both. Only a missing file defaults on.
-  try { return readFileSync(autoFile,'utf8').trim()==='yes' }
+function preference(name,value) {
+  const file=path.join(app.getPath('userData'),name)
+  if (typeof value === 'boolean') writeFileSync(file,value?'yes':'no')
+  try { return readFileSync(file,'utf8').trim()==='yes' }
   catch (error) { return error.code==='ENOENT' }
 }
 function secureWindow(win) {
@@ -329,6 +331,7 @@ function configureBar(){
     item.win.webContents.invalidate()
     return {label:capture?.label||'',autoStart:autoSign()}
   })
+  handle('sounds',()=>sounds())
   handle('destination',async item=>{
     await item.target?.found
     return bar===item&&!item.canceled&&capture===item.target ? capture?.label||'' : ''
@@ -501,6 +504,7 @@ function configure(proxy){
     if (!trusted(panel,event.sender) || event.senderFrame !== wc.mainFrame) throw Error('Unavailable')
     return fn(value)
   })
+  handle('sounds',sounds)
   handle('auto-sign',value=>{
     const enabled=autoSign(value)
     if(!enabled)discardStandby()

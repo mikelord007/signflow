@@ -5,7 +5,7 @@ import {createRequire} from 'node:module'
 import {EventEmitter} from 'node:events'
 import {PassThrough} from 'node:stream'
 import children from 'node:child_process'
-import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
+import {mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 
 const require=createRequire(import.meta.url)
@@ -94,7 +94,7 @@ function fixture(t,proxy,initial) {
   const preference=value=>writeFileSync(resolve(profile,'quick-sign.txt'),value)
   const permit=(win,...mediaTypes)=>new Promise(done=>sessions.get('signflow-bar')
     .permission(win.webContents,'media',done,{isMainFrame:true,mediaTypes}))
-  return {open,close,invoke,pickTarget,panel,keys,events,windows,helpers,preference,permit,sessions}
+  return {open,close,invoke,pickTarget,panel,keys,events,windows,helpers,preference,permit,sessions,profile}
 }
 
 test('shortcut waits for first paint, keeps 150% display caret focus, commits once',async t=>{
@@ -432,4 +432,35 @@ test('opt-out removes standby and a crashed preload falls back cold without retr
   cold.emit('ready-to-show')
   assert.equal((await pending).autoStart,true)
   close(cold)
+})
+
+test('sound preference defaults on, persists separately and is read-only for each active bar',async t=>{
+  const {panel,profile,invoke,close,open}=fixture(t)
+  assert.equal(await invoke(panel,'sounds'),true)
+  for(const enabled of [false,true]){
+    assert.equal(await invoke(panel,'sounds',enabled),enabled)
+    assert.equal(readFileSync(resolve(profile,'quick-sounds.txt'),'utf8'),enabled?'yes':'no')
+    assert.equal(await invoke(panel,'auto-sign'),true)
+    const {win,ready}=open()
+    win.emit('ready-to-show')
+    await ready
+    assert.equal(await invoke(win,'bar-sounds',!enabled),enabled)
+    await assert.rejects(invoke(win,'sounds',!enabled),/Unavailable/)
+    assert.equal(await invoke(panel,'sounds'),enabled)
+    close(win)
+    await assert.rejects(invoke(win,'bar-sounds'),/Unavailable/)
+  }
+})
+
+test('a preloaded bar reads the sound preference at activation',async t=>{
+  const {panel,windows,invoke,pickTarget,close}=fixture(t,()=>{})
+  const warm=windows.at(-1)
+  const ready=invoke(warm,'bar-ready')
+  warm.emit('ready-to-show')
+  await invoke(panel,'sounds',false)
+  await assert.rejects(invoke(warm,'bar-sounds'),/Unavailable/)
+  pickTarget()
+  await ready
+  assert.equal(await invoke(warm,'bar-sounds'),false)
+  close(warm)
 })

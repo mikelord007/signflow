@@ -25,10 +25,15 @@ type Interval={a:number,b:number,revision:number}
 function Settings({app,current,update}:{app:Platform,current:string,update:(v:string)=>void}){
   const [keys,setKeys]=useState('')
   const [automatic,setAuto]=useState<boolean>()
+  const [sounds,setSounds]=useState<boolean>()
   const [usage,setUsage]=useState('')
   const sheet=useRef<HTMLDialogElement>(null)
   async function showSettings(){
     sheet.current?.showModal()
+    if(app.sounds){
+      setSounds(undefined)
+      void app.sounds().then(setSounds).catch(()=>notify('Couldn’t read your sound setting.'))
+    }
     if(app.autoSign){
       setAuto(undefined)
       try{setAuto(await app.autoSign())}catch{notify('Couldn’t read your shortcut setting.')}
@@ -60,6 +65,10 @@ function Settings({app,current,update}:{app:Platform,current:string,update:(v:st
           <input type="checkbox" disabled={automatic===undefined} checked={!!automatic} onChange={async e=>{
             try{setAuto(await app.autoSign!(e.target.checked))}catch{notify('Couldn’t save your choice.')}
           }}/>Start live signing with the shortcut when connected</label>}
+        {app.sounds&&<label className="autoChoice">
+          <input type="checkbox" disabled={sounds===undefined} checked={!!sounds} onChange={async e=>{
+            try{setSounds(await app.sounds!(e.target.checked))}catch{notify('Couldn’t save your sound setting.')}
+          }}/>Play sounds for the signing bar</label>}
         <details><summary>Change shortcut</summary>
           <p>Use Ctrl + Shift + Space or choose a combination with Ctrl and a second modifier.</p>
           <div className="row"><input value={keys} aria-label="Global shortcut" onChange={e=>setKeys(e.target.value)}/>

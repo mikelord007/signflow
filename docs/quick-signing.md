@@ -4,6 +4,14 @@ Launch **SignFlow** from Start. Double-tap **Caps Lock** or press **Ctrl+Shift+S
 
 SignFlow can load the bar in advance. It keeps the camera off and uses no recognition credits while idle. Wait for **Sign now**. The bar shows the current step and seconds elapsed. A queue means Sign-Speak has received the request and is waiting for capacity. A number appears if the service supplies a position. Staying in the queue keeps that session open. Canceling and starting again can use another credit.
 
+| What you see | What you hear | What to do |
+| --- | --- | --- |
+| Gray bar with elapsed time | One tick on opening | Wait for admission. You can cancel with × or Escape. |
+| Green glow, **Sign now** and motion bars | Two quick ticks | Sign, then double-tap Caps Lock again or choose ✓. |
+| Dark bar with a spiral and **Translating…** | A lower tick when you finish | Wait for insertion or review. You can still cancel before insertion starts. |
+
+Canceling also plays the lower tick. To mute all three cues, clear **Play sounds for the signing bar** in **Settings & privacy**. The sound setting takes effect the next time the bar opens. Status text remains visible with sounds muted or high contrast enabled. Reduced motion turns off the glow animation and spinner rotation.
+
 **Live signing sends video to Sign-Speak**, which may use it for training. The microphone stays off. For faster startup, SignFlow requests a session while the camera opens. A canceled take or failed camera can still use credits. Get permission from everyone in view. Turn off **Start live signing with the shortcut when connected** in **Settings & privacy** to disable camera shortcuts. The editor still has independent camera controls.
 
 - While signing, repeat the shortcut or choose **✓** once to stop recording and accept the translation. A questionable result or an automatic timeout can require review. Check the text before choosing **Insert text**.

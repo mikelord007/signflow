@@ -11,6 +11,7 @@ if (process.argv.includes('--signflow-bar')) {
   contextBridge.exposeInMainWorld('quickBar', {
     localLive: process.argv.includes('--signflow-local-mode'),
     ready: () => invoke('bar-ready'),
+    sounds: () => invoke('bar-sounds'),
     destination: () => invoke('bar-destination'),
     pending: enabled => invoke('bar-pending',enabled),
     recover: text => invoke('bar-recover',text),
@@ -24,6 +25,7 @@ if (process.argv.includes('--signflow-bar')) {
   })
 } else contextBridge.exposeInMainWorld('platform', {
   autoSign: value => invoke('auto-sign',value),
+  sounds: value => invoke('sounds',value),
   setCapturing: active => ipcRenderer.send('signflow:capturing',active),
   name: 'Windows',
   localLive: process.argv.includes('--signflow-local-mode'),

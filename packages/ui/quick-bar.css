@@ -10,8 +10,16 @@ html:has(.quickBar),body:has(.quickBar),#root:has(.quickBar){
 }
 .quickPill{
   display:flex;align-items:center;justify-content:space-between;
-  width:min(160px,100%);height:40px;border-radius:100px;padding:3px
+  width:min(160px,100%);height:40px;border-radius:100px;padding:3px;background:#141518
 }
+.quickPill:is([data-phase=opening],[data-phase=starting]){background:#474a51;border-color:#73767d}
+.quickPill[data-phase=signing]{
+  background:#007340;border-color:#5de6a4;
+  box-shadow:0 0 0 1px #0aaa65,inset 0 0 7px #73ffc733
+}
+.quickPill[data-phase=signing] .quickCancel{background:#004629}
+.quickPill[data-phase=signing] .quickFinish{color:#00542f}
+.quickSpiral{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .quickBar button{
   flex:none;border:none;font:inherit;font-weight:630;
   border-radius:100px;background:#323234;padding:9px 14px;color:#fff
@@ -27,16 +35,22 @@ html:has(.quickBar),body:has(.quickBar),#root:has(.quickBar){
 }
 .quickPill button{width:32px;height:32px;padding:0}
 .quickPill button svg.lucide{width:18px;height:18px;stroke-width:2.8}
-.quickBar button.quickCancel{background:#45433f}
+.quickBar button.quickCancel{background:#303236}
 .quickBar button.quickCancel:not(:disabled):hover{background:#72453d}
 .quickState{position:relative;display:grid;place-items:center;flex:1;font-size:11px;line-height:14px;font-weight:600;font-variant-numeric:tabular-nums}
-.quickWait{color:#d1d1d4;font-weight:500}
-.quickLive{color:#b7e7d8}
+.quickWait{color:#f0f1f3;font-weight:500}
+.quickLive{color:#fff;font-weight:700}
 .quickState video{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 .quickWave{display:none;align-items:center;justify-content:center;gap:3px;height:16px}
 .quickLive .quickWave{display:flex}
 .quickWave i{display:block;width:3px;height:4px;border-radius:8px;background:#fff;transition:height .13s ease-out}
 @media(prefers-reduced-motion:no-preference){
+  @keyframes readyGlow{
+    40%{box-shadow:0 0 0 2px #47f597,inset 0 0 12px #6effbbaa}
+  }
+  .quickPill[data-phase=signing]{animation:readyGlow .7s ease-out}
+  @keyframes processingSpin{to{transform:rotate(1turn)}}
+  .quickSpiral{animation:processingSpin .85s linear infinite}
   @keyframes signingPulse{from{opacity:.54}to{opacity:1}}
   .quickWave i{animation:signingPulse .85s ease-in-out infinite alternate}
   .quickWave i:nth-child(2n){animation-delay:-.3s}
@@ -61,5 +75,6 @@ html:has(.quickBar),body:has(.quickBar),#root:has(.quickBar){
 .quickActions button{flex:1 1 auto;padding:9px 8px}
 @media(forced-colors:active){
   .quickBar button,.quickBar{border:1px solid ButtonText}
-  .quickWave i{background:CanvasText}
+  .quickWave i{background:CanvasText;forced-color-adjust:none}
+  .quickPill[data-phase=signing]{border-color:Highlight;box-shadow:none;animation:none}
 }

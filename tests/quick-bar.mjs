@@ -29,8 +29,8 @@ async function fixture(){
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-function install({label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,denied,aslSample,holdTarget,unavailable,recovered=true,holdRecover}){
-  const calls=window.calls={starts:0,stops:0,insert:[],recover:[],pending:[],copy:[],close:0,editor:0,unexpected:[]}
+function install({sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,denied,aslSample,holdTarget,unavailable,recovered=true,holdRecover}){
+  const calls=window.calls={starts:0,stops:0,cues:[],insert:[],recover:[],pending:[],copy:[],close:0,editor:0,unexpected:[]}
   Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{calls.copy.push(text)}}})
   Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>{calls.unexpected.push('camera');throw Error()}}})
   window.fetch=async(url,init)=>{
@@ -41,8 +41,24 @@ function install({label,autoStart,localLive,remaining,accepted,holdInsert,holdSt
     if(holdStatus)await new Promise(done=>{window.resume=done})
     return Response.json({remaining,expires:Date.now()+100000})
   }
+  // Inspect actual Web Audio buffers on an offline sink, never the speakers.
+  window.AudioContext=class{
+    constructor(){
+      const offline=new OfflineAudioContext(1,48000,48000)
+      return {
+        state:'running',sampleRate:48000,destination:offline.destination,
+        createBuffer:(...args)=>offline.createBuffer(...args),
+        createBufferSource(){
+          const source=offline.createBufferSource()
+          const start=source.start.bind(source)
+          source.start=()=>{calls.cues.push(Math.round(source.buffer.duration*1000));start()}
+          return source
+        }
+      }
+    }
+  }
   window.quickBar={
-    localLive,ready:async()=>({label:holdTarget?'':label,autoStart}),resize:window.fit,
+    localLive,sounds:async()=>sounds,ready:async()=>({label:holdTarget?'':label,autoStart}),resize:window.fit,
     destination:async()=>holdTarget?new Promise(done=>{window.detect=()=>done(label)}):label,
     pending:async enabled=>{calls.pending.push(enabled);return enabled&&!unavailable},
     onDestination:callback=>{window.retarget=callback;return ()=>{window.retarget=null}},
@@ -142,6 +158,23 @@ const finish='Finish and insert'
 const text='Thursday works for me.'
 const final=()=>page.evaluate(value=>camera.final(value),text)
 const cameraOff=async()=>assert.equal(await page.evaluate(()=>camera.stream.active),false)
+async function appearance(color,animation='none'){
+  const visual=await page.locator('.quickPill').evaluate(el=>{
+    const css=getComputedStyle(el)
+    const state=el.querySelector('.quickState')
+    return {color:css.backgroundColor,animation:css.animationName,iterations:css.animationIterationCount,
+      fits:state.offsetHeight<=32&&state.offsetWidth<=88&&state.scrollWidth<=state.clientWidth}
+  })
+  assert.deepEqual(visual,{color,animation,iterations:'1',fits:true})
+}
+async function processing(motion){
+  await appearance('rgb(20, 21, 24)')
+  assert(await button(finish).isDisabled())
+  assert(!await page.locator('.quickWave').isVisible())
+  const spiral=page.locator('.quickSpiral')
+  assert(await spiral.isVisible())
+  assert.equal(await spiral.evaluate(el=>getComputedStyle(el).animationName),motion?'processingSpin':'none')
+}
 async function compact(){
   await button(finish).waitFor()
   await page.waitForFunction(()=>innerWidth===164&&innerHeight===44&&window.calls.starts>0&&document.querySelector('.quickFinish:enabled'))
@@ -164,6 +197,7 @@ try{
   await page.waitForFunction(()=>window.resume&&innerWidth===164)
   await page.getByText('Starting…').waitFor()
   assert(await button(finish).isDisabled())
+  await appearance('rgb(71, 74, 81)')
   await page.evaluate(()=>window.repeat())
   await page.evaluate(()=>window.resume())
   await page.evaluate(()=>new Promise(requestAnimationFrame))
@@ -171,7 +205,8 @@ try{
   assert.equal((await calls()).close,1)
 
   // Camera preview and queue status do not mean the signer can begin.
-  await open({holdAdmission:true,scale:1.25})
+  assert.deepEqual((await calls()).cues,[])
+  await open({holdAdmission:true,scale:1.25,sounds:true})
   await page.getByText('Camera…').waitFor()
   const status=value=>page.evaluate(s=>camera.hooks.status(s),value)
   for(const [event,label] of [
@@ -188,11 +223,22 @@ try{
   }
   await page.getByText(/^Wait · [1-9]\d*s$/).waitFor()
   assert.equal((await calls()).stops,0)
+  await appearance('rgb(71, 74, 81)')
+  assert.deepEqual((await calls()).cues,[46])
   await status('Signing · up to 45 seconds')
   await compact()
+  await appearance('rgb(0, 115, 64)')
+  await click(finish)
+  await page.getByText('Translating…').waitFor()
+  await processing(false)
+  await page.waitForFunction(()=>calls.cues.length===3)
+  await page.emulateMedia({forcedColors:'active'})
+  assert(await page.locator('.quickSpiral').isVisible())
+  assert(await button('Cancel').isEnabled())
   await click('Cancel')
   await cameraOff()
 
+  assert.deepEqual((await calls()).cues,[46,161,73])
   await open({holdAdmission:true})
   await page.getByText('Camera…').waitFor()
   await status('Waiting in queue 3')
@@ -207,15 +253,19 @@ try{
 
   // A repeated shortcut during live signing accepts exactly once. Repeats
   // while translating or awaiting the native write must be harmless.
-  await open({holdInsert:true})
+  await open({holdInsert:true,motion:true})
   await compact()
+  await appearance('rgb(0, 115, 64)','readyGlow')
   await page.evaluate(()=>{window.repeat();window.repeat()})
   await page.getByText('Translating…').waitFor()
+  await processing(true)
+  assert(await button('Cancel').isEnabled())
   await cameraOff()
   assert.equal((await calls()).stops,1)
   assert.equal((await calls()).close,0)
   await final()
   await page.getByText('Inserting…').waitFor()
+  await processing(true)
   await page.evaluate(()=>window.repeat())
   await final()
   assert.deepEqual((await calls()).insert,[text])

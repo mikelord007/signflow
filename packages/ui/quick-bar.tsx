@@ -1,6 +1,7 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Camera,Check,Copy,SquarePen,X} from 'lucide-react'
 import {Live} from '../media/live'
+import {useQuickSounds} from './quick-sounds'
 import {checkOutput,Provisional,restarts} from '../core/review'
 
 declare const API_ORIGIN:string
@@ -98,6 +99,7 @@ async function localIssue(){
 export function QuickBar(){
   const bar=window.quickBar!
   const [phase,renderPhase]=useState<Phase>('opening')
+  const closeSound=useQuickSounds(phase)
   // Shortcut events arrive outside React and can repeat before the next paint.
   const current=useRef<Phase>('opening')
   function setPhase(next:Phase){
@@ -154,6 +156,7 @@ export function QuickBar(){
   },[phase,recovery,hasText])
 
   function stop(){
+    closeSound()
     closed.current=true
     take.current?.cancel()
     take.current=undefined
@@ -291,13 +294,14 @@ export function QuickBar(){
   }
   const action=target?'Finish and insert':'Finish'
   const waiting=phase==='starting'||phase==='opening'
+  const processing=phase==='finishing'||phase==='inserting'
   const status=phase==='signing'?'Sign now':phase==='finishing'?'Translating…':
     phase==='inserting'?'Inserting…':stage(message)
   const description=waiting?(message||status)+'. Wait for “Sign now”.':
     phase==='signing'&&target?status+' · '+target:status
   const cross=<button type="button" className="quickCancel" disabled={phase==='inserting'} onClick={cancel}
     aria-label="Cancel" title="Cancel (Esc)"><X/></button>
-  return <main className={'quickBar '+(expanded?'quickDetail':'quickPill')} ref={root} aria-label="SignFlow">
+  return <main data-phase={phase} className={'quickBar '+(expanded?'quickDetail':'quickPill')} ref={root} aria-label="SignFlow">
     {expanded?<><div className="quickHead">
       <strong>{phase==='setup'?'Sign with your camera':phase==='review'?'Your translation':'SignFlow'}</strong>
       {phase==='setup'&&<button className="quickEditor" aria-label="Open editor" title="Open editor" onClick={editor}><SquarePen/></button>}
@@ -331,6 +335,10 @@ export function QuickBar(){
     </>}</>:<>
       {cross}
       <span role="status" aria-label={description} title={description} className={'quickState'+(phase==='signing'?' quickLive':'')}>
+        {processing&&<svg className="quickSpiral" viewBox="0 0 20 20" aria-hidden="true">
+          {Array.from({length:10},(_,i)=><path key={i} d="M10 1.7v3.8"
+            transform={`rotate(${i*36} 10 10)`} opacity={.19+i*.09}/>)}
+        </svg>}
         <span>{status}</span>
         {phase==='starting'&&<WaitTime/>}
         <Motion stream={stream} live={take.current}/>
