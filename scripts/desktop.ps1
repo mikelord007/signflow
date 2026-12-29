@@ -67,13 +67,13 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not compile native tests.' }
 if ($LASTEXITCODE -ne 0) { throw 'Desktop guard tests failed.' }
 
 if ($Smoke) {
-    # Exercise the actual sandbox and preload without a visible window or registering a shortcut.
+    # Use an isolated Windows runner. The smoke fixture can briefly display a bar.
     Copy-Item -LiteralPath "$root\tests\desktop-smoke.cjs" -Destination "$appDir\start.cjs" -Force
     try {
         $profile = Join-Path $work ('test-' + [guid]::NewGuid().ToString('N'))
         $arguments = @('--disable-gpu', '--in-process-gpu', ('--user-data-dir="' + $profile + '"'), '--enable-logging=file', ('--log-file="' + $profile + '\smoke.log"'))
         New-Item -ItemType Directory -Path $profile | Out-Null
-        $runner = Start-Process -FilePath "$stage\SignFlow.exe" -ArgumentList $arguments -WorkingDirectory $profile -WindowStyle Hidden -PassThru
+        $runner = Start-Process -FilePath "$stage\SignFlow.exe" -ArgumentList $arguments -WorkingDirectory $profile -PassThru
         if (-not $runner.WaitForExit(22000)) {
             $runner.Kill()
             throw 'Desktop smoke test timed out.'
@@ -96,4 +96,7 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $out)) { throw 'NSIS pa
 if ($LASTEXITCODE -ne 0) { throw 'NSIS validation failed.' }
 $package = Join-Path $release (Split-Path -Leaf $out)
 Copy-Item -LiteralPath $out -Destination $package -Force
-Get-FileHash -LiteralPath $package -Algorithm SHA256 | Format-List
+$hash = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
+$line = "$hash  $(Split-Path -Leaf $package)"
+Set-Content -LiteralPath "$package.sha256" -Value $line -Encoding ascii
+Write-Output $line

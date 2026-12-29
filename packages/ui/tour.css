@@ -75,17 +75,17 @@ dialog.tour{color:var(--ink);background:#fffef9;box-sizing:border-box;padding:0;
 .tour .shortcut .exampleReply{gap:5px}
 .tour .shortcut .exampleReply textarea{resize:none}
 .tour .shortcut .exampleReply small{font-size:12px;color:var(--muted)}
-.practiceBar{margin:7px auto 0;width:min(100%,200px)}
+.practiceBar{margin:7px auto 0;width:min(100%,160px)}
 .practicePill,.practiceBar>div+div{display:flex;align-items:center;justify-content:space-between}
-.practicePill{height:54px;background:#080809;border-radius:99px;padding:9px}
-.practicePill span{display:flex;align-items:center;justify-content:center;gap:4px}
-.practicePill i{width:4px;border-radius:6px;background:white}
-.practicePill button{width:36px;height:36px;border-radius:50%;border:0;padding:0;color:white;background:#45433f}
+.practicePill{height:40px;background:#080809;border-radius:99px;padding:4px}
+.practicePill span{display:flex;align-items:center;justify-content:center;gap:3px}
+.practicePill i{width:3px;border-radius:6px;background:white}
+.practicePill button{width:32px;height:32px;border-radius:50%;border:0;padding:0;color:white;background:#45433f}
 .practicePill button:last-child{background:#fcfcfc;color:#101012}
 .practicePill button:not(:disabled):hover{background:#72453d}
 .practicePill button:last-child:not(:disabled):hover{background:#c9f5df}
-.practicePill button:focus-visible{outline:2px solid #9adcc9;outline-offset:3px}
-.practicePill button svg.lucide{width:21px;height:21px;stroke-width:2.8}
+.practicePill button:focus-visible{outline:2px solid #9adcc9;outline-offset:1px}
+.practicePill button svg.lucide{width:18px;height:18px;stroke-width:2.8}
 .practiceBar>div+div{font-size:12px;color:var(--muted);margin-top:4px}
 .practiceBar>div+div span{width:54px;text-align:center}
 .practiceSuccess,.practiceCancel{margin:auto;min-height:81px;font-size:13px}

@@ -1,10 +1,11 @@
 // Verify a non-solid, zlib NSIS installer without launching it or writing extracted files.
-import {createReadStream, readFileSync, readdirSync} from 'node:fs'
+import {createReadStream, readFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {join} from 'node:path'
 import {Readable} from 'node:stream'
 import {crc32,createInflateRaw} from 'node:zlib'
 import assert from 'node:assert/strict'
+import {auditPayload} from '../scripts/desktop-payload.mjs'
 
 const [installer, stage] = process.argv.slice(2)
 const exe = readFileSync(installer)
@@ -28,7 +29,7 @@ while (offset < exe.length-4) {
   contents.add(await digest(length >>> 31 ? blocks.pipe(createInflateRaw()) : blocks))
 }
 assert.equal(offset,exe.length-4, 'Truncated NSIS archive')
-const files = readdirSync(stage,{recursive:true,withFileTypes:true}).filter(f=>f.isFile())
+const files = auditPayload(stage)
 assert(files.some(f=>f.name==='SignFlowTarget.exe') && files.some(f=>f.name==='SignFlow.exe'))
 for (const file of files) {
   const hash = await digest(createReadStream(join(file.parentPath,file.name)))

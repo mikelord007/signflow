@@ -67,7 +67,7 @@ function InsertExample({shortcut,done,complete}:{shortcut:string,done:boolean,co
   const windows=window.platform?.name==='Windows'
   return <div className="insertExample">
     {windows&&<p className="shortcutGuide">{shortcut?
-      <>In a text field, {shortcut==='Double Caps Lock'?<>double-tap <kbd>Caps Lock</kbd></>:<>press <kbd>{shortcut}</kbd></>}.</>:
+      <>In a supported text field, {shortcut==='Double Caps Lock'?<>double-tap <kbd>Caps Lock</kbd> or press <kbd>Ctrl + Shift + Space</kbd></>:<>press <kbd>{shortcut}</kbd></>}.</>:
       'Choose a shortcut in Settings & privacy.'}</p>}
     <div className="exampleReply">
       <small>Practice draft</small><b>Thursday works for me.</b>
@@ -75,9 +75,8 @@ function InsertExample({shortcut,done,complete}:{shortcut:string,done:boolean,co
       {windows?<PracticeBar done={done} complete={complete}/>:
         <button className="primary" disabled={done} onClick={complete}>{done?<><Check/>Inserted once</>:'Insert sample'}</button>}
     </div>
-    <p className="tourTip">{windows?window.platform?.localLive?
-      <>To let your shortcut start the camera next time, check <b>Start automatically on future shortcuts</b> before choosing <b>Start signing</b>.</>:
-      enabled?'Enter your access code in the bar and choose Start signing.':'You can practice here without a camera.':
+    <p className="tourTip">{windows?
+      <>When connected, the shortcut starts your camera immediately unless you turn it off in <b>Settings &amp; privacy</b>. Choose ✓ to finish and insert or cancel with ×, Escape or the same shortcut.</>:
       window.platform?'In Chrome, click a text field, open SignFlow from the toolbar and choose Target field.':
       'To write in your own apps, use SignFlow for Windows or Chrome.'}</p>
   </div>
@@ -170,6 +169,9 @@ export function Tour({close,shortcut,acceptDraft}:{close:()=>void,shortcut:strin
         {welcome&&<div className="tourPreview">
           <div><Video/>Try a sign</div><div><Monitor/>Answer an invitation</div><div><Check/>Check your reply</div>
         </div>}
+        {welcome&&window.platform?.name==='Windows'&&<p className="tourTip">
+          When connected, the signing shortcut sends camera video to Sign-Speak for translation and possible training. Your microphone stays off. Even canceled sessions can use credits. Turn this off in <b>Settings &amp; privacy</b>.
+        </p>}
         {(page==='camera'||page==='phone')&&<LiveLesson phone={page==='phone'} result={result} accept={s=>{setResult(s);check(true)}}/>}
         {(page==='context'||page==='review'||page==='spelling'||page==='form'||page==='pins'||page==='preferences')&&<Lesson kind={page} onComplete={complete}/>}
         {page==='context'&&<p className="tourTip">{window.platform?.name==='Chrome'?'Select text on a page, then choose Context → Preview selection.':window.platform?'Paste an invitation under Context and choose Use two times.':'You choose which messages SignFlow can use.'}</p>}

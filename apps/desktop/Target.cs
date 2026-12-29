@@ -8,6 +8,8 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Automation;
+using System.Windows.Automation.Text;
+using System.Threading.Tasks;
 
 internal sealed class Target {
     [StructLayout(LayoutKind.Sequential)] struct GuiThread {
@@ -33,6 +35,8 @@ internal sealed class Target {
     const int MULTILINE=4, PASSWORD=0x20, READONLY=0x800;
     const int MaxField=30000;
     internal static bool Sensitive(string label) {
+        label=Regex.Replace(label.Normalize(NormalizationForm.FormKC), @"[&\p{Cf}]", "");
+        label=Regex.Replace(label, @"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|_", " ");
         return Regex.IsMatch(label, @"pass(word|code|phrase)?|credential|secret|account|auth|security|payment|card|billing|cv[vc]|one.?time|debit|routing|bank|verification|social.?security|\b(pin|otp|ssn|cc|csc)\b|token", RegexOptions.IgnoreCase);
     }
     static bool Recipient(string hint, bool identifier=false) {
@@ -45,7 +49,7 @@ internal sealed class Target {
         const string prefix=@"(?:txt|edit|mail|email|address|input)";
         const string suffix=@"(?:address(?:es)?|field|box|input|edit|line|header|label|picker|text(?:box)?|entry|control)";
         return (identifier && Regex.IsMatch(s, @"\bto\b")) ||
-            Regex.IsMatch(s, @"^(?:to|send to)\b|\b(?:b?cc|recipients?|addressees?|(?:blind )?carbon copy|blind copy)\b") ||
+            Regex.IsMatch(s, @"^(?:to|send to)\b|\b(?:b?cc|recipients?|addressees?|(?:blind )?carbon copy|blind copy|e ?mail address(?:es)?)\b|^(?:e ?mail|mailbox)$") ||
             Regex.IsMatch(s, @"\bto(?:$| ?"+suffix+@"\b)") ||
             Regex.IsMatch(s, @"\b"+prefix+@"(?:to|b?cc|recipients?)"+suffix+@"?\b") ||
             Regex.IsMatch(s, @"\b(?:b?cc|recipients?)"+suffix+@"\b");
@@ -66,13 +70,15 @@ internal sealed class Target {
     int start, end, style;
     bool rich;
     string title, value, name, automationId, labelName, labelId, placement;
-    int[] identity;
+    int[] identity, document;
+    string help, className;
+    ValuePattern setter; // Only for verified plain Chromium Edit elements.
 
     static IntPtr Focus(IntPtr top, out uint pid) {
         var gui = new GuiThread {size=Marshal.SizeOf(typeof(GuiThread))};
         uint thread = GetWindowThreadProcessId(top, out pid);
         if (thread==0 || !GetGUIThreadInfo(thread, ref gui) || gui.active!=top ||
-            !IsChild(top, gui.focus) || GetForegroundWindow()!=top) return IntPtr.Zero;
+            (gui.focus!=top && !IsChild(top, gui.focus)) || GetForegroundWindow()!=top) return IntPtr.Zero;
         return gui.focus;
     }
     // Optional, physical screen coordinates only. Never send the field value,
@@ -108,6 +114,68 @@ internal sealed class Target {
         string result=buffer.ToString();
         return rich ? result.Replace("\r\n","\r") : result;
     }
+    // A browser widget HWND represents many inputs. Bind the focused UIA
+    // field to a particular document and to the actual foreground HWND.
+    // Reject browser chrome (address bars), recipient pickers and subframes.
+    bool InDocument(AutomationElement e) {
+        if (e.Current.FrameworkId!="Chrome" || e.Current.ControlType!=ControlType.Edit ||
+            (String.IsNullOrWhiteSpace(name) && String.IsNullOrWhiteSpace(automationId))) return false;
+        for (int depth=0; e!=null && depth<40; depth++) {
+            var info=e.Current;
+            if (info.ProcessId!=pid || info.ControlType==ControlType.ComboBox ||
+                info.ControlType==ControlType.List || info.ControlType==ControlType.ToolBar) return false;
+            if (info.ControlType==ControlType.Document) {
+                if (document!=null) return false;
+                document=e.GetRuntimeId();
+            }
+            if (info.NativeWindowHandle!=0) {
+                var hwnd=new IntPtr(info.NativeWindowHandle);
+                if (hwnd!=window && !IsChild(window,hwnd)) return false;
+                if (hwnd==window) return document!=null && document.Length>0;
+            }
+            e=TreeWalker.RawViewWalker.GetParent(e);
+        }
+        return false;
+    }
+
+    // TextPattern offsets can include embedded objects or normalized
+    // line breaks. Only accept an exact partition of the writable value.
+    internal static bool Partition(string value,string full,string before,string selected,string after) {
+        return value!=null && value.Length<=MaxField && !value.Contains('\uFFFC') && !value.Contains('\0') &&
+            value==full && before!=null && selected!=null && after!=null && before+selected+after==value;
+    }
+    bool ReadBrowser(AutomationElement e) {
+        object writable, readable;
+        if (!InDocument(e) || !e.TryGetCurrentPattern(ValuePattern.Pattern,out writable) ||
+            !e.TryGetCurrentPattern(TextPattern.Pattern,out readable)) return false;
+        setter=(ValuePattern)writable;
+        if (setter.Current.IsReadOnly) return false;
+        value=setter.Current.Value;
+        if (value==null || value.Length>MaxField) return false;
+        var text=(TextPattern)readable;
+        var doc=text.DocumentRange;
+        var ranges=text.GetSelection();
+        if (ranges.Length!=1 || doc.GetChildren().Length!=0) return false;
+        // SetValue replaces the complete plain value. Never flatten a
+        // formatted selection or a rich tree into a plain string.
+        foreach (var attr in new [] { TextPattern.FontNameAttribute, TextPattern.FontSizeAttribute,
+                TextPattern.FontWeightAttribute, TextPattern.IsItalicAttribute, TextPattern.UnderlineStyleAttribute,
+                TextPattern.ForegroundColorAttribute, TextPattern.BackgroundColorAttribute }) {
+            if (doc.GetAttributeValue(attr)==TextPattern.MixedAttributeValue) return false;
+        }
+        var selection=ranges[0];
+        if (doc.CompareEndpoints(TextPatternRangeEndpoint.Start,selection,TextPatternRangeEndpoint.Start)>0 ||
+            doc.CompareEndpoints(TextPatternRangeEndpoint.End,selection,TextPatternRangeEndpoint.End)<0) return false;
+        var left=doc.Clone();
+        var right=doc.Clone();
+        left.MoveEndpointByRange(TextPatternRangeEndpoint.End,selection,TextPatternRangeEndpoint.Start);
+        right.MoveEndpointByRange(TextPatternRangeEndpoint.Start,selection,TextPatternRangeEndpoint.End);
+        string prefix=left.GetText(MaxField+1), selected=selection.GetText(MaxField+1);
+        if (!Partition(value,doc.GetText(MaxField+1),prefix,selected,right.GetText(MaxField+1))) return false;
+        start=prefix.Length;
+        end=start+selected.Length;
+        return true;
+    }
     static Target Read(uint ownPid, bool locate=false) {
         var t = new Target();
         t.window = GetForegroundWindow();
@@ -116,17 +184,24 @@ internal sealed class Target {
         if (t.field==IntPtr.Zero || t.pid==ownPid) return null;
         var className = new StringBuilder(256);
         GetClassName(t.field, className, className.Capacity);
-        t.rich=RichEdit(className.ToString());
-        if (!t.rich && !Regex.IsMatch(className.ToString(), @"^(?:Edit|WindowsForms10\.EDIT\..+)$", RegexOptions.IgnoreCase)) return null;
-        t.style = GetWindowLong(t.field,-16);
-        if (t.style==0 || (t.style & (PASSWORD|READONLY))!=0 || Message(t.field,GETPASSWORDCHAR,null)!=0) return null;
+        t.className=className.ToString();
+        t.rich=RichEdit(t.className);
+        bool browser=t.className=="Chrome_RenderWidgetHostHWND" || Regex.IsMatch(t.className,@"^Chrome_WidgetWin_\d+$");
+        if (!browser) {
+            if (t.field==t.window || (!t.rich && !Regex.IsMatch(t.className,
+                @"^(?:Edit|WindowsForms10\.EDIT\..+)$", RegexOptions.IgnoreCase))) return null;
+            t.style = GetWindowLong(t.field,-16);
+            if (t.style==0 || (t.style & (PASSWORD|READONLY))!=0 || Message(t.field,GETPASSWORDCHAR,null)!=0) return null;
+        }
         var title = new StringBuilder(1024);
         if (GetWindowText(t.window,title,title.Capacity)>=title.Capacity-1) return null;
         t.title = title.ToString();
-        var e = AutomationElement.FromHandle(t.field);
+        var e = browser ? AutomationElement.FocusedElement : AutomationElement.FromHandle(t.field);
         if (e.Current.IsPassword || !e.Current.HasKeyboardFocus || e.Current.ProcessId!=t.pid ||
-            !e.Current.IsEnabled || e.Current.IsOffscreen || !SupportedRole(e.Current.ControlType,t.style)) return null;
+            !e.Current.IsEnabled || e.Current.IsOffscreen || !browser && !SupportedRole(e.Current.ControlType,t.style)) return null;
         t.identity = e.GetRuntimeId();
+        if (t.identity==null || t.identity.Length==0) return null;
+        t.help=e.Current.HelpText;
         t.automationId = e.Current.AutomationId;
         t.name = e.Current.Name;
         var label=e.Current.LabeledBy;
@@ -134,18 +209,20 @@ internal sealed class Target {
             t.labelName=label.Current.Name;
             t.labelId=label.Current.AutomationId;
         }
-        if (ProtectedField(t.title,t.name,t.automationId,t.labelName,t.labelId)) return null;
+        if (ProtectedField(t.title,t.name,t.automationId,t.labelName,t.labelId) ||
+            Sensitive(t.help ?? "") || Recipient(t.help)) return null;
         if (locate) {
             try { t.placement=Placement(e.Current.BoundingRectangle); }
             catch (NotSupportedException) { t.placement=""; }
         }
+        if (browser) return t.ReadBrowser(e) ? t : null;
         object candidate;
         if (e.TryGetCurrentPattern(ValuePattern.Pattern,out candidate)) {
             var pattern=(ValuePattern)candidate;
             if (pattern.Current.IsReadOnly) return null;
             // UIA providers can add a terminal paragraph or normalize line
-            // endings. Read rich text via the same HWND as the selection.
-            t.value=t.rich ? MultilineText(t.field,true) : pattern.Current.Value;
+            // endings. Read multiline text via the same HWND as the selection.
+            t.value=(t.style&MULTILINE)!=0 || t.rich ? MultilineText(t.field,t.rich) : pattern.Current.Value;
         } else if ((t.style&MULTILINE)!=0) {
             t.value=MultilineText(t.field,t.rich);
         } else return null;
@@ -158,17 +235,30 @@ internal sealed class Target {
     }
     bool Unchanged(Target other) {
         return other!=null && window==other.window && field==other.field && pid==other.pid &&
+            className==other.className && help==other.help &&
+            (document==null ? other.document==null : other.document!=null && document.SequenceEqual(other.document)) &&
             rich==other.rich && style==other.style && title==other.title && name==other.name && automationId==other.automationId &&
             labelName==other.labelName && labelId==other.labelId &&
             identity.SequenceEqual(other.identity) && value==other.value && start==other.start && end==other.end;
     }
+    static bool AtBoundary(string value, int offset) {
+        return offset==0 || offset==value.Length ||
+            !(Char.IsSurrogatePair(value,offset-1) || value[offset-1]=='\r' && value[offset]=='\n');
+    }
     internal static string Replacement(string value, int start, int end, string text, bool multiline, ulong limit, bool rich=false) {
         if (String.IsNullOrWhiteSpace(text) || text.Length>16384 || text.Contains('\0') ||
-            start<0 || end>value.Length || start>end || !multiline && (text.Contains('\r') || text.Contains('\n'))) return null;
+            start<0 || end>value.Length || start>end || !AtBoundary(value,start) || !AtBoundary(value,end) ||
+            !multiline && (text.Contains('\r') || text.Contains('\n'))) return null;
         string expected = value.Substring(0,start)+text+value.Substring(end);
         // The post-write WM_GETTEXT verification must fit the same bound.
         int size=expected.Length+(rich ? expected.Count(c=>c=='\r') : 0);
         return size<=MaxField && (ulong)expected.Length<=limit ? expected : null;
+    }
+    internal static string BrowserReplacement(string value,int start,int end,string text) {
+        // UIA does not reliably expose maxlength. Never risk clipping an
+        // existing suffix. Use the Chrome panel for length-growing splices.
+        if (text==null || end<value.Length && text.Length>end-start) return null;
+        return Replacement(value,start,end,text,value.Contains('\n')||value.Contains('\r'),MaxField);
     }
     internal enum Restore { Waiting, Ready, Changed }
     Restore FocusState(uint ownPid) {
@@ -181,7 +271,7 @@ internal sealed class Target {
         }
         IntPtr child=Focus(window,out current);
         if (current!=pid) return Restore.Changed;
-        if (child==IntPtr.Zero) return Restore.Waiting;
+        if (child==IntPtr.Zero || (child==window && field!=window)) return Restore.Waiting;
         return child==field ? Restore.Ready : Restore.Changed;
     }
     // The top-level window may regain focus before its Edit control. Only
@@ -197,18 +287,41 @@ internal sealed class Target {
         return false;
     }
     bool Insert(uint ownPid, string text) {
-        text=Regex.Replace(text, @"\r\n?|\n",rich ? "\r" : "\r\n");
         var clock=Stopwatch.StartNew();
-        if (!WaitForFocus(()=>FocusState(ownPid),()=>clock.ElapsedMilliseconds,Thread.Sleep) ||
-            !Unchanged(Read(ownPid))) return false;
-        var expected=Replacement(value,start,end,text,(style&MULTILINE)!=0,Message(field,GETLIMITTEXT,null),rich);
-        uint nowPid;
-        if (expected==null || Focus(window,out nowPid)!=field || nowPid!=pid ||
-            Message(field,GETSEL,null)!=(ulong)(start + (end<<16))) return false;
-        Message(field,REPLACESEL,text);
+        if (!WaitForFocus(()=>FocusState(ownPid),()=>clock.ElapsedMilliseconds,Thread.Sleep)) return false;
+        var current=Read(ownPid);
+        if (!Unchanged(current)) return false;
+        string expected;
+        if (setter!=null) {
+            text=Regex.Replace(text,@"\r\n?|\n",value.Contains("\r\n") ? "\r\n" : "\n");
+            expected=BrowserReplacement(value,start,end,text);
+            if (expected==null || current.setter.Current.IsReadOnly || current.setter.Current.Value!=value ||
+                !StillFocused(ownPid)) return false;
+            current.setter.SetValue(expected);
+        } else {
+            text=Regex.Replace(text, @"\r\n?|\n",rich ? "\r" : "\r\n");
+            expected=Replacement(value,start,end,text,(style&MULTILINE)!=0,Message(field,GETLIMITTEXT,null),rich);
+            if (expected==null || FocusState(ownPid)!=Restore.Ready ||
+                Message(field,GETSEL,null)!=(ulong)(start + (end<<16))) return false;
+            Message(field,REPLACESEL,text);
+        }
         var after=Read(ownPid);
         return after!=null && field==after.field && window==after.window && pid==after.pid &&
             identity.SequenceEqual(after.identity) && after.value==expected;
+    }
+
+    bool StillFocused(uint ownPid) {
+        if (FocusState(ownPid)!=Restore.Ready) return false;
+        if (setter==null) return true;
+        var focused=AutomationElement.FocusedElement;
+        return focused.Current.ProcessId==pid && identity.SequenceEqual(focused.GetRuntimeId());
+    }
+
+    // During a non-activating bar session, an observed focus change
+    // permanently invalidates this snapshot, even if the user returns.
+    // SignFlow's own review/editor may temporarily take focus.
+    internal static bool PreserveFocus(Restore state, Func<bool> sameField) {
+        return state==Restore.Waiting || state==Restore.Ready && sameField();
     }
 
     [MTAThread]
@@ -217,10 +330,14 @@ internal sealed class Target {
             uint ownPid;
             if (args.Length!=1 || !UInt32.TryParse(args[0],out ownPid)) return 1;
             Target t=Read(ownPid,true);
-            if (t==null) return 1;
+            if (t==null || !t.StillFocused(ownPid)) return 1;
             string app=Regex.Replace(Process.GetProcessById((int)t.pid).ProcessName,@"[^\w .-]","");
             Console.WriteLine(app+" - text field"+(t.end>t.start?" - replace "+(t.end-t.start)+" characters":"")+t.placement);
-            var line=Console.ReadLine();
+            var input=Task.Factory.StartNew(()=>Console.ReadLine());
+            while (!input.Wait(100)) {
+                if (!PreserveFocus(t.FocusState(ownPid),()=>t.StillFocused(ownPid))) return 1;
+            }
+            var line=input.Result;
             if (line==null || line.Length>65536) return 1;
             var text=new UTF8Encoding(false,true).GetString(Convert.FromBase64String(line));
             return t.Insert(ownPid,text) ? 0 : 1;

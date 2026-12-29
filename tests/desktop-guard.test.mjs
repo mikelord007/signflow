@@ -65,7 +65,8 @@ test('manual placement, visible capture and minimized or maximized panels block 
 
 test('floating bar uses the active work area and stays centered above its bottom edge',()=>{
   const work={x:-1920,y:0,width:1920,height:1040}
-  assert.deepEqual(guard.barBounds(work,204,58),{x:-1062,y:964,width:204,height:58})
+  assert.deepEqual(guard.barBounds(work,164,44),{x:-1042,y:978,width:164,height:44})
+  assert.deepEqual(guard.barBounds(work,0,0),{x:-1042,y:978,width:164,height:44})
   assert.deepEqual(guard.barBounds(work,4500,4500),{x:-1185,y:662,width:450,height:360})
   assert.deepEqual(guard.barBounds({x:0,y:-60,width:187,height:60},200,58),{x:0,y:-60,width:187,height:58})
   assert.equal(guard.barBounds(work,NaN,66),undefined)

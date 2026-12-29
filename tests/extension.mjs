@@ -90,8 +90,10 @@ test('single-line fields support a caret, refuse newlines and honor length limit
   assert.equal(await page.inputValue('#search'),'two')
 })
 
-test('plain contenteditable uses literal text, while rich text falls back to Copy',async()=>{
-  assert.equal(await target('complex',0,3),undefined)
+test('contenteditable writes only literal text within the selected run',async()=>{
+  assert.deepEqual(await target('complex',0,3),{kind:'div',replacing:3})
+  assert.equal(await insert('xyz'),true)
+  assert.equal(await page.innerHTML('#complex'),'xyz <b>def</b>')
   assert.deepEqual(await target('simple',4,7),{kind:'div',replacing:3})
   assert.equal(await insert('<b>literal</b>'),true)
   assert.equal(await page.textContent('#simple'),'abc <b>literal</b>')
@@ -233,7 +235,7 @@ for(const [reason,change] of [
 
 test('To, Cc, Bcc and recipient chips are not draft fields',async()=>{
   for(const [name,value] of [
-    ['aria-label','To:'],['aria-label','Cc'],['data-placeholder','Bcc'],
+    ['aria-label','To:'],['aria-label','Ｔｏ'],['aria-label','B\u200bcc'],['aria-label','Blind copy'],['aria-label','Cc'],['data-placeholder','Bcc'],
     ['name','composeTo'],['data-testid','add-recipients-input'],['role','combobox'],
     ['aria-description','Email address (recipient)'],['autocomplete','email']
   ]){
@@ -268,4 +270,60 @@ test('explicitly selected evidence survives a new selection but stays bound to i
   assert.equal(await verify('second'),false)
   await page.evaluate(()=>signflowTarget('clearSources'))
   assert.equal(await page.evaluate(()=>signflowTarget('source','second')),false)
+})
+
+test('a rich selection edits a single formatted run and preserves siblings, literal text and caret',async()=>{
+  const capture=()=>page.evaluate(()=>{
+    complex.innerHTML='<div>Hi <strong><i>Maya</i></strong>!</div><p>Friday</p>'
+    complex.focus()
+    const node=complex.querySelector('i').firstChild
+    getSelection().setBaseAndExtent(node,0,node,4)
+    return signflowTarget('target','take')
+  })
+  assert.deepEqual(await capture(),{kind:'div',replacing:4})
+  assert.equal(await insert('<Kai>'),true)
+  assert.equal(await insert('again'),false)
+  assert.equal(await page.innerHTML('#complex'),'<div>Hi <strong><i>&lt;Kai&gt;</i></strong>!</div><p>Friday</p>')
+  assert(await page.evaluate(()=>getSelection().isCollapsed&&getSelection().anchorNode===complex.querySelector('i').firstChild&&getSelection().anchorOffset===5))
+  assert.deepEqual(await events(),[['beforeinput','complex','insertText','<Kai>'],['input','complex','insertText','<Kai>']])
+  await capture()
+  await page.evaluate(()=>{
+    const otherRun=complex.querySelector('p').firstChild
+    getSelection().setBaseAndExtent(otherRun,0,otherRun,4)
+  })
+  assert.equal(await insert(),false)
+  assert.equal(await page.textContent('#complex'),'Hi Maya!Friday')
+})
+
+test('an empty editable paragraph accepts a caret with a BR placeholder',async()=>{
+  assert.deepEqual(await page.evaluate(()=>{
+    simple.innerHTML='<p><br></p>'
+    simple.focus()
+    getSelection().collapse(simple.firstChild,0)
+    return signflowTarget('target','take')
+  }),{kind:'div',replacing:0})
+  assert.equal(await insert('One'),true)
+  assert.equal(await page.innerHTML('#simple'),'<p>One</p>')
+})
+
+test('cross-run selections, nested fields and a change during beforeinput never write',async()=>{
+  assert.equal(await page.evaluate(()=>{
+    complex.focus()
+    getSelection().setBaseAndExtent(complex.firstChild,1,complex.lastChild.firstChild,1)
+    return signflowTarget('target','take')
+  }),undefined)
+  for(const child of ['<img>','<span contenteditable="false">name</span>','<b aria-label="Bcc">a</b>']){
+    await page.evaluate(child=>{complex.innerHTML='abc '+child},child)
+    assert.equal(await target('complex',0,3),undefined)
+  }
+  await page.evaluate(()=>{complex.innerHTML='abc <b>def</b>'})
+  await target('complex',0,3)
+  await page.evaluate(()=>complex.addEventListener('beforeinput',()=>{
+    const node=complex.lastChild.firstChild
+    getSelection().setBaseAndExtent(node,0,node,3)
+  }))
+  assert.equal(await insert(),false)
+  assert.equal(await insert(),false)
+  assert.equal(await page.innerHTML('#complex'),'abc <b>def</b>')
+  assert.deepEqual(await events(),[['beforeinput','complex','insertText','Kai']])
 })

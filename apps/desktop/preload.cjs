@@ -5,7 +5,6 @@ if (process.argv.includes('--signflow-bar')) {
   contextBridge.exposeInMainWorld('quickBar', {
     localLive: process.argv.includes('--signflow-local-mode'),
     ready: () => invoke('bar-ready'),
-    remember: value => invoke('bar-remember',value),
     resize: (width,height) => invoke('bar-resize',{width,height}),
     insert: text => invoke('bar-insert',text),
     close: () => ipcRenderer.send('signflow:bar-close'),
@@ -21,7 +20,7 @@ if (process.argv.includes('--signflow-bar')) {
   setCapturing: active => ipcRenderer.send('signflow:capturing',active),
   name: 'Windows',
   localLive: process.argv.includes('--signflow-local-mode'),
-  version: '0.5.0',
+  version: '0.5.1',
   target: () => invoke('target'),
   insert: text => invoke('insert', text),
   reset: () => { void invoke('reset') },

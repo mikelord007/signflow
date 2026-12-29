@@ -15,11 +15,31 @@ internal static class DesktopTargetTests {
         Check(Target.Replacement("ABC",1,1,"X\r\nY",true,25)=="AX\r\nYBC");
         Check(Target.Replacement("ABC",1,5,"X",true,25)==null);
         Check(Target.Replacement("ABC",1,1,"X\0Y",true,25)==null);
+        Check(Target.Replacement("A\ud83d\udc4bB",2,2,"X",false,25)==null);
+        Check(Target.Replacement("A\r\nB",1,2,"X",true,25)==null);
+        Check(Target.Partition("Hello Maya!", "Hello Maya!", "Hello ","Maya","!"));
+        Check(Target.Partition("A\ud83d\udc4bB", "A\ud83d\udc4bB", "A\ud83d\udc4b","","B"));
+        Check(Target.Partition("", "", "","",""));
+        Check(!Target.Partition("Hello!", "Hello!", "Hello","?","!"));
+        Check(!Target.Partition("Hello!", "Hello!\r", "Hello","","!"));
+        Check(!Target.Partition("A\uFFFCB", "A\uFFFCB", "A","\uFFFC","B"));
+        Check(!Target.Partition("ABC", "ABC", null,"","ABC"));
+        Check(Target.BrowserReplacement("Hello Maya!",6,10,"Kai")=="Hello Kai!");
+        Check(Target.BrowserReplacement("Hello Maya!",6,10,"Robert")==null);
+        Check(Target.BrowserReplacement("Hello",5,5," Maya")=="Hello Maya");
+        Check(Target.BrowserReplacement("",0,0,"First")=="First");
+        Check(Target.BrowserReplacement("Hello!",5,5," Maya")==null);
+        Check(Target.BrowserReplacement("Hello",5,5,"\nMaya")==null);
+        Check(Target.BrowserReplacement("Hello\nMaya",6,10,"Kai\nFriday")=="Hello\nKai\nFriday");
+        Check(Target.PreserveFocus(Target.Restore.Waiting,()=>false));
+        Check(!Target.PreserveFocus(Target.Restore.Changed,()=>true));
+        Check(!Target.PreserveFocus(Target.Restore.Ready,()=>false));
+        Check(Target.PreserveFocus(Target.Restore.Ready,()=>true));
         Check(!Target.Sensitive("Workshop invitation - reply"));
-        foreach (var s in new [] {"Security code","credit card","Secret","PIN","password","OTP","Payment details"}) {
+        foreach (var s in new [] {"Security code","credit card","Secret","PIN","password","OTP","Payment details","otpCode","userPIN","Pin_Code","C\u200bvv"}) {
             Check(Target.Sensitive(s));
         }
-        foreach (var hint in new [] {"To:", "&To", "To (required)", "Send to", "cc", "C&c:", "Bcc",
+        foreach (var hint in new [] {"To:", "&To", "To (required)", "Send to", "cc", "C&c:", "Bcc", "E-mail address","Email","emailAddress",
                 "B\u200bcc", "Blind carbon copy", "Recipient", "Addressees", "ToField", "MailToEdit",
                 "txtTo", "header_to_address", "inputCC", "BccRecipients", "rowBCCTextBox2", "form.cc",
                 "txtto", "toaddress", "ccinput", "mailbcc", "txtRecipientEntry", "\uff34\uff4f:"}) {
@@ -65,6 +85,14 @@ internal static class DesktopTargetTests {
             Check(Target.MultilineText(box.Handle)=="");
             box.Text="Reply\r\nThursday \u2014 \ud83d\udc4b";
             Check(Target.MultilineText(box.Handle)==box.Text);
+            box.MaxLength=200;
+            box.Select(7,8);
+            int edits=0;
+            box.TextChanged+=(sender,eventArgs)=>edits++;
+            Target.Message(box.Handle,Target.REPLACESEL,"Friday");
+            Check(Target.MultilineText(box.Handle)=="Reply\r\nFriday \u2014 \ud83d\udc4b" && edits==1);
+            box.Undo();
+            Check(Target.MultilineText(box.Handle)=="Reply\r\nThursday \u2014 \ud83d\udc4b");
             box.Text=new string('X',30001);
             Check(Target.MultilineText(box.Handle)==null);
         }
@@ -104,6 +132,6 @@ internal static class DesktopTargetTests {
             box.Undo();
             Check(Target.MultilineText(handle,true)==raw);
         }
-        Console.WriteLine("Windows field guards, placement, bounded focus wait and hidden Edit and Rich Edit replacement passed.");
+        Console.WriteLine("Windows field and browser range guards, placement, bounded focus wait and hidden Edit and Rich Edit replacement passed.");
     }
 }

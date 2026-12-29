@@ -50,7 +50,7 @@ function Privacy(){return <>
 
   <h3>When does video leave my device?</h3>
   <p>The camera preview and framing tips work on your device. Closing the preview stops the camera. {enabled?'To sign here, enter your access code.':'Live translation is unavailable on this page.'}</p>
-  <p>Live signing sends video directly to Sign-Speak for translation. SignFlow does not request microphone access. If you enable the camera shortcut on Windows, double-tapping Caps Lock can start live signing. Only start with permission from everyone in view.</p>
+  <p>Live signing sends video directly to Sign-Speak for translation. SignFlow does not request microphone access. On Windows with live signing connected, double-tapping Caps Lock in a supported field starts the camera unless you turn it off in Settings &amp; privacy. Even a canceled session can use credits. Only start with permission from everyone in view.</p>
   <p>Sign-Speak’s <a href="https://www.sign-speak.com/legal/customer">customer terms</a> allow it to use content for model training. Read its <a href="https://www.sign-speak.com/legal/privacy">privacy policy</a> before sharing. SignFlow cannot guarantee a date for deletion of provider data.</p>
   <p>SignFlow checks access, keeps session times and usage counts, and temporarily counts requests by network address. Signing video goes directly to the translation provider. If you pair a phone, SignFlow briefly relays draft and final translations to your computer. Pair only your own devices and check the names and numbers on both screens.</p>
 
@@ -70,8 +70,8 @@ function Help(){return <>
   <h2>Questions & support</h2>
   {[
     ['Can I try SignFlow without a camera?', 'Yes. Try the demo with sample translations. In Maya’s invitation, turn on context to see which time “the second one” means. Try changing the last sentence and then undoing the change.'],
-    ['How do I use the Windows shortcut?', 'Click where you want to write and tap Caps Lock twice. The first time, choose whether the shortcut can start your camera. When signing is ready, sign your message. Choose ✓ to finish and insert, or × to cancel. Open SignFlow from Start for the full editor.'],
-    ['Which text boxes work?', 'On Windows, use a standard text box or a supported rich text field. For a web page, use the Chrome extension. Click the text box, open SignFlow from the toolbar and choose Target field. If the destination changes or SignFlow cannot verify it, check the field before you copy and paste.'],
+    ['How do I use the Windows shortcut?', 'In a supported field, tap Caps Lock twice or press Ctrl + Shift + Space. With live signing connected and permitted, your camera starts immediately. Sign when the bars appear. Choose ✓ to finish and insert. Cancel with ×, Escape or the same shortcut. Open SignFlow from Start for the full editor.'],
+    ['Which text boxes work?', 'Windows supports standard text boxes, some rich text fields and plain text inputs in Chrome, Edge and Electron when their accessibility information is complete. For supported rich web editors, click the field, open the Chrome extension and choose Target field. If the destination changes or SignFlow cannot verify it, check the field before you copy and paste.'],
     ['What if I lose my place in a draft?', 'In a supported Chrome editor, choose Place cursor again. Click or move the cursor in the original draft within 15 seconds. Choose Insert here to confirm or press Esc to cancel.'],
     ['What if the question changes?', 'Share the newer message to compare the two invitations. Pick the original or the new options, then review the time before you approve the reply. In the demo, choose New message arrives to try it.'],
     ['How do I check a return policy?', 'In the practice inbox, choose Returns policy, then Use this passage. Ask how long you have for a refund or an exchange. Choose the exact sentence you want to include in your reply.'],

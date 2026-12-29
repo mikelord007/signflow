@@ -8,7 +8,7 @@ using System.Reflection;
 
 [assembly:AssemblyTitle("SignFlow")]
 [assembly:AssemblyProduct("SignFlow")]
-[assembly:AssemblyVersion("0.5.0.0")]
+[assembly:AssemblyVersion("0.5.1.0")]
 
 internal static class LiveLauncher {
     static int Fail(string message) {

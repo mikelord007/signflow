@@ -6,19 +6,20 @@ OutFile "${OUT}"
 !define ROOT "$LOCALAPPDATA\Programs\SignFlow"
 !define ENTRY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SignFlow"
 InstallDir "${ROOT}"
-VIProductVersion "0.5.0.0"
+VIProductVersion "0.5.1.0"
 VIAddVersionKey /LANG=1033 "ProductName" "SignFlow"
 VIAddVersionKey /LANG=1033 "FileDescription" "SignFlow per-user installer"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "SignFlow contributors"
-VIAddVersionKey /LANG=1033 "FileVersion" "0.5.0"
-VIAddVersionKey /LANG=1033 "ProductVersion" "0.5.0"
+VIAddVersionKey /LANG=1033 "FileVersion" "0.5.1"
+VIAddVersionKey /LANG=1033 "ProductVersion" "0.5.1"
 !include "MUI2.nsh"
 !define MUI_ICON "${STAGE}\resources\app\icon.ico"
 !define MUI_UNICON "${STAGE}\resources\app\icon.ico"
-!define MUI_WELCOMEPAGE_TEXT "SignFlow 0.5.0 is an unsigned Windows preview.$\r$\n$\r$\nIt installs for this user. If SignFlow is running, quit it from the notification area before continuing."
+!define MUI_WELCOMEPAGE_TEXT "SignFlow 0.5.1 is an unsigned Windows preview.$\r$\n$\r$\nIt installs for this user. If SignFlow is running, quit it from the notification area before continuing."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN "${ROOT}\SignFlow.exe"
+; Start always uses the existing shortcut, including the private local launcher.
+!define MUI_FINISHPAGE_TEXT "Open SignFlow from the Start menu."
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -42,9 +43,14 @@ Section "SignFlow"
   SetOutPath "${ROOT}"
   File /r "${STAGE}\*"
   WriteUninstaller "${ROOT}\Uninstall.exe"
+  ; Preserve an existing local broker shortcut when upgrading in place.
+  IfFileExists "${ROOT}\SignFlowLauncher.exe" 0 createLink
+  IfFileExists "$SMPROGRAMS\SignFlow.lnk" linkReady
+  createLink:
   CreateShortCut "$SMPROGRAMS\SignFlow.lnk" "${ROOT}\SignFlow.exe" "" "${ROOT}\resources\app\icon.ico"
+  linkReady:
   WriteRegStr HKCU "${ENTRY}" "DisplayName" "SignFlow"
-  WriteRegStr HKCU "${ENTRY}" "DisplayVersion" "0.5.0"
+  WriteRegStr HKCU "${ENTRY}" "DisplayVersion" "0.5.1"
   WriteRegStr HKCU "${ENTRY}" "Publisher" "SignFlow"
   WriteRegStr HKCU "${ENTRY}" "InstallLocation" "${ROOT}"
   WriteRegStr HKCU "${ENTRY}" "DisplayIcon" "${ROOT}\resources\app\icon.ico"

@@ -4,7 +4,7 @@ import {Live} from '../media/live'
 import {checkOutput,Provisional,restarts} from '../core/review'
 
 declare const API_ORIGIN:string
-type Phase='opening'|'idle'|'consent'|'starting'|'signing'|'finishing'|'inserting'|'review'|'error'
+type Phase='opening'|'setup'|'starting'|'signing'|'finishing'|'inserting'|'review'|'error'
 
 // Show motion across the video, not a simulated microphone level. Only a
 // small, in-memory sample of the previous frame is needed. Holding still is
@@ -39,7 +39,7 @@ function Motion({stream,live}:{stream?:MediaStream,live?:Live}){
         for(let i=x*4+1;i<data.length;i+=4*count)change+=Math.abs(previous[i]-data[i])
         const bar=wave.current.children[count-1-x] as HTMLElement
         const baseline=4+Math.round((5-Math.abs(x-5))*.7)
-        bar.style.height=Math.min(26,baseline+Math.round(change/11))+'px'
+        bar.style.height=Math.min(22,baseline+Math.round(change/11))+'px'
       }
       previous=data
     },110)
@@ -72,8 +72,6 @@ export function QuickBar(){
   const bar=window.quickBar!
   const [phase,setPhase]=useState<Phase>('opening')
   const [target,setTarget]=useState('')
-  const [consented,setConsented]=useState(false)
-  const [remember,setRemember]=useState(false)
   const [code,setCode]=useState('')
   const [message,setMessage]=useState('')
   const [text,setText]=useState('')
@@ -87,11 +85,11 @@ export function QuickBar(){
   const started=useRef(false)
   const confirmed=useRef(false)
   const commit=useRef<'ready'|'writing'|'failed'>('ready')
-  const expanded=phase==='consent'||phase==='review'||phase==='error'
+  const expanded=phase==='setup'||phase==='review'||phase==='error'
   useLayoutEffect(()=>{
     const node=root.current
     if(!node||!expanded){
-      if(phase!=='opening'&&phase!=='inserting')void bar.resize(204,58).catch(()=>{})
+      if(phase!=='opening'&&phase!=='inserting')void bar.resize(164,44).catch(()=>{})
       return
     }
     const resize=()=>{void bar.resize(356,Math.min(358,node.offsetHeight+4)).catch(()=>{})}
@@ -143,11 +141,6 @@ export function QuickBar(){
     if(bar.localLive){
       const issue=await localIssue()
       if(issue)return failed(issue)
-      if(closed.current)return
-      if(phase==='consent'&&label){
-        try{await bar.remember(remember)}
-        catch{return failed('Couldn’t save your choice. Reopen the bar to try again.')}
-      }
     }
     if(closed.current)return
     if(document.hidden)return cancel()
@@ -191,13 +184,13 @@ export function QuickBar(){
     const off=bar.onCancel(cancel)
     window.addEventListener('keydown',key)
     document.addEventListener('visibilitychange',hide)
-    void bar.ready().then(({label,autoStart,consented})=>{
+    void bar.ready().then(({label,autoStart})=>{
       if(closed.current)return
       setTarget(label)
       if(!bar.localLive&&!API_ORIGIN)return failed('Live signing isn’t connected. Open the editor to type your reply.')
-      setConsented(!!consented)
-      if(label&&autoStart&&bar.localLive)void start(label)
-      else setPhase('idle')
+      if(!autoStart)return failed('The shortcut won’t start your camera. You can turn it on in Settings & privacy.')
+      if(label&&bar.localLive)void start(label)
+      else setPhase('setup')
     }).catch(()=>failed('Couldn’t connect to SignFlow. Reopen the bar to try again.'))
     return ()=>{
       off()
@@ -222,26 +215,20 @@ export function QuickBar(){
   const cross=<button type="button" className="quickCancel" disabled={phase==='inserting'} onClick={cancel}
     aria-label="Cancel" title="Cancel (Esc)"><X/></button>
   return <main className={'quickBar '+(expanded?'quickDetail':'quickPill')} ref={root} aria-label="SignFlow">
-    {phase==='idle'?<>
-      {cross}
-      <button className="quickStart" onClick={()=>consented&&bar.localLive&&target?void start(target):setPhase('consent')}>
-        {target?'Start signing':'Sign for copy'}<span><Camera/></span>
-      </button>
-    </>:expanded?<><div className="quickHead">
-      <strong>{phase==='consent'?'Sign with your camera':phase==='review'?'Your translation':'SignFlow'}</strong>
-      {phase==='consent'&&<button className="quickEditor" aria-label="Open editor" title="Open editor" onClick={editor}><SquarePen/></button>}
+    {expanded?<><div className="quickHead">
+      <strong>{phase==='setup'?'Sign with your camera':phase==='review'?'Your translation':'SignFlow'}</strong>
+      {phase==='setup'&&<button className="quickEditor" aria-label="Open editor" title="Open editor" onClick={editor}><SquarePen/></button>}
       {cross}
     </div>
-    {phase==='consent'?<>
+    {phase==='setup'?<>
       <p className="quickTarget">{target?'Insert into '+target.replace(' - text field','').replace(' - replace ',' · Replace '):
         'Can’t insert here. You can sign and copy the text.'}</p>
-      <p>Sign-Speak translates video only and may use it for training. Signing uses credits.</p>
-      {bar.localLive?target&&<label><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/>
-        Start automatically on future shortcuts</label>:
+      <p>Sign-Speak receives video only and may use it for training. Even canceled sessions can use credits.</p>
+      {!bar.localLive&&
         <input type="password" aria-label="SignFlow access code" autoComplete="off" placeholder="SignFlow access code"
           value={code} onChange={e=>setCode(e.target.value)}/>}
       <button className="quickPrimary" disabled={!bar.localLive&&!code.trim()} onClick={()=>void start(target)}>
-        <Camera/>{target?'Start signing':'Sign for copy'}</button>
+        <Camera/>{target?'Sign with code':'Sign for copy'}</button>
     </>:<>
       <p role="status">{message}</p>
       {phase==='review'?<>

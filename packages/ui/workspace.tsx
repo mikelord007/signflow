@@ -24,17 +24,20 @@ const products=['Pine Headphones · $129.99','Cove Headphones · $159.00']
 type Interval={a:number,b:number,revision:number}
 function Settings({app,current,update}:{app:Platform,current:string,update:(v:string)=>void}){
   const [keys,setKeys]=useState('')
-  const [automatic,setAuto]=useState(false)
+  const [automatic,setAuto]=useState<boolean>()
   const [usage,setUsage]=useState('')
   const sheet=useRef<HTMLDialogElement>(null)
   async function showSettings(){
     sheet.current?.showModal()
-    if(app.autoSign)setAuto(await app.autoSign())
+    if(app.autoSign){
+      setAuto(undefined)
+      try{setAuto(await app.autoSign())}catch{notify('Couldn’t read your shortcut setting.')}
+    }
     if(app.localLive)try{
       const res=await fetch('app://signflow/api/local/status',{method:'POST',signal:AbortSignal.timeout(4000)})
       if(res.ok){
         const {remaining}=await res.json()
-        setUsage(remaining===null?'':remaining+' recordings remaining.')
+        setUsage(remaining===null?'':remaining+' live sessions remaining.')
       }else setUsage('Reopen SignFlow to reconnect.')
     }catch{setUsage('Couldn’t check your account.')}
   }
@@ -51,11 +54,11 @@ function Settings({app,current,update}:{app:Platform,current:string,update:(v:st
       <div className="sectionTitle"><h2 id="settingsTitle">Settings &amp; privacy</h2>
         <IconButton label="Close settings" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
       {app.shortcut&&<section><h3>Quick signing</h3>
-        <p>With the cursor in a text field, {current==='Double Caps Lock'?'tap Caps Lock twice':current?'press '+current:'use your shortcut'} to open the signing bar. Choose ✓ to insert or × to cancel.</p>
-        {app.autoSign&&app.localLive&&<label className="autoChoice">
-          <input type="checkbox" checked={automatic} onChange={async e=>{
+        <p>In a supported text field, {current==='Double Caps Lock'?'tap Caps Lock twice or press Ctrl + Shift + Space':current?'press '+current:'use your shortcut'} to open the signing bar. Choose ✓ to finish and insert. Cancel with ×, Escape or the same shortcut.</p>
+        {app.autoSign&&<label className="autoChoice">
+          <input type="checkbox" disabled={automatic===undefined} checked={!!automatic} onChange={async e=>{
             try{setAuto(await app.autoSign!(e.target.checked))}catch{notify('Couldn’t save your choice.')}
-          }}/>Start the camera automatically with the shortcut</label>}
+          }}/>Start live signing with the shortcut when connected</label>}
         <details><summary>Change shortcut</summary>
           <p>Use Ctrl + Shift + Space or choose a combination with Ctrl and a second modifier.</p>
           <div className="row"><input value={keys} aria-label="Global shortcut" onChange={e=>setKeys(e.target.value)}/>
@@ -64,14 +67,16 @@ function Settings({app,current,update}:{app:Platform,current:string,update:(v:st
           <p>With the default shortcut, SignFlow checks only the Caps Lock key.</p>
         </details>
         {info&&<p role="status">{info}</p>}</section>}
-      {enabled&&<section><h3>Camera &amp; usage</h3>
-        <p>Sign-Speak translates video and may use it for training. Ask everyone in view first. No audio is recorded.</p>
+      {(enabled||app.name==='Windows')&&<section><h3>Camera &amp; usage</h3>
+        <p>Live signing sends camera video to Sign-Speak for translation and possible training. Ask everyone in view first. Your microphone stays off.</p>
         <p>Live signing can use credits, even if you cancel. {usage}</p>
         {app.localLive&&<button className="link" onClick={async()=>{
-          localStorage.removeItem('signflow:camera:1')
-          if(app.autoSign)setAuto(await app.autoSign('ask'))
-          notify('You’ll be asked before signing again.')
-        }}>Ask before using the camera again</button>}
+          try{
+            if(app.autoSign)setAuto(await app.autoSign(false))
+            localStorage.removeItem('signflow:camera:1')
+            notify('The shortcut won’t start your camera. The editor will ask before signing again.')
+          }catch{notify('Couldn’t reset camera settings.')}
+        }}>Disable camera shortcuts and ask before signing in the editor</button>}
       </section>}
       <section><h3>Your data</h3><p>Drafts stay in memory. Your saved spellings and preferences stay on this device.</p>
         {enabled&&<p>Previews and replay clips stay on this device. Clearing a draft can’t delete video already shared with Sign-Speak.</p>}

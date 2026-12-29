@@ -1,5 +1,6 @@
 'use strict'
 const {app, BrowserWindow} = require('electron')
+const {once} = require('node:events')
 const {writeFileSync} = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
@@ -10,7 +11,7 @@ function finish(code, text) {
 }
 const timeout = setTimeout(() => finish(1, 'Renderer timeout'), 14000)
 app.whenReady().then(async () => {
-  const {panel, page} = configure()
+  const {panel, page, openBar} = configure()
   const wc = panel.webContents
   let issue
   wc.on('render-process-gone', (event, details) => { issue = details })
@@ -49,6 +50,38 @@ app.whenReady().then(async () => {
   assert.equal(result.origin, 'app://signflow')
   assert.equal(result.platform, 'Windows')
   assert(result.noNode && !result.target && !result.insert && result.controls > 0 && result.css > 0, JSON.stringify(result))
+  // Offline, isolated test process. No keyboard registration, field capture,
+  // media access or provider. Exercise native show and paint twice.
+  for (let attempt=0; attempt<2; attempt++) {
+    const bar=openBar()
+    assert(!bar.isFocusable()&&!bar.isVisible())
+    await once(bar,'show')
+    assert(!panel.isVisible())
+    const contents=bar.webContents
+    const first=await contents.executeJavaScript(`({
+      isolated: !!window.quickBar && !window.quickBar.localLive && !window.platform && !window.require,
+      controls: document.querySelectorAll('.quickBar button').length
+    })`)
+    assert(first.isolated && first.controls>=2, 'Bar missing controls or isolation')
+    // Inspect the compositor output in memory. DOM layout alone cannot detect
+    // a transparent first frame that stays empty until the user resizes it.
+    let painted=false
+    for(let i=0;i<30&&!painted;i++) {
+      const pixels=(await contents.capturePage()).toBitmap()
+      let dark=0,light=0
+      for(let j=0;j<pixels.length;j+=4) {
+        if(pixels[j+3]<200)continue
+        if(pixels[j+1]<50)dark++
+        if(pixels[j+1]>180)light++
+      }
+      painted=dark>500&&light>20
+      if(!painted)await new Promise(done=>setTimeout(done,50))
+    }
+    assert(painted,'Empty floating bar')
+    const hidden=once(bar,'hide')
+    await contents.executeJavaScript("document.querySelector('.quickCancel').click()")
+    await hidden
+  }
   clearTimeout(timeout)
-  finish(0, 'Hidden Electron renderer, preload and destination guards passed.')
+  finish(0, 'Electron sandbox, preload, destination guards and two visible offline bar paints passed.')
 }).catch(e => finish(1, e.stack))

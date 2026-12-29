@@ -248,12 +248,17 @@ try{
   assert.equal(await tour.count(),0,'completion should persist')
   assert.equal(await p.getByText(greeting,{exact:true}).count(),0)
 
-  // Run the actual desktop entry with a read-only fixture. Practicing the
+  // Run the actual desktop entry with an isolated settings fixture. Practicing the
   // signing bar must not start a camera or request a real field insertion.
   script=Buffer.from(await bundle(false,''))
   await p.addInitScript(()=>{
     localStorage.removeItem('signflow:tour:1')
-    window.platform={name:'Windows',localLive:true,currentShortcut:async()=> 'Double Caps Lock'}
+    let automatic=true
+    window.platform={name:'Windows',localLive:true,currentShortcut:async()=> 'Double Caps Lock',
+      shortcut:async()=>true,autoSign:async value=>{
+        if(value!==undefined)automatic=value
+        return automatic
+      }}
     window.fetch=async url=>{
       if(url!=='app://signflow/api/local/status')throw Error('Unexpected request')
       return Response.json({remaining:null,expires:Date.now()+60000})
@@ -261,6 +266,8 @@ try{
   })
   await p.reload()
   await text('Hi, I’m SignFlow.')
+  await fit()
+  assert.match(await tour.innerText(),/camera video to Sign-Speak.*microphone stays off.*credits/)
   await click('Let’s start')
   await fit()
   const preview=await button('Preview camera').boundingBox()
@@ -271,10 +278,11 @@ try{
   for(let i=0;i<4;i++)await click('Skip step')
   await fit()
   await text('Caps Lock')
-  await text('Start automatically on future shortcuts')
+  await text('Ctrl + Shift + Space')
+  assert.match(await tour.innerText(),/shortcut starts your camera immediately/)
   const pill=tour.getByRole('group',{name:'Practice signing bar'})
   const bounds=await pill.boundingBox()
-  assert(bounds&&bounds.width<=204&&bounds.height<=58)
+  assert(bounds&&bounds.width===160&&bounds.height===40)
   await button('Cancel sample').press('Enter')
   await text('Canceled. Your reply is empty.')
   assert.equal(await tour.getByLabel('Reply').inputValue(),'')
@@ -286,6 +294,19 @@ try{
   await next()
   await click('Open editor')
   await closed()
+  const settings=p.getByRole('button',{name:'Settings & privacy'})
+  await settings.click()
+  const option=p.getByRole('checkbox',{name:'Start live signing with the shortcut when connected'})
+  assert(await option.isChecked())
+  assert.match(await p.getByRole('dialog').innerText(),/camera video to Sign-Speak.*training.*microphone stays off/)
+  await option.uncheck()
+  await p.getByRole('button',{name:'Close settings'}).click()
+  await settings.click()
+  assert.equal(await option.isChecked(),false)
+  await option.check()
+  await p.getByRole('button',{name:/Disable camera shortcuts/}).click()
+  assert.equal(await option.isChecked(),false)
+  assert.equal(await p.evaluate(()=>fixture.tracks.length),0)
   assert.deepEqual(errors,[])
   console.log('Chrome '+browser.version()+': first-visit tour, skip/reopen, all lessons, synthetic camera, cleanup, narrow layout and Windows practice bar passed.')
 }finally{await browser.close()}

@@ -22,7 +22,7 @@ $expected = @('app.js','camera.html','camera.js','icon16.png','icon32.png','icon
     'index.html','inter.woff2','licenses.txt','manifest.json','platform.js','style.css','target.js','form.js','worker.js')
 foreach ($folder in $work,$verified,$release) {
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
-    if ((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    if ((Get-Item -Force -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint) {
         throw "Refusing to package through a linked directory $folder"
     }
 }
@@ -47,7 +47,7 @@ try {
             $entry.LastWriteTime = [DateTimeOffset]'2000-01-01T00:00:00+00:00'
             $outputStream = $entry.Open()
             try {
-                $bytes = [IO.File]::ReadAllBytes("$dist\$name")
+                $bytes = [IO.File]::ReadAllBytes((Join-Path $dist $name))
                 $outputStream.Write($bytes,0,$bytes.Length)
             } finally { $outputStream.Dispose() }
         }

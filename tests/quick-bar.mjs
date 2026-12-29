@@ -28,8 +28,8 @@ async function fixture(){
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-function install({label,autoStart,localLive,remaining,accepted,consented}){
-  const calls=window.calls={starts:0,stops:0,insert:[],copy:[],close:0,remember:[],editor:0,unexpected:[]}
+function install({label,autoStart,localLive,remaining,accepted,holdStatus,denied}){
+  const calls=window.calls={starts:0,stops:0,insert:[],copy:[],close:0,editor:0,unexpected:[]}
   Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{calls.copy.push(text)}}})
   Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>{calls.unexpected.push('camera');throw Error()}}})
   window.fetch=async(url,init)=>{
@@ -37,11 +37,11 @@ function install({label,autoStart,localLive,remaining,accepted,consented}){
       calls.unexpected.push('network')
       throw Error()
     }
+    if(holdStatus)await new Promise(done=>{window.resume=done})
     return Response.json({remaining,expires:Date.now()+100000})
   }
   window.quickBar={
-    localLive,ready:async()=>({label,autoStart,consented}),resize:window.fit,
-    remember:async value=>{calls.remember.push(value)},
+    localLive,ready:async()=>({label,autoStart}),resize:window.fit,
     insert:async text=>{calls.insert.push(text);return accepted},
     close:()=>{calls.close++},editor:()=>{calls.editor++},
     onCancel:callback=>{window.dismiss=callback;return ()=>{window.dismiss=null}}
@@ -51,6 +51,7 @@ function install({label,autoStart,localLive,remaining,accepted,consented}){
     async start(origin,code){
       if(origin!=='app://signflow'||code!=='local')calls.unexpected.push('configuration')
       calls.starts++
+      if(denied)return this.hooks.failed('Camera access denied. Check camera permissions.')
       const canvas=document.createElement('canvas')
       canvas.width=160;canvas.height=120
       const ctx=canvas.getContext('2d')
@@ -90,7 +91,8 @@ async function open(options={}){
     assert.deepEqual((await calls()).unexpected,[])
     await page.close()
   }
-  page=await browser.newPage({viewport:{width:204,height:58},serviceWorkers:'block',reducedMotion:'reduce'})
+  page=await browser.newPage({viewport:{width:166,height:46},
+    deviceScaleFactor:options.scale||1,serviceWorkers:'block',reducedMotion:options.motion?'no-preference':'reduce'})
   page.setDefaultTimeout(4000)
   page.on('pageerror',e=>errors.push(e.name))
   await page.route('**/*',route=>{errors.push('network');return route.abort()})
@@ -110,27 +112,32 @@ const final=()=>page.evaluate(value=>camera.final(value),text)
 const cameraOff=async()=>assert.equal(await page.evaluate(()=>camera.stream.active),false)
 async function compact(){
   await button(finish).waitFor()
-  await page.waitForFunction(()=>innerWidth===204&&innerHeight===58&&window.calls.starts>0&&document.querySelector('.quickFinish:enabled'))
+  await page.waitForFunction(()=>innerWidth===164&&innerHeight===44&&window.calls.starts>0&&document.querySelector('.quickFinish:enabled'))
   assert.equal((await calls()).starts,1)
+  assert.equal(await button('Start signing').count(),0)
+  assert.equal(await page.getByRole('checkbox').count(),0)
+  assert.deepEqual(await page.locator('.quickPill').boundingBox(),{x:2,y:2,width:160,height:40})
   for(const name of ['Cancel',finish]){
     const r=await button(name).boundingBox()
-    assert(r&&r.width>=32&&r.height>=32&&r.x>=0&&r.y>=0&&r.x+r.width<=204&&r.y+r.height<=58)
+    assert(r&&r.width>=32&&r.height>=32&&r.x>=0&&r.y>=0&&r.x+r.width<=164&&r.y+r.height<=44)
   }
 }
 try{
-  await open({autoStart:false})
-  await button('Start signing').waitFor()
-  assert.equal(await page.evaluate(()=>innerHeight),58)
+  // A slow broker must leave a visible, cancelable first frame. A late
+  // response must never request the camera after the shortcut was canceled.
+  await open({holdStatus:true})
+  await page.waitForFunction(()=>window.resume&&innerWidth===164)
+  await page.getByText('Starting…').waitFor()
+  assert(await button(finish).isDisabled())
+  await click('Cancel')
+  await page.evaluate(()=>window.resume())
+  await page.evaluate(()=>new Promise(requestAnimationFrame))
   assert.equal((await calls()).starts,0)
-  await click('Start signing')
-  const optIn=page.getByRole('checkbox',{name:'Start automatically on future shortcuts'})
-  assert.equal(await optIn.isChecked(),false)
-  assert.match(await page.innerText('body'),/Sign-Speak/)
-  assert.equal((await calls()).starts,0)
-  await optIn.check()
-  await click('Start signing')
+  assert.equal((await calls()).close,1)
+
+  await open({motion:true})
   await compact()
-  assert.deepEqual((await calls()).remember,[true])
+  assert.equal(await page.locator('.quickWave i').first().evaluate(el=>getComputedStyle(el).animationName),'signingPulse')
   await page.waitForFunction(()=>[...document.querySelectorAll('.quickWave i')].some(el=>parseInt(el.style.height)>8))
   await page.evaluate(()=>camera.hooks.delta('Provisional text','sample'))
   await button(finish).evaluate(b=>{b.click();b.click()})
@@ -143,11 +150,28 @@ try{
   assert.deepEqual((await calls()).insert,[text])
   assert.deepEqual((await calls()).copy,[])
 
-  await open({autoStart:false,consented:true})
-  await click('Start signing')
-  await compact()
-  await click('Cancel')
-  await cameraOff()
+  await open({autoStart:false})
+  await button('Open editor').waitFor()
+  assert.match(await page.innerText('body'),/shortcut won’t start your camera/)
+  assert.equal((await calls()).starts,0)
+  assert.equal(await button('Start signing').count(),0)
+  await click('Open editor')
+  assert.equal((await calls()).editor,1)
+
+  await open({denied:true})
+  await button('Open editor').waitFor()
+  assert.match(await page.innerText('body'),/Camera access denied/)
+  assert.equal((await calls()).starts,1)
+  assert.deepEqual((await calls()).insert,[])
+
+  for(const scale of [1.25,1.5,2]){
+    await open({scale})
+    await compact()
+    await page.keyboard.press('Tab')
+    assert(await button('Cancel').evaluate(el=>el.matches(':focus-visible')&&getComputedStyle(el).outlineStyle==='solid'))
+    await click('Cancel')
+    await cameraOff()
+  }
   for(const action of ['cross','external','pending','escape']){
     await open()
     await compact()
@@ -176,7 +200,6 @@ try{
 
   await open({label:''})
   await button('Sign for copy').waitFor()
-  await click('Sign for copy')
   await page.locator('.quickDetail').waitFor()
   assert.equal((await calls()).starts,0)
   await click('Sign for copy')
@@ -218,5 +241,5 @@ try{
     assert.deepEqual((await calls()).unexpected,[])
   }
   assert.deepEqual(errors,[])
-  console.log('Quick bar consent, automatic start, compact controls, cancellation, one insert, late results, Copy and offline guards passed.')
+  console.log('Quick bar automatic start, opt-out, scaled controls, camera errors, cancellation, one insert, late results, Copy and offline guards passed.')
 }finally{await browser.close()}

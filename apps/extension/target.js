@@ -45,13 +45,14 @@
     const names=[
       ...['autocomplete','name','id','placeholder','aria-label','type','title','aria-description','data-placeholder','data-field','data-testid'].map(k=>el.getAttribute(k)),
       ...Array.from(el.labels||[],l=>l.textContent), ...labelledBy
-    ].filter(Boolean).map(s=>s.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/_/g,' ').trim())
+    ].filter(Boolean).map(s=>s.normalize('NFKC').replace(/[&\p{Cf}]/gu,'')
+      .replace(/([a-z])([A-Z])/g,'$1 $2').replace(/_/g,' ').trim())
     // Recipient rows can be ordinary text boxes or editable chips. Never
     // accept a recipient, even if its role changes after the initial target.
     if(el.closest('[role=combobox],[role=listbox],[data-recipient-field],[autocomplete~=email i]')||
-      names.some(s=>/^(?:to\b|send[\s-]+to\b)|\b(?:b?cc|recipients?|addressees?|e-?mail address)\b|(?:^|[-\s])to(?:$|[-\s]?(?:field|input|address|box|recipients?)\b)/i.test(s)))return true
+      names.some(s=>/^(?:to\b|send[\s-]+to\b)|\b(?:b?cc|recipients?|addressees?|e-?mail(?: address|$)|blind (?:carbon )?copy)\b|(?:^|[-\s])to(?:$|[-\s]?(?:field|input|address|box|recipients?)\b)/i.test(s)))return true
     const hints=names.join(' ')
-    return /pass(word|code)?|cc[- ]|credit|debit|card|cvc|cvv|csc|payment|account|routing|bank|token|secret|one.time|otp|\bpin\b|security|social.security|ssn|verification|billing/i.test(hints)
+    return /pass(word|code)?|cc[- ]|credit|debit|card|cvc|cvv|csc|payment|account|routing|bank|token|secret|one.?time|otp|\bpin\b|security|social.security|ssn|verification|billing/i.test(hints)
   }
   function read(el){
     if(sensitive(el))return
@@ -61,21 +62,24 @@
     if(simpleComposer(el)){
       const s=getSelection()
       if(s.rangeCount!==1)return
-      const r=s.getRangeAt(0)
-      if(r.startContainer!==textNode(el)||r.endContainer!==r.startContainer)return
-      return {value:el.textContent,a:r.startOffset,b:r.endOffset,rich:true}
+      const r=s.getRangeAt(0),node=r.startContainer
+      // Edit one run in place. Never reconstruct a rich composer from its
+      // textContent or allow a selection across differently formatted runs.
+      if(!el.contains(node)||node!==r.endContainer)return
+      if(node.nodeType!==Node.TEXT_NODE&&
+         (node.nodeType!==Node.ELEMENT_NODE||node.nodeName==='BR'||!r.collapsed||r.startOffset!==0||node.childNodes.length>1||
+          (node.firstChild&&node.firstChild.nodeName!=='BR')))return
+      return {value:el.textContent,a:r.startOffset,b:r.endOffset,rich:true,node}
     }
   }
-  function textNode(el){
-    if(!el.childNodes.length)return el
-    if(el.childNodes.length!==1)return
-    const child=el.firstChild
-    if(child.nodeType===Node.TEXT_NODE)return child
-    if(child.matches?.('p,div')&&!child.hasAttribute('contenteditable')&&child.childNodes.length===1&&
-       child.firstChild.nodeType===Node.TEXT_NODE&&!sensitive(child))return child.firstChild
-  }
   function simpleComposer(el){
-    return el.isContentEditable && !el.parentElement?.isContentEditable && !!textNode(el)
+    if(!el.isContentEditable||el.parentElement?.isContentEditable)return false
+    // Exclude nested editors, interactive controls and embedded objects.
+    for(const child of el.querySelectorAll('*')){
+      if(!child.matches('p,div,span,b,strong,i,em,u,s,br')||
+         child.matches('[contenteditable],[role],[tabindex]')||sensitive(child))return false
+    }
+    return true
   }
   function forget(){
     if(!saved)return
@@ -94,7 +98,7 @@
     const s=getSelection()
     if(document.activeElement!==saved.el||s.rangeCount!==1)return false
     const r=s.getRangeAt(0)
-    return r.startContainer===textNode(saved.el)&&r.endContainer===r.startContainer&&
+    return r.startContainer===saved.range.node&&r.endContainer===r.startContainer&&
       r.startOffset===saved.range.a&&r.endOffset===saved.range.b
   }
   // Only listen for placement gestures during an explicitly opened window.
@@ -188,7 +192,7 @@
     }
     if(action!=='insert'||!saved||saved.id!==id||!text||saved.mode==='waiting'||saved.mode==='lost')return false
     const {range,url,observer}=saved
-    const {a,b,value,rich}=range
+    const {a,b,value,rich,node}=range
     if(rich){
       if(!sameComposer()){forget();return false}
       if(!sameRange()){
@@ -197,23 +201,27 @@
         return false
       }
     }
-    const unchanged=()=>saved?.el===el && document.activeElement===el && el.isConnected &&
-      [...saved.sources].every(id=>sameSource(id,el)) &&
-      !observer.takeRecords().length && location.href===url && (!rich||sameComposer()) && JSON.stringify(read(el))===JSON.stringify(range)
+    function unchanged(){
+      if(saved?.el!==el||document.activeElement!==el||!el.isConnected||
+         ![...saved.sources].every(id=>sameSource(id,el))||
+         observer.takeRecords().length||location.href!==url)return false
+      const current=read(el)
+      return current&&current.node===node&&current.value===value&&current.a===a&&current.b===b
+    }
     if(!unchanged()||(el.localName==='input'&&/[\r\n]/.test(text))){forget();return false}
-    const next=value.slice(0,a)+text+value.slice(b)
+    const original=rich?node.textContent:value
+    const next=original.slice(0,a)+text+original.slice(b)
     if(el.maxLength>=0&&next.length>el.maxLength){forget();return false}
     const args={bubbles:true,composed:true,inputType:'insertText',data:text}
     if(!el.dispatchEvent(new InputEvent('beforeinput',{...args,cancelable:true}))||!unchanged()){forget();return false}
     forget()
     if(rich){
-      const node=textNode(el)
       node.textContent=next
-      getSelection().collapse(node===el?el.firstChild:node,a+text.length)
+      getSelection().collapse(node.nodeType===Node.TEXT_NODE?node:node.firstChild,a+text.length)
     }else{
       el.setRangeText(text,a,b,'end')
     }
     el.dispatchEvent(new InputEvent('input',args))
-    return el.isConnected && (rich?el.textContent:el.value)===next
+    return el.isConnected && (rich?el.contains(node)&&node.textContent===next:el.value===next)
   }
 })()
