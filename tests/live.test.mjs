@@ -193,7 +193,7 @@ test('a manual take uses camera-only consent, audio-first SDP, admission, interi
   assert.equal(offer.body,'offer')
   f.channel.open()
   f.channel.emit('session.waiting',{queue_position:3})
-  assert.match(f.status.at(-1),/queue 3/)
+  assert.equal(f.status.at(-1),'Loading…')
   f.channel.emit('slr.transcript.done',{item_id:'ignored',text:'early'})
   assert.deepEqual(f.sent,[])
   f.channel.emit('session.admitted')
@@ -241,25 +241,26 @@ test('an immediately active session starts once even if admission is repeated',a
   assert.deepEqual(f.errors,[])
 })
 
-test('a waiting session shows queue status and does not sign until admitted',async t=>{
+test('a waiting session shows only loading and does not sign until admitted',async t=>{
   const f=mockTake(t)
   await f.start()
   f.channel.emit('session.created',{session:{status:'waiting'}})
   f.channel.open()
-  assert.equal(f.status.at(-1),'Waiting in queue')
+  assert.equal(f.status.at(-1),'Loading…')
   f.channel.emit('session.created',{session:{status:'waiting',queue_position:0}})
-  assert.equal(f.status.at(-1),'Waiting in queue 0')
+  assert.equal(f.status.at(-1),'Loading…')
   f.channel.emit('session.waiting',{queue_position:'untrusted'})
-  assert.equal(f.status.at(-1),'Waiting in queue')
+  assert.equal(f.status.at(-1),'Loading…')
   f.channel.emit('session.waiting',{queue_position:2})
-  assert.equal(f.status.at(-1),'Waiting in queue 2')
+  assert.equal(f.status.filter(s=>s==='Loading…').length,1)
+  assert.equal(f.status.at(-1),'Loading…')
   assert.deepEqual(f.sent,[])
   f.channel.emit('session.admitted',{session:{status:'active'}})
   assert.deepEqual(f.sent.map(m=>m.type),['slr.start'])
   f.take.cancel()
 })
 
-test('a provider queue that outlasts setup reports the queue and releases the take', async t=>{
+test('a provider queue that outlasts setup explains the timeout and releases the take', async t=>{
   t.mock.timers.enable({apis:['setTimeout']})
   const f=mockTake(t)
   await f.start()
@@ -267,14 +268,14 @@ test('a provider queue that outlasts setup reports the queue and releases the ta
   f.channel.emit('session.created',{session:{status:'waiting'}})
   t.mock.timers.tick(60000)
   f.channel.emit('session.admitted')
-  assert.match(f.errors[0],/queue timed out/)
+  assert.match(f.errors[0],/too long to load/)
   assert.deepEqual(f.sent,[])
   assert.equal(f.track.stops,1)
   assert.deepEqual(f.requests.slice(2).map(r=>r.url),[calls+'/call_1',origin+'/api/session/release'])
 })
 
 for(const [reason,message] of [
-  ['waiting_timeout',/queue timed out/],['quota_exceeded',/usage limit/],['expired',/expired/],
+  ['waiting_timeout',/too long to load/],['quota_exceeded',/usage limit/],['expired',/expired/],
   ['worker_error',/interrupted/],['hung_up',/ended/]
 ]){
   test('session.ended '+reason+' releases the camera and lease exactly once',async t=>{

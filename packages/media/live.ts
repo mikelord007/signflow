@@ -7,7 +7,7 @@ const errors:Record<string,string>={
   provider:'Sign-Speak couldn’t start live signing. Check your account access.',
   unavailable:'Live signing is unavailable. Check your internet connection.',
   quota_exceeded:'You’ve reached the Sign-Speak usage limit.',insufficient_credits:'You’re out of Sign-Speak credits.',
-  waiting_timeout:'The queue timed out. Try again later.',session_expired:'Your session expired. Start signing again.',
+  waiting_timeout:'Signing took too long to load. Try again later.',session_expired:'Your session expired. Start signing again.',
   worker_error:'Translation was interrupted. Try again.',hung_up:'Your session ended. Start signing again.',
   rate_limited:'Too many attempts. Wait a minute and try again.',NotAllowedError:'Camera access denied. Check camera permissions.',
   NotFoundError:'No camera found. Connect a camera and try again.',NotReadableError:'Camera unavailable. Close other camera apps and try again.',
@@ -218,9 +218,8 @@ export class Live {
       }
       const initial=m.type==='session.created'?m.session?.status:undefined
       if(this.state==='setup'&&!this.admitted&&(initial==='waiting'||m.type==='session.waiting')){
+        if(!this.queued)this.hooks.status('Loading…')
         this.queued=true
-        const position=m.queue_position??m.session?.queue_position
-        this.hooks.status('Waiting in queue'+(Number.isSafeInteger(position)&&position>=0?' '+position:''))
       }
       if(initial==='active'||m.type==='session.admitted'){this.admitted=true;this.queued=false;this.begin()}
       if(m.type==='slr.stopped'&&this.state==='finishing'&&!this.attempted&&this.stopEvent&&

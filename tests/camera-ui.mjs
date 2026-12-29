@@ -94,7 +94,8 @@ try {
   const final=text=>emit('slr.transcript.done',text)
   async function start(name='Start signing'){
     await click(name)
-    await status('queue 2')
+    await status('Loading…')
+    assert.doesNotMatch(await p.locator('.capture').innerText(),/queue/i)
     assert.ok(await button('Finish').isDisabled())
     await p.waitForFunction(()=>document.querySelector('video')?.srcObject?.active)
     await emit('session.admitted')

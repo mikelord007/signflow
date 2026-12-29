@@ -195,7 +195,7 @@ try{
   // response must never request the camera after the shortcut was canceled.
   await open({holdStatus:true})
   await page.waitForFunction(()=>window.resume&&innerWidth===164)
-  await page.getByText('Starting…').waitFor()
+  await page.getByText('Loading…').waitFor()
   assert(await button(finish).isDisabled())
   await appearance('rgb(71, 74, 81)')
   await page.evaluate(()=>window.repeat())
@@ -209,13 +209,12 @@ try{
   await open({holdAdmission:true,scale:1.25,sounds:true})
   await page.getByText('Camera…').waitFor()
   const status=value=>page.evaluate(s=>camera.hooks.status(s),value)
-  for(const [event,label] of [
-    ['Starting live signing','Session…'],['Preparing video','Video setup…'],
-    ['Connecting to Sign-Speak','Sign-Speak…'],['Waiting in queue','In queue'],
-    ['Waiting in queue 12345','Queue #12345'],['Waiting in queue 2','Queue #2'],['Waiting in queue 0','Queue #0']
-  ]){
+  for(const event of ['Starting live signing','Preparing video','Connecting to Sign-Speak','Loading…']){
     await status(event)
-    await page.getByText(label,{exact:true}).waitFor()
+    await page.getByText('Loading…',{exact:true}).waitFor()
+    const state=page.getByRole('status')
+    assert.equal(await state.getAttribute('aria-label'),'Loading… Wait for “Sign now”.')
+    assert.doesNotMatch(await state.innerText(),/queue|#|Sign-Speak/i)
     assert.equal(await page.locator('.quickWave').isVisible(),false)
     assert(await button(finish).isDisabled())
     const box=await page.locator('.quickState').boundingBox()
@@ -241,8 +240,8 @@ try{
   assert.deepEqual((await calls()).cues,[46,161,73])
   await open({holdAdmission:true})
   await page.getByText('Camera…').waitFor()
-  await status('Waiting in queue 3')
-  await page.getByText('Queue #3').waitFor()
+  await status('Loading…')
+  await page.getByText('Loading…').waitFor()
   await page.evaluate(()=>window.repeat())
   assert.equal((await calls()).close,1)
   await cameraOff()

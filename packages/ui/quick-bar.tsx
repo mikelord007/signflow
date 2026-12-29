@@ -57,8 +57,7 @@ function Motion({stream,live}:{stream?:MediaStream,live?:Live}){
   </>
 }
 
-// Show elapsed time, never a predicted wait. A queue position is available
-// only when Sign-Speak supplies it and may change during the same session.
+// Elapsed since activation, never a prediction.
 function WaitTime(){
   const [seconds,setSeconds]=useState(0)
   useEffect(()=>{
@@ -67,18 +66,6 @@ function WaitTime(){
     return ()=>clearInterval(timer)
   },[])
   return <span aria-hidden="true" className="quickWait">Wait · {seconds}s</span>
-}
-
-function stage(status:string){
-  if(status.startsWith('Waiting in queue')){
-    const position=/^Waiting in queue (\d{1,5})$/.exec(status)?.[1]
-    return position?'Queue #'+position:'In queue'
-  }
-  if(status==='Waiting for camera permission')return 'Camera…'
-  if(status==='Starting live signing')return 'Session…'
-  if(status==='Preparing video')return 'Video setup…'
-  if(status==='Connecting to Sign-Speak')return 'Sign-Speak…'
-  return 'Starting…'
 }
 
 async function localIssue(){
@@ -296,8 +283,8 @@ export function QuickBar(){
   const waiting=phase==='starting'||phase==='opening'
   const processing=phase==='finishing'||phase==='inserting'
   const status=phase==='signing'?'Sign now':phase==='finishing'?'Translating…':
-    phase==='inserting'?'Inserting…':stage(message)
-  const description=waiting?(message||status)+'. Wait for “Sign now”.':
+    phase==='inserting'?'Inserting…':message==='Waiting for camera permission'?'Camera…':'Loading…'
+  const description=waiting?status+' Wait for “Sign now”.':
     phase==='signing'&&target?status+' · '+target:status
   const cross=<button type="button" className="quickCancel" disabled={phase==='inserting'} onClick={cancel}
     aria-label="Cancel" title="Cancel (Esc)"><X/></button>

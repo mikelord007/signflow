@@ -2,7 +2,7 @@
 
 Launch **SignFlow** from Start. Double-tap **Caps Lock** or press **Ctrl+Shift+Space**. With local live signing enabled and permitted, the camera starts even if there’s no active text box. To insert directly, put the caret in a field or select text before using the shortcut.
 
-SignFlow can load the bar in advance. It keeps the camera off and uses no recognition credits while idle. Wait for **Sign now**. The bar shows the current step and seconds elapsed. A queue means Sign-Speak has received the request and is waiting for capacity. A number appears if the service supplies a position. Staying in the queue keeps that session open. Canceling and starting again can use another credit.
+SignFlow can load the bar in advance. It keeps the camera off and uses no recognition credits while idle. Wait for **Sign now**. The bar shows **Loading…** and elapsed time until the connection is ready. Canceling and starting again can use another credit.
 
 | What you see | What you hear | What to do |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ Canceling also plays the lower tick. To mute all three cues, clear **Play sounds
 **Live signing sends video to Sign-Speak**, which may use it for training. The microphone stays off. For faster startup, SignFlow requests a session while the camera opens. A canceled take or failed camera can still use credits. Get permission from everyone in view. Turn off **Start live signing with the shortcut when connected** in **Settings & privacy** to disable camera shortcuts. The editor still has independent camera controls.
 
 - While signing, repeat the shortcut or choose **✓** once to stop recording and accept the translation. A questionable result or an automatic timeout can require review. Check the text before choosing **Insert text**.
-- Choose **×** or press **Escape** to cancel before insertion. Repeating the shortcut while still connecting or queued also cancels. Repeating while the take is finishing does nothing. Cancellation cannot undo an edit that already started.
+- Choose **×** or press **Escape** to cancel before insertion. Repeating the shortcut while still loading also cancels. Repeating while the take is finishing does nothing. Cancellation cannot undo an edit that already started.
 - Right-click the bar and choose **Open editor** to stop quick signing and use the editor. The compact controls respond to the pointer while the original field keeps keyboard focus. Review and Copy can take focus.
 - If you started without a field, leave the translation open. Click the intended text box and press **Alt+Shift+Z**. SignFlow checks the new field and attempts a single insertion. Use **Copy text** if the shortcut is taken or the field can’t be verified. Closing the bar discards the pending text. An offline installation can use the editor. A hosted connection requires an access code.
 
