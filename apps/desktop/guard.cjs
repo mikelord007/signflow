@@ -79,4 +79,12 @@ function dockPanel(panel,work,field) {
   return candidates[0]
 }
 
-module.exports = {shortcutName, safeText, doubleCaps, parseTarget, canDock, dockPanel}
+// Use the monitor work area (DIPs), leaving room above the taskbar.
+function barBounds(work, width, height) {
+  if (!rectangle(work) || !Number.isFinite(width) || !Number.isFinite(height)) return
+  const w=Math.min(work.width,Math.max(190,Math.min(450,Math.ceil(width))))
+  const h=Math.min(work.height,Math.max(54,Math.min(360,Math.ceil(height))))
+  return {x:work.x+Math.floor((work.width-w)/2), y:work.y+Math.max(0,work.height-h-18), width:w, height:h}
+}
+
+module.exports = {barBounds, shortcutName, safeText, doubleCaps, parseTarget, canDock, dockPanel}

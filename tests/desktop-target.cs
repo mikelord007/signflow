@@ -55,6 +55,12 @@ internal static class DesktopTargetTests {
         Check(Target.SupportedRole(ControlType.Document,4));
         Check(!Target.SupportedRole(ControlType.Document,0));
         Check(!Target.SupportedRole(ControlType.Pane,4));
+        foreach (var cls in new [] {"RichEdit20W","RICHEDIT50W","RichEditD2DPT","RichEditD2D","WindowsForms10.RichEdit20W.app.0.test"})
+            Check(Target.RichEdit(cls));
+        foreach (var cls in new [] {"RichEdit","RichEdit20A","Edit","RichEdit50W.foo","FakeRichEditD2DPT","Chrome_RenderWidgetHostHWND"})
+            Check(!Target.RichEdit(cls));
+        Check(Target.Replacement(new string('A',29998),0,0,"B\r",true,32000,true)==null);
+        Check(Target.Replacement(new string('A',29997),0,0,"B\r",true,32000,true)!=null);
         using (var box=new TextBox {Multiline=true}) {
             Check(Target.MultilineText(box.Handle)=="");
             box.Text="Reply\r\nThursday \u2014 \ud83d\udc4b";
@@ -78,6 +84,26 @@ internal static class DesktopTargetTests {
             field.Undo();
             Check(field.Text=="ABC");
         }
-        Console.WriteLine("Windows field guards, placement, bounded focus wait and hidden Edit replacement passed.");
+        using (var box=new RichTextBox()) {
+            box.Text="Hello\r\nTom \ud83d\udc4b";
+            box.MaxLength=200;
+            box.Select(6,3);
+            var handle=box.Handle;
+            Check(Target.Message(handle,Target.GETPASSWORDCHAR,null)==0);
+            var raw=Target.MultilineText(handle,true);
+            Check(raw=="Hello\rTom \ud83d\udc4b");
+            var selection=Target.Message(handle,Target.GETSEL,null);
+            Check(selection==0x00090006);
+            var expected=Target.Replacement(raw,(int)(selection&65535),(int)(selection>>16),"Maya\rThursday",true,
+                Target.Message(handle,Target.GETLIMITTEXT,null),true);
+            Check(expected=="Hello\rMaya\rThursday \ud83d\udc4b");
+            int keys=0;
+            box.KeyDown+=(sender,eventArgs)=>keys++;
+            Target.Message(handle,Target.REPLACESEL,"Maya\rThursday");
+            Check(Target.MultilineText(handle,true)==expected && keys==0);
+            box.Undo();
+            Check(Target.MultilineText(handle,true)==raw);
+        }
+        Console.WriteLine("Windows field guards, placement, bounded focus wait and hidden Edit and Rich Edit replacement passed.");
     }
 }

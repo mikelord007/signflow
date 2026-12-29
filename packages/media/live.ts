@@ -1,27 +1,28 @@
 const base='https://api.sign-speak.com/v1'
 const errors:Record<string,string>={
-  budget:'Take allowance exhausted.',busy:'A take is reserved. Try again in about two minutes.',
-  access:'Check your SignFlow access code.',origin:'This client is not registered.',
-  configuration:'Live recognition is not configured.',contract:'SignFlow received an invalid session. Check the Sign-Speak integration.',
-  provider:'Sign-Speak declined the session request. Check the provider key and account.',
-  unavailable:'SignFlow could not obtain a session. Check the connection to Sign-Speak.',
-  quota_exceeded:'Sign-Speak quota reached.',insufficient_credits:'Sign-Speak credits exhausted.',
-  waiting_timeout:'The queue timed out. Start a new take.',session_expired:'The session expired. Start a new take.',
-  worker_error:'Recognition service interrupted. Try again.',hung_up:'The session ended. Start a new take.',
-  rate_limited:'Too many requests. Wait before retrying.',NotAllowedError:'Camera access denied. Check camera permissions.',
-  NotFoundError:'No camera found.',NotReadableError:'Camera unavailable or in use.',
-  TimeoutError:'Connection timed out.',AbortError:'Take canceled.'
+  budget:'You’ve reached your live signing limit.',busy:'Another signing session is active. Try again in two minutes.',
+  access:'Check your SignFlow access code.',origin:'Live signing isn’t available here. Open SignFlow to continue.',
+  configuration:'Live signing isn’t connected. You can still type your reply.',
+  contract:'SignFlow couldn’t start live signing. Reopen SignFlow and try again.',
+  provider:'Sign-Speak couldn’t start live signing. Check your account access.',
+  unavailable:'Live signing is unavailable. Check your internet connection.',
+  quota_exceeded:'You’ve reached the Sign-Speak usage limit.',insufficient_credits:'You’re out of Sign-Speak credits.',
+  waiting_timeout:'The queue timed out. Try again later.',session_expired:'Your session expired. Start signing again.',
+  worker_error:'Translation was interrupted. Try again.',hung_up:'Your session ended. Start signing again.',
+  rate_limited:'Too many attempts. Wait a minute and try again.',NotAllowedError:'Camera access denied. Check camera permissions.',
+  NotFoundError:'No camera found. Connect a camera and try again.',NotReadableError:'Camera unavailable. Close other camera apps and try again.',
+  TimeoutError:'Connection timed out. Check your internet connection.',AbortError:'Signing canceled.'
 }
 // Show only the failed step. Exceptions and response bodies can contain private
 // credentials, candidate addresses or the full session description.
 const setupFailures={
-  camera:'Could not open the camera. Check it with the local framing preview.',
-  session:'Could not reach the SignFlow session service.',
-  ice:'WebRTC could not use the ICE server settings supplied by Sign-Speak.',
-  offer:'WebRTC could not prepare the video connection.',
-  call:'Could not reach the Sign-Speak call service. Check network access.',
-  answer:'WebRTC could not use the connection details returned by Sign-Speak.',
-  admission:'The Sign-Speak connection did not open. Check that WebRTC is allowed on this network.'
+  camera:'Couldn’t open your camera. Check camera access and try again.',
+  session:'Couldn’t reach SignFlow. Check your internet connection.',
+  ice:'Couldn’t connect the camera. Reopen SignFlow and try again.',
+  offer:'Couldn’t start video. Check your camera and try again.',
+  call:'Couldn’t reach Sign-Speak. Check your internet connection.',
+  answer:'Couldn’t connect video to Sign-Speak. Try again in a moment.',
+  admission:'Couldn’t connect to live signing. Check your internet connection.'
 }
 export type Segment={start:number,end:number,text:string}
 export type Turn={text:string,itemId:string,segments?:Segment[]}
@@ -87,7 +88,7 @@ export class Live {
     this.media=stream
     const [track]=stream.getVideoTracks()
     if(!track||track.readyState==='ended')throw Error()
-    track.onended=()=>{if(this.media===stream)this.fail('Camera disconnected.')}
+    track.onended=()=>{if(this.media===stream)this.fail('Camera disconnected. Reconnect it and try again.')}
     this.hooks.preview(stream)
     return track
   }
@@ -120,7 +121,7 @@ export class Live {
     // A failed continuation must not erase an already finalized utterance.
     // Explicit cancellation goes directly to cancel() and discards everything.
     if(this.first?.final||this.second){
-      this.complete(this.first?.final?[this.first.final]:[this.second!],msg+' Kept the completed turn.')
+      this.complete(this.first?.final?[this.first.final]:[this.second!],msg+' Your completed translation is still here.')
       return
     }
     this.cancel()
@@ -132,7 +133,7 @@ export class Live {
     this.hooks.final(turns.length===1?first.text:turns.map(t=>t.text.trim()).join(' '),first.itemId,
       first.segments,this.first?.final?turns:undefined,notice)
   }
-  private offline=()=>this.fail('Offline. Reconnect and start another take.')
+  private offline=()=>this.fail('Offline. Reconnect and start signing again.')
   stalled(stream:MediaStream){
     if(this.media===stream)this.fail('Video stopped arriving. Check the camera and try again.')
   }
@@ -144,7 +145,7 @@ export class Live {
   private begin=()=>{
     if(!this.admitted||this.state!=='setup'||this.channel?.readyState!=='open')return
     this.state='signing'
-    try{this.send('slr.start')}catch{return this.fail('Connection lost.')}
+    try{this.send('slr.start')}catch{return this.fail('Connection lost. Check your internet connection.')}
     this.deadline=performance.now()+45000
     this.hooks.status('Signing · up to 45 seconds')
     this.timeout(45000,()=>this.stop())
@@ -152,11 +153,11 @@ export class Live {
   stop(){
     if(this.state!=='signing')return
     this.state='finishing'
-    try{this.stopEvent=this.send('slr.stop')}catch{return this.fail('Connection lost.')}
+    try{this.stopEvent=this.send('slr.stop')}catch{return this.fail('Connection lost. Check your internet connection.')}
     this.release()
     this.hooks.status('Camera off · finalizing')
     this.offerContinuation()
-    this.timeout(18000,()=>this.fail('Final translation timed out.'))
+    this.timeout(18000,()=>this.fail('Translation timed out. Try signing again.'))
   }
   // Reuse the same credential, sender and wall clock. The server must have
   // acknowledged the stop and assigned a first item ID before another start.
@@ -200,7 +201,7 @@ export class Live {
       this.release()
       this.state='finishing'
       this.hooks.status('Camera off · second turn unavailable · finalizing the first')
-      this.timeout(18000,()=>this.fail('Final translation timed out.'))
+      this.timeout(18000,()=>this.fail('Translation timed out. Try signing again.'))
       this.item=this.first.itemId
       this.first=undefined
     }
@@ -209,10 +210,10 @@ export class Live {
     if(this.closed())return
     try{
       const m=JSON.parse(ev.data)
-      if(m.type==='error'||m.type==='session.error')return this.fail(errors[m.error?.code]||'Recognition stopped.')
+      if(m.type==='error'||m.type==='session.error')return this.fail(errors[m.error?.code]||'Translation stopped. Try signing again.')
       if(m.type==='session.ended'){
         this.location='' // The server already ended the call. Release the app lease only.
-        return this.fail(errors[m.reason==='expired'?'session_expired':m.reason]||'Recognition stopped.')
+        return this.fail(errors[m.reason==='expired'?'session_expired':m.reason]||'Translation stopped. Try signing again.')
       }
       const initial=m.type==='session.created'?m.session?.status:undefined
       if(this.state==='setup'&&(initial==='waiting'||m.type==='session.waiting')){
@@ -234,13 +235,13 @@ export class Live {
         this.item=m.item_id
       }
       const text=m.text??m.transcript??m.delta
-      if(typeof text!=='string')return this.fail('Unexpected translation format.')
+      if(typeof text!=='string')return this.fail('Couldn’t read the translation. Try signing again.')
       if(m.type==='slr.transcript.delta'){
         this.hooks.delta(text,m.item_id)
         this.offerContinuation()
       }
       else{
-        if(!text.trim())return this.fail('No translation received. Check framing and retry.')
+        if(!text.trim())return this.fail('No translation received. Keep your hands and face in view and try again.')
         const result={text,itemId:m.item_id,segments:Array.isArray(m.segments)?m.segments:undefined}
         if(!this.first)return this.complete([result])
         if(prior)this.first.final=result
@@ -255,7 +256,7 @@ export class Live {
         }
         if(this.first.final&&this.second)this.complete([this.first.final,this.second])
       }
-    }catch{this.fail('Could not read a recognition event.')}
+    }catch{this.fail('Couldn’t read the translation. Try signing again.')}
   }
   async start(origin:string,code:string,preview?:MediaStream){
     if(this.started||this.closed())return
@@ -273,14 +274,14 @@ export class Live {
       if(this.closed()){stream.getTracks().forEach(t=>t.stop());return}
       const track=this.attach(stream)
       stage='session'
-      status('Requesting a session')
+      status('Starting live signing')
       const result=await fetch(origin+'/api/session',{method:'POST',signal,redirect:'error',headers:{Authorization:'Bearer '+code}})
       const data=await result.json().catch(()=>null)
       if(!data||typeof data!=='object')return this.fail(errors.contract)
       if(!result.ok){
         const code=data.error
         if(origin==='app://signflow'&&['configuration','access'].includes(code))
-          return this.fail('Local session unavailable. Quit SignFlow from the tray and reopen it from Start.')
+          return this.fail('Quit SignFlow from the tray and reopen it from Start to renew your session.')
         return this.fail(typeof code==='string'&&Object.hasOwn(errors,code)?errors[code]:errors.unavailable)
       }
       if(typeof data.lease==='string')this.lease=data.lease
@@ -290,13 +291,13 @@ export class Live {
       stage='ice'
       const pc=this.pc=new RTCPeerConnection({iceServers:data.ice})
       stage='offer'
-      status('Preparing the video connection')
+      status('Preparing video')
       const channel=this.channel=pc.createDataChannel('sign-speak-events')
       channel.onmessage=this.event
       channel.onopen=this.begin
-      channel.onclose=()=>this.fail('Connection closed.')
-      channel.onerror=()=>this.fail('Connection lost.')
-      const peerFailed=()=>this.fail('Connection lost. Check that WebRTC is allowed on this network.')
+      channel.onclose=()=>this.fail('Connection closed. Try signing again.')
+      channel.onerror=()=>this.fail('Connection lost. Check your internet connection.')
+      const peerFailed=()=>this.fail('Connection lost. Check your internet connection.')
       pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')peerFailed()}
       pc.addTransceiver('audio',{direction:'recvonly'})
       this.sender=pc.addTrack(track,stream)
@@ -330,7 +331,7 @@ export class Live {
         void sendMore()
       }
       stage='call'
-      status('Connecting to IRIS')
+      status('Connecting to Sign-Speak')
       const response=await fetch(base+'/realtime/calls',{method:'POST',signal,redirect:'error',body:offer,
         headers:{Authorization:'Bearer '+this.secret,'Content-Type':'application/sdp'}})
       if(response.status!==201){
@@ -339,11 +340,11 @@ export class Live {
           const detail=await response.json().catch(()=>null)
           return this.fail(detail?.error?.code==='quota_exceeded'?errors.quota_exceeded:errors.rate_limited)
         }
-        return this.fail('Sign-Speak could not start the video call (HTTP '+response.status+').')
+        return this.fail('Sign-Speak couldn’t start video. Try again in a moment.')
       }
       stage='answer'
       const url=new URL(response.headers.get('location')||'',base+'/realtime/calls')
-      if(url.origin!==new URL(base).origin||url.username||url.password||!/^\/v1\/realtime\/calls\/[a-zA-Z0-9_-]+\/?$/.test(url.pathname))return this.fail('Missing call location.')
+      if(url.origin!==new URL(base).origin||url.username||url.password||!/^\/v1\/realtime\/calls\/[a-zA-Z0-9_-]+\/?$/.test(url.pathname))return this.fail('Couldn’t verify the video connection. Reopen SignFlow and try again.')
       this.location=url.href
       if(this.closed())return this.cleanup()
       void sendMore()

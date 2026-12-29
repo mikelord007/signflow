@@ -29,7 +29,7 @@ internal sealed class Target {
     static extern IntPtr ReadTextTimeout(IntPtr hwnd, uint message, IntPtr wp,
         [Out] StringBuilder lp, uint flags, uint timeout, out UIntPtr result);
 
-    internal const uint GETSEL=0xB0, REPLACESEL=0xC2, GETLIMITTEXT=0xD5;
+    internal const uint GETSEL=0xB0, REPLACESEL=0xC2, GETLIMITTEXT=0xD5, GETPASSWORDCHAR=0xD2;
     const int MULTILINE=4, PASSWORD=0x20, READONLY=0x800;
     const int MaxField=30000;
     internal static bool Sensitive(string label) {
@@ -64,6 +64,7 @@ internal sealed class Target {
     IntPtr window, field;
     uint pid;
     int start, end, style;
+    bool rich;
     string title, value, name, automationId, labelName, labelId, placement;
     int[] identity;
 
@@ -84,19 +85,28 @@ internal sealed class Target {
         return String.Format(CultureInfo.InvariantCulture,"\t{0},{1},{2},{3}",
             x,y,Math.Ceiling(r.Right)-x,Math.Ceiling(r.Bottom)-y);
     }
+    // Only Unicode Rich Edit controls with known selection semantics. A UIA
+    // Document alone could be a browser surface or an arbitrary viewer.
+    internal static bool RichEdit(string name) {
+        return Regex.IsMatch(name,@"^(?:RichEdit(?:20W|50W|D2D(?:PT)?)|WindowsForms10\.RichEdit(?:20W|50W)\..+)$",
+            RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    }
     // Only after checking the native Edit class, style and UIA metadata.
     // Multiline Edit can be exposed as Document with no ValuePattern.
     internal static bool SupportedRole(ControlType role, int style) {
         return role==ControlType.Edit || ((style&MULTILINE)!=0 && role==ControlType.Document);
     }
-    internal static string MultilineText(IntPtr field) {
+    internal static string MultilineText(IntPtr field, bool rich=false) {
         ulong size=Message(field,0x0E,null); // WM_GETTEXTLENGTH
         if (size>MaxField) return null;
         var buffer=new StringBuilder((int)size+1);
         UIntPtr copied;
         if (ReadTextTimeout(field,0x0D,new IntPtr(buffer.Capacity),buffer,2|0x20,600,out copied)==IntPtr.Zero ||
             copied.ToUInt64()!=size || (ulong)buffer.Length!=size || Message(field,0x0E,null)!=size) return null;
-        return buffer.ToString();
+        // WM_GETTEXT expands newlines to CRLF. Rich Edit 2+ counts each
+        // paragraph as one CR for EM_GETSEL, unlike the plain Edit control.
+        string result=buffer.ToString();
+        return rich ? result.Replace("\r\n","\r") : result;
     }
     static Target Read(uint ownPid, bool locate=false) {
         var t = new Target();
@@ -106,9 +116,10 @@ internal sealed class Target {
         if (t.field==IntPtr.Zero || t.pid==ownPid) return null;
         var className = new StringBuilder(256);
         GetClassName(t.field, className, className.Capacity);
-        if (!Regex.IsMatch(className.ToString(), @"^(?:Edit|WindowsForms10\.EDIT\..+)$", RegexOptions.IgnoreCase)) return null;
+        t.rich=RichEdit(className.ToString());
+        if (!t.rich && !Regex.IsMatch(className.ToString(), @"^(?:Edit|WindowsForms10\.EDIT\..+)$", RegexOptions.IgnoreCase)) return null;
         t.style = GetWindowLong(t.field,-16);
-        if (t.style==0 || (t.style & (PASSWORD|READONLY))!=0) return null;
+        if (t.style==0 || (t.style & (PASSWORD|READONLY))!=0 || Message(t.field,GETPASSWORDCHAR,null)!=0) return null;
         var title = new StringBuilder(1024);
         if (GetWindowText(t.window,title,title.Capacity)>=title.Capacity-1) return null;
         t.title = title.ToString();
@@ -132,9 +143,11 @@ internal sealed class Target {
         if (e.TryGetCurrentPattern(ValuePattern.Pattern,out candidate)) {
             var pattern=(ValuePattern)candidate;
             if (pattern.Current.IsReadOnly) return null;
-            t.value=pattern.Current.Value;
+            // UIA providers can add a terminal paragraph or normalize line
+            // endings. Read rich text via the same HWND as the selection.
+            t.value=t.rich ? MultilineText(t.field,true) : pattern.Current.Value;
         } else if ((t.style&MULTILINE)!=0) {
-            t.value=MultilineText(t.field);
+            t.value=MultilineText(t.field,t.rich);
         } else return null;
         if (t.value==null || t.value.Length>MaxField) return null;
         ulong range = Message(t.field,GETSEL,null);
@@ -145,15 +158,17 @@ internal sealed class Target {
     }
     bool Unchanged(Target other) {
         return other!=null && window==other.window && field==other.field && pid==other.pid &&
-            style==other.style && title==other.title && name==other.name && automationId==other.automationId &&
+            rich==other.rich && style==other.style && title==other.title && name==other.name && automationId==other.automationId &&
             labelName==other.labelName && labelId==other.labelId &&
             identity.SequenceEqual(other.identity) && value==other.value && start==other.start && end==other.end;
     }
-    internal static string Replacement(string value, int start, int end, string text, bool multiline, ulong limit) {
+    internal static string Replacement(string value, int start, int end, string text, bool multiline, ulong limit, bool rich=false) {
         if (String.IsNullOrWhiteSpace(text) || text.Length>16384 || text.Contains('\0') ||
             start<0 || end>value.Length || start>end || !multiline && (text.Contains('\r') || text.Contains('\n'))) return null;
         string expected = value.Substring(0,start)+text+value.Substring(end);
-        return expected.Length<=MaxField && (ulong)expected.Length<=limit ? expected : null;
+        // The post-write WM_GETTEXT verification must fit the same bound.
+        int size=expected.Length+(rich ? expected.Count(c=>c=='\r') : 0);
+        return size<=MaxField && (ulong)expected.Length<=limit ? expected : null;
     }
     internal enum Restore { Waiting, Ready, Changed }
     Restore FocusState(uint ownPid) {
@@ -182,17 +197,18 @@ internal sealed class Target {
         return false;
     }
     bool Insert(uint ownPid, string text) {
-        text=Regex.Replace(text, @"\r\n?|\n","\r\n");
+        text=Regex.Replace(text, @"\r\n?|\n",rich ? "\r" : "\r\n");
         var clock=Stopwatch.StartNew();
         if (!WaitForFocus(()=>FocusState(ownPid),()=>clock.ElapsedMilliseconds,Thread.Sleep) ||
             !Unchanged(Read(ownPid))) return false;
-        var expected=Replacement(value,start,end,text,(style&MULTILINE)!=0,Message(field,GETLIMITTEXT,null));
+        var expected=Replacement(value,start,end,text,(style&MULTILINE)!=0,Message(field,GETLIMITTEXT,null),rich);
         uint nowPid;
         if (expected==null || Focus(window,out nowPid)!=field || nowPid!=pid ||
             Message(field,GETSEL,null)!=(ulong)(start + (end<<16))) return false;
         Message(field,REPLACESEL,text);
         var after=Read(ownPid);
-        return after!=null && field==after.field && window==after.window && after.value==expected;
+        return after!=null && field==after.field && window==after.window && pid==after.pid &&
+            identity.SequenceEqual(after.identity) && after.value==expected;
     }
 
     [MTAThread]

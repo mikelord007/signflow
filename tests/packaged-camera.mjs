@@ -162,7 +162,7 @@ try{
     await p.waitForFunction(n=>fixture.frames>=n+6,before)
   }
   const begin=async()=>{
-    await click('Start take')
+    await click('Start signing')
     await status('Signing')
     assert.equal(await active(),1)
     await moreFrames()

@@ -6,6 +6,8 @@ export type Platform={
     place:()=>void
     cancel:()=>void
   }
+  autoSign?:(value?:boolean|'ask')=>Promise<boolean>,
+  setCapturing?:(active:boolean)=>void,
   localLive?:boolean,
   name:'Chrome'|'Windows', version:string, target:()=>Promise<string>,insert:(text:string)=>Promise<boolean>,
   scope?:()=>string,selection?:()=>Promise<{source:string,quote:string,identity?:string,
@@ -14,4 +16,15 @@ export type Platform={
   shortcut?:(keys:string)=>Promise<boolean>,currentShortcut?:()=>Promise<string>,onTarget?:(cb:()=>void)=>void,
   onChange?:(cb:()=>void)=>()=>void
 }
-declare global {interface Window {platform?:Platform}}
+declare global {interface Window {platform?:Platform,quickBar?:QuickBarBridge}}
+
+type QuickBarBridge={
+  localLive:boolean
+  ready:()=>Promise<{label:string,autoStart:boolean,consented?:boolean}>
+  remember:(value:boolean)=>Promise<void>
+  resize:(width:number,height:number)=>Promise<void>
+  insert:(text:string)=>Promise<boolean>
+  close:()=>void
+  editor:()=>void
+  onCancel:(callback:()=>void)=>()=>void
+}

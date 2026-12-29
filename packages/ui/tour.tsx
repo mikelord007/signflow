@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {ArrowLeft,ArrowRight,Check,ChevronRight,ClipboardList,Hand,Keyboard,Layers,MessageCircle,Monitor,Smartphone,Video,X} from 'lucide-react'
+import {ArrowLeft,ArrowRight,Check,ChevronRight,ClipboardList,Hand,Layers,MessageCircle,Monitor,Smartphone,Video,X} from 'lucide-react'
 import {Brand} from './brand'
 import {CameraPanel,enabled,hosted} from './camera'
 import {ReviewPanel,useReview} from './review'
@@ -14,19 +14,19 @@ export function firstVisit(){
 const steps=['welcome','camera','context','spelling','review','shortcut','finish'] as const
 type Page=typeof steps[number]|'form'|'pins'|'preferences'|'phone'|'avatar'|'gap'
 const copy:Record<Page,[string,string]>={
-  welcome:['Hi, I’m SignFlow.','Sign in ASL and turn your thoughts into English you can edit. Let’s try it together.'],
-  camera:enabled?['Sign your first line.','Keep your face and hands in view. Wait for “Signing”, then sign and choose Finish.']:['Find your frame.','Check that your face, hands and upper body fit. This preview stays on your device.'],
-  context:['Choose what I see.','Give me one invitation and I can turn “the second one” into the exact time.'],
-  spelling:['Check a spelling.','I can spot a likely match in text you choose. You decide whether to correct it.'],
-  review:['Catch a change.','One word can reverse a reply. Compare the two readings and choose what you meant.'],
-  shortcut:['Write where you work.','Try inserting a draft into this sample reply. Nothing will be sent.'],
-  finish:['You’re ready.','Start writing, or pick another tool to try. You can reopen this guide anytime.'],
-  form:['One take, several answers.','Pin the order line, check the proposed answers and fill the practice form.'],
-  pins:['Bring two tabs together.','Pin one detail from each example. Check the names and prices in your prompt.'],
-  preferences:['Say it your way.','Preview a contact preference and include it just this once. Nothing is saved here.'],
-  phone:['Sign from your phone.','Pair your own devices. Confirm the same numbers on both screens before you sign.'],
-  avatar:['Read a question in ASL.','Preview this passage before sharing it. Generated signing can miss details.'],
-  gap:['Add a missing thought.','Choose where to put a new line. Preview it before adding it to this sample.']
+  welcome:['Hi, I’m SignFlow.','Sign in ASL. I’ll turn it into English you can edit and use in a reply.'],
+  camera:enabled?['Try a sign.','Choose Start signing. When “Signing” appears, try a sign below and choose Finish.']:['Try your camera.','Practice a sign in the preview. Your video stays on this device.'],
+  context:['Which time works?','Try sharing Maya’s invitation to see what “the second one” means.'],
+  spelling:['Check a name.','Compare the name in this email with the one in your draft. Which spelling fits?'],
+  review:['One word changed.','The translation changed from “can’t” to “can”. Which one did you mean?'],
+  shortcut:window.platform?.name==='Windows'?['Try the signing bar.','The bar appears at the bottom of your screen. Try it here without a camera.']:['Insert a reply.','Try adding a draft to the sample field. Nothing will be sent.'],
+  finish:['You’re ready.','Open the editor or explore another tool.'],
+  form:['Fill a form.','Pin the order number, then check the answers before filling the sample fields.'],
+  pins:['Compare two tabs.','Pin both products to include their names and prices in a question.'],
+  preferences:['Ask for email.','Preview a request to reply by email. Add it to this message only.'],
+  phone:['Sign from your phone.','Check that both screens show the same numbers before you sign.'],
+  avatar:['Read a question in ASL.','Check the text before sharing it. Generated signing can miss details.'],
+  gap:['Add a thought.','Pick a spot in the reply and preview a new line.']
 }
 const extras=[
   ['form','Fill a support form',ClipboardList],['gap','Add a missing thought',MessageCircle],
@@ -42,26 +42,50 @@ function Greeting(){
     <div className="helloText">Hello!<span/></div>
   </div>
 }
-function InsertExample({shortcut,done,complete}:{shortcut:string,done:boolean,complete:()=>void}){
-  return <div className="insertExample">
-    <div className="shortcutGuide"><Keyboard/>
-      {window.platform?.name==='Windows'?shortcut==='Double Caps Lock'?<div>
-        <kbd>Caps Lock</kbd><span className="tapCount">× 2</span>
-        <p>Tap twice quickly in a plain text field to open SignFlow. One tap still toggles capitals.</p>
-      </div>:<div>{shortcut?<><kbd>{shortcut}</kbd><p>Use this shortcut with the cursor in a plain text field.</p></>:<p>Choose an available shortcut in Settings & privacy.</p>}</div>:
-        <p>{window.platform?'Focus a plain text field, open SignFlow from the toolbar and choose Target field.':'The web demo writes only to its practice fields. Use the Windows app or Chrome extension to write in other apps.'}</p>}
+function PracticeBar({done,complete}:{done:boolean,complete:()=>void}){
+  const [canceled,cancel]=useState(false)
+  const action=useRef<HTMLButtonElement>(null)
+  function toggle(){
+    cancel(!canceled)
+    requestAnimationFrame(()=>action.current?.focus())
+  }
+  if(canceled)return <div className="practiceCancel">
+    <span role="status">Canceled. Your reply is empty.</span>
+    <button ref={action} onClick={toggle}>Try again</button>
+  </div>
+  if(done)return <div className="practiceSuccess" role="status"><Check/>Inserted once. Nothing sent.</div>
+  return <div className="practiceBar">
+    <div className="practicePill" role="group" aria-label="Practice signing bar">
+      <button aria-label="Cancel sample" title="Cancel sample" ref={action} onClick={toggle}><X/></button>
+      <span aria-hidden="true">{[4,6,11,7,17,21,14,8,12,6,4].map((height,i)=><i key={i} style={{height}}/>)}</span>
+      <button aria-label="Insert sample" title="Insert sample" onClick={complete}><Check/></button>
     </div>
+    <div aria-hidden="true"><span>Cancel</span><span>Insert</span></div>
+  </div>
+}
+function InsertExample({shortcut,done,complete}:{shortcut:string,done:boolean,complete:()=>void}){
+  const windows=window.platform?.name==='Windows'
+  return <div className="insertExample">
+    {windows&&<p className="shortcutGuide">{shortcut?
+      <>In a text field, {shortcut==='Double Caps Lock'?<>double-tap <kbd>Caps Lock</kbd></>:<>press <kbd>{shortcut}</kbd></>}.</>:
+      'Choose a shortcut in Settings & privacy.'}</p>}
     <div className="exampleReply">
       <small>Practice draft</small><b>Thursday works for me.</b>
-      <label>Reply<textarea readOnly rows={2} value={done?'Thursday works for me.':''} placeholder="Your text will appear here"/></label>
-      <button className="primary" disabled={done} onClick={complete}>{done?<><Check/>Inserted once</>:'Insert sample'}</button>
+      <label>Reply<textarea readOnly rows={1} value={done?'Thursday works for me.':''} placeholder="Your text will appear here"/></label>
+      {windows?<PracticeBar done={done} complete={complete}/>:
+        <button className="primary" disabled={done} onClick={complete}>{done?<><Check/>Inserted once</>:'Insert sample'}</button>}
     </div>
+    <p className="tourTip">{windows?window.platform?.localLive?
+      <>To let your shortcut start the camera next time, check <b>Start automatically on future shortcuts</b> before choosing <b>Start signing</b>.</>:
+      enabled?'Enter your access code in the bar and choose Start signing.':'You can practice here without a camera.':
+      window.platform?'In Chrome, click a text field, open SignFlow from the toolbar and choose Target field.':
+      'To write in your own apps, use SignFlow for Windows or Chrome.'}</p>
   </div>
 }
 const practiceSigns=[
-  ['Hello','Raise an open hand near your shoulder and give a small, natural side-to-side wave.'],
-  ['Yes','Make a loose fist, thumb across your fingers. Bend your wrist so the fist nods like a head saying yes.'],
-  ['Thank you','Hold a flat hand with fingertips near your lips. Move it forward and slightly down toward the person you’re thanking.']
+  ['Hello','Raise an open hand near your shoulder and wave gently from side to side.'],
+  ['Yes','Make a loose fist. Bend your wrist so your fist nods like a head saying yes.'],
+  ['Thank you','Hold a flat hand with fingertips near your lips. Move it forward and slightly down.']
 ] as const
 function PracticeSigns(){
   const [index,select]=useState(0)
@@ -75,14 +99,14 @@ function PracticeSigns(){
 function LiveLesson({phone,result,accept}:{phone:boolean,result:string,accept:(s:string)=>void}){
   const review=useReview()
   const [busy,setBusy]=useState(false)
+  const output=useRef<HTMLDivElement>(null)
+  useEffect(()=>{output.current?.scrollIntoView({block:'nearest'})},[result,busy])
   return <>
-    {!enabled&&<div className="tourHint"><Video/><div><b>Live translation is off</b>
-      <p>{window.platform?.name==='Windows'?'Enable live translation in SignFlow to translate with your webcam.':'Live ASL translation needs a connected SignFlow build.'} You can try the next lesson without a camera.</p>
-    </div></div>}
+    {!enabled&&<p className="tourHint">Live translation is unavailable here. You can skip the camera and practice with sample replies.</p>}
     {!phone&&!busy&&!result&&!review.pending&&<PracticeSigns/>}
+    {result&&!busy&&!review.pending&&<div ref={output} role="status" className="tourResult"><b><Check/> Your translation</b><p>{result}</p></div>}
     <CameraPanel tour={phone?'phone':'camera'} busy={busy} setBusy={setBusy} replacing={false} abort={()=>{}}
       help={window.platform?.cameraHelp} review={review} onText={accept}/>
-    {result&&!busy&&!review.pending&&<div className="tourResult"><b><Check/> Your translation</b><p>{result}</p></div>}
     {(review.pending||result||review.repair)&&<ReviewPanel review={review} text={result} busy={busy} practice={false}
       live={enabled} onChange={accept} onResolved={accept}/>}
   </>
@@ -116,7 +140,7 @@ export function Tour({close,shortcut,acceptDraft}:{close:()=>void,shortcut:strin
   }
   function useDraft(){
     if(acceptDraft?.(result))exit()
-    else tell('Your editor already has work in progress. Finish that draft before using a new take.')
+    else tell('Finish your current draft before using this translation.')
   }
   useEffect(()=>{
     const el=dialog.current!
@@ -136,8 +160,7 @@ export function Tour({close,shortcut,acceptDraft}:{close:()=>void,shortcut:strin
     </div>
     <div className="tourBody">
       <div key={page} className={'tourStep '+page}>
-        {welcome?<Greeting/>:finish?<div className="finishMark"><Check/></div>:extra?
-          <button className="link" onClick={()=>go('finish')}><ArrowLeft/>All tools</button>:
+        {welcome?<Greeting/>:finish?<div className="finishMark"><Check/></div>:!extra&&
           <div className="tourProgress">
             <div aria-hidden="true">{steps.slice(1,-1).map((s,i)=><i className={i<index?'lit':''} key={s}/>)}</div>
             <span>Step {index} of {steps.length-2}</span>
@@ -145,19 +168,19 @@ export function Tour({close,shortcut,acceptDraft}:{close:()=>void,shortcut:strin
         <h2 ref={heading} id="tourTitle" tabIndex={-1}>{title}</h2>
         <p className="tourIntro">{intro}</p>
         {welcome&&<div className="tourPreview">
-          <div><Video/>Try your camera</div><div><Monitor/>Use selected context</div><div><Check/>Review your words</div>
+          <div><Video/>Try a sign</div><div><Monitor/>Answer an invitation</div><div><Check/>Check your reply</div>
         </div>}
         {(page==='camera'||page==='phone')&&<LiveLesson phone={page==='phone'} result={result} accept={s=>{setResult(s);check(true)}}/>}
         {(page==='context'||page==='review'||page==='spelling'||page==='form'||page==='pins'||page==='preferences')&&<Lesson kind={page} onComplete={complete}/>}
-        {page==='context'&&<p className="tourTip">{window.platform?.name==='Chrome'?'In the editor, select a passage on a page and choose Context → Preview selection.':window.platform?'In the editor, paste an invitation under Context and choose Use two times.':'Try changing Maya’s times in the practice inbox. You control when context is on.'}</p>}
-        {page==='spelling'&&<p className="tourTip">Open Spellings & preferences to save a correction for just the current site or app.</p>}
-        {page==='review'&&<p className="tourTip">In a live take, you can also edit or re-sign just the sentence that changed.</p>}
+        {page==='context'&&<p className="tourTip">{window.platform?.name==='Chrome'?'Select text on a page, then choose Context → Preview selection.':window.platform?'Paste an invitation under Context and choose Use two times.':'You choose which messages SignFlow can use.'}</p>}
+        {page==='spelling'&&<p className="tourTip">Save a spelling for this site or app in Spellings & preferences.</p>}
+        {page==='review'&&<p className="tourTip">You can also edit or re-sign just one sentence.</p>}
         {page==='shortcut'&&<InsertExample shortcut={shortcut} done={done} complete={complete}/>}
         {page==='gap'&&<GapLesson complete={complete}/>}
         {page==='avatar'&&<div className="exampleReply"><small>Sample question</small><p>Which time works for you?</p>
           <AvatarReader text="Which time works for you?" onReply={()=>go('camera')}/></div>}
         {finish&&<>
-          {result&&<div className="exampleReply"><small>Your take · this tour only</small><p>{result}</p>
+          {result&&<div className="exampleReply"><small>Your translation</small><p>{result}</p>
             {acceptDraft&&<button onClick={useDraft}>Use in editor</button>}
             {note&&<p role="status">{note}</p>}
           </div>}
@@ -167,10 +190,10 @@ export function Tour({close,shortcut,acceptDraft}:{close:()=>void,shortcut:strin
       </div>
     </div>
     <div className="tourFoot">
-      {welcome?<small>Camera access is optional.</small>:<button className="link" onClick={()=>go(extra?'finish':steps[index-1])}><ArrowLeft/>Back</button>}
-      <button className={welcome||finish||done||extra?'primary':'skipStep'} onClick={()=>finish?exit():go(extra?'finish':steps[index+1])}>
-        {welcome?'Let’s start':finish?'Open editor':extra?'All tools':done?'Continue':'Skip step'}<ArrowRight/>
-      </button>
+      {welcome?<small>Camera optional</small>:<button className="link" onClick={()=>go(extra?'finish':steps[index-1])}><ArrowLeft/>{extra?'All tools':'Back'}</button>}
+      {!extra&&<button className={welcome||finish||done?'primary':'skipStep'} onClick={()=>finish?exit():go(steps[index+1])}>
+        {welcome?'Let’s start':finish?'Open editor':done?'Continue':'Skip step'}<ArrowRight/>
+      </button>}
     </div>
   </dialog>
 }

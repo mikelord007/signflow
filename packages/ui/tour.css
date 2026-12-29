@@ -33,10 +33,10 @@ dialog.tour{color:var(--ink);background:#fffef9;box-sizing:border-box;padding:0;
 .tourPreview{display:grid;gap:9px;font-weight:540;font-size:14px}
 .tourPreview div{display:flex;align-items:center;gap:11px}
 .tourPreview svg.lucide,.tourExtras svg.lucide:first-child{color:var(--green);background:var(--soft);border-radius:10px;width:30px;height:30px;padding:6px}
-.tourHint,.shortcutGuide,.tourResult,.exampleReply{border-radius:15px;background:var(--soft);padding:15px;margin-bottom:12px;display:grid;gap:8px;font-size:14px}
-.tourHint,.shortcutGuide{display:flex;gap:12px;align-items:flex-start}
-.tourHint>svg,.shortcutGuide>svg{margin-top:3px}
-.tourHint p,.shortcutGuide p,.tourResult p,.exampleReply p{font-size:14px;margin:0}
+.tourResult,.exampleReply{border-radius:15px;background:var(--soft);padding:15px;margin-bottom:12px;display:grid;gap:8px;font-size:14px}
+.tourResult b,.practiceSuccess,.practiceCancel{display:flex;align-items:center;gap:7px;color:var(--green)}
+.tour .tourHint,.tour .shortcutGuide{margin:8px 0 14px;font-size:14px;line-height:1.6;color:var(--ink)}
+.tour .tourResult p,.tour .exampleReply p{font-size:14px;margin:0;color:var(--ink)}
 .tour .capture{margin:10px 0;padding:14px}
 .practiceSigns{margin:12px 0;padding:12px 14px;border-radius:14px;background:#fff3e5}
 .practiceSigns button{flex:1 0 auto;font-size:13px;padding:6px 11px;border-radius:20px;border-color:#e5d6c8}
@@ -48,18 +48,12 @@ dialog.tour{color:var(--ink);background:#fffef9;box-sizing:border-box;padding:0;
 .tourStep.camera:has(.frame) .tourIntro{display:none}
 @media(max-width:360px){.practiceSigns button{font-size:12px;padding:6px}.practiceSigns{padding:10px}}
 .tour .skipStep{border-radius:100px;min-height:46px;padding:10px 19px}
-.tour .tourTip{background:transparent;font-size:13px;line-height:1.55;color:var(--muted);margin:20px 0 0;border-top:1px solid var(--line);padding-top:13px}
-.takeCount{font-size:13px;line-height:1.5;font-weight:640;color:var(--green)}
+.tour .tourTip{font-size:13px;line-height:1.55;color:var(--muted);margin:14px 0 0}
+.tour .tourTip b{font-weight:600;color:var(--ink)}
 .framingGuide{border-radius:12px;background:#fbfdfa;display:flex;align-items:center;gap:13px;padding:12px;color:var(--green);font-size:14px;margin:8px 0}
 .framingGuide svg{width:31%;max-width:112px}
 .tour .tourStep .capture .cameraState{background:#ebf3ed}
 .tour .capture:not([data-active=true]) .cameraState{position:static}
-.tourStep.camera:has(.takeCount) .framingGuide{display:none}
-.tourStep.camera:has(.takeCount) h2{font-size:30px}
-.tourStep.camera:has(.takeCount) .practiceSigns{margin:8px 0;padding:10px}
-.tourStep.camera:has(.takeCount) .capture details{margin:0;padding:4px 0}
-.tourStep.camera:has(.takeCount) .capture .row{gap:5px}
-.tourStep.camera:has(.takeCount) .capture .row button{padding-inline:9px}
 .tour .capture:not([data-active=true]) .framingGuide{margin-bottom:2px}
 .tour .capture:not([data-active=true]) .framingGuide svg{max-width:68px}
 .tour .tourStep .capture:has(.frame){padding:10px}
@@ -71,15 +65,33 @@ dialog.tour{color:var(--ink);background:#fffef9;box-sizing:border-box;padding:0;
 .tour .review,.tour .capture .row{gap:8px}
 .tour .capture input[type=password]{max-width:100%;width:100%;padding:9px 11px;border-radius:8px;border:1px solid #a6c4ba;background:white}
 .tour .capture .primary{min-height:42px}
-.tour .capture details{padding:7px 0;margin-top:8px;font-size:13px}
-.tour .capture summary{font-size:13px}
 .tour .capture p,.tourResult p,.tour .capture small{overflow-wrap:anywhere}
 .tour .capture [role=status]{color:var(--ink)}
 .tour .exampleReply{background:white;border:1px solid var(--line)}
 .tour .exampleReply label{display:grid;gap:4px;font-size:13px}
 .tour .exampleReply textarea,.tour .review textarea{margin:0;border:1px solid var(--line);border-radius:9px;width:100%;padding:9px}
-.tour kbd{font:600 14px Inter,Arial,sans-serif;background:white;box-shadow:0 3px #cbded4;border:1px solid #b9d3c8;border-radius:7px;display:inline-block;margin-bottom:12px;padding:6px 12px}
-.tapCount{margin-left:10px;font-weight:650}
+.tour kbd{font:600 13px Inter,Arial,sans-serif;background:white;box-shadow:0 2px #cbded4;border:1px solid #b9d3c8;border-radius:7px;display:inline-block;padding:5px 9px;max-width:100%;overflow-wrap:anywhere}
+.tour .shortcut .tourIntro{margin-bottom:9px}
+.tour .shortcut .exampleReply{gap:5px}
+.tour .shortcut .exampleReply textarea{resize:none}
+.tour .shortcut .exampleReply small{font-size:12px;color:var(--muted)}
+.practiceBar{margin:7px auto 0;width:min(100%,200px)}
+.practicePill,.practiceBar>div+div{display:flex;align-items:center;justify-content:space-between}
+.practicePill{height:54px;background:#080809;border-radius:99px;padding:9px}
+.practicePill span{display:flex;align-items:center;justify-content:center;gap:4px}
+.practicePill i{width:4px;border-radius:6px;background:white}
+.practicePill button{width:36px;height:36px;border-radius:50%;border:0;padding:0;color:white;background:#45433f}
+.practicePill button:last-child{background:#fcfcfc;color:#101012}
+.practicePill button:not(:disabled):hover{background:#72453d}
+.practicePill button:last-child:not(:disabled):hover{background:#c9f5df}
+.practicePill button:focus-visible{outline:2px solid #9adcc9;outline-offset:3px}
+.practicePill button svg.lucide{width:21px;height:21px;stroke-width:2.8}
+.practiceBar>div+div{font-size:12px;color:var(--muted);margin-top:4px}
+.practiceBar>div+div span{width:54px;text-align:center}
+.practiceSuccess,.practiceCancel{margin:auto;min-height:81px;font-size:13px}
+.practiceSuccess{font-weight:600}
+.practiceCancel{flex-wrap:wrap;justify-content:center}
+@media (forced-colors:active){.practicePill,.practicePill button{border:1px solid ButtonText}.practicePill i{background:CanvasText}}
 .tourExtras{display:grid;gap:8px}
 .tourExtras button{justify-content:flex-start;font-size:14px;text-align:left;padding:10px;border-radius:13px}
 .tourExtras button svg:last-child{margin-left:auto}
@@ -100,3 +112,8 @@ dialog.tour{color:var(--ink);background:#fffef9;box-sizing:border-box;padding:0;
 }
 @media(max-height:600px){.tourTop,.tourFoot{padding-block:9px}.tourArt{height:125px;min-height:125px}.helloIcon{width:67px;height:67px}.helloIcon svg.lucide{width:36px;height:36px}.tourStep h2{margin:12px 0 7px}.tourStep .tourIntro{margin-bottom:12px}}
 @media(max-width:355px){.tourBody,.tourTop,.tourFoot{padding-inline:14px}.tourFoot small{max-width:103px}.tour .capture .row button{font-size:12px;padding:8px}.bar{padding-inline:8px}.mode{gap:5px}}
+@media(max-width:420px){
+  .tour .cameraActions:has(button[aria-label="Preview camera"]){display:grid;grid-template-columns:minmax(0,1fr) auto}
+  .tour .cameraActions:has(button[aria-label="Preview camera"]) .primary:first-child:nth-last-child(3){grid-column:1/-1}
+  .panel .tour .cameraActions button[aria-label="Preview camera"]{width:auto;gap:7px;font-size:13px}
+}

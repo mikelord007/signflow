@@ -1,5 +1,5 @@
 import {useRef,useEffect,useState} from 'react'
-import {Camera, Square, FlipHorizontal} from 'lucide-react'
+import {Camera, Square, FlipHorizontal, Video, SlidersHorizontal} from 'lucide-react'
 import {Live} from '../media/live'
 import {PhoneWriter} from './phone'
 import {KeepTake,type ReviewController} from './review'
@@ -24,6 +24,8 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
   const [interim,setInterim]=useState('')
   const [code,setCode]=useState('')
   const [mirror,setMirror]=useState(true)
+  const [options,showOptions]=useState(false)
+  const [confirm,ask]=useState(false)
   const [stable,setStable]=useState(false)
   const [stream,setStream]=useState<MediaStream|null>(null)
   const [checking,check]=useState(false)
@@ -45,7 +47,7 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
         setRemaining(info.remaining)
         const delay=info.retryAt-Date.now()
         const blocked=delay>0&&info.remaining!==0
-        setWaiting(blocked?(info.waiting==='busy'?'Finishing the previous session…':'Three starts per minute. Try again in '+Math.ceil(delay/1000)+'s.'):'')
+        setWaiting(blocked?(info.waiting==='busy'?'Finishing the previous session…':'Try again in '+Math.ceil(delay/1000)+'s.'):'')
         if(blocked)timer=setTimeout(refresh,Math.min(1500,delay+100))
         else timer=setTimeout(()=>setRemaining(-1),Math.max(0,info.expires-Date.now()))
       }catch{if(alive)setRemaining(-1)}
@@ -55,6 +57,11 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
     window.addEventListener('signflow:allowance',refresh)
     return ()=>{alive=false;clearTimeout(timer);window.removeEventListener('focus',refresh);window.removeEventListener('signflow:allowance',refresh)}
   },[busy])
+  useEffect(()=>{
+    if(!busy&&!checking)return
+    window.platform?.setCapturing?.(true)
+    return ()=>window.platform?.setCapturing?.(false)
+  },[busy,checking])
   const locked=localLive&&(!!waiting||remaining===undefined||(remaining!==null&&remaining<=0))
   const credential=localLive?'local':mobileToken||code.trim()
   const blocked=review?.blocked&&!review.replacing
@@ -125,8 +132,16 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
       local.current=s;setStream(s);setStatus('Local only · move your hands naturally')
     }catch{if(id===sequence.current)end('Preview unavailable. Check camera access.')}
   }
+  function requestStart(){
+    if(localLive){
+      try{if(localStorage.getItem('signflow:camera:1')==='allowed')return start()}catch{}
+      ask(true)
+    }else start()
+  }
   function start(){
     if(!enabled||live.current||!credential||blocked||locked)return
+    ask(false)
+    if(localLive){try{localStorage.setItem('signflow:camera:1','allowed')}catch{}}
     onCaptureStart?.()
     const camera=local.current
     local.current=undefined;check(false)
@@ -152,17 +167,20 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
     void take.start(localLive?'app://signflow':API_ORIGIN,credential,camera)
   }
   return <div className="capture" data-active={busy||checking}>
-    {!tour&&<b>Live camera → IRIS</b>}
-    {localLive&&!busy&&<div className="takeCount" role="note">
-      {remaining===undefined?'Checking your live session…':remaining===-1?'Live session unavailable. Quit SignFlow from the tray, then reopen it from Start.':waiting?waiting:remaining===null?'Unlimited takes · Provider charges apply':remaining===0?'No live takes left. You can still check framing and use the practice lessons.':remaining+(remaining===1?' live take left':' live takes left')+' · Framing is free'}
+    {localLive&&!busy&&locked&&remaining!==undefined&&<p role="status">
+      {remaining===-1?'To reconnect, quit SignFlow from the tray and reopen it from Start.':waiting||'Live signing is paused. You can still preview your camera.'}
+    </p>}
+    {confirm&&<div className="cameraConsent" role="group" aria-label="Camera privacy">
+      <strong>Sign with your camera?</strong>
+      <p>Sign-Speak translates your video and may use it for training. Live signing can cost credits. Your microphone stays off.</p>
+      <div className="row"><button className="primary" onClick={start}>Continue</button><button onClick={()=>ask(false)}>Cancel</button></div>
     </div>}
-    {enabled&&!busy&&<p>Start only with everyone’s permission. Sign-Speak receives video for translation and may use it for training. No microphone.</p>}
+    {hosted&&!busy&&<p className="cameraPrivacy">Sign-Speak translates your video and may use it for training. No audio.</p>}
     {hosted&&!busy&&!mobileToken&&<input type="password" autoComplete="off" aria-label="SignFlow access code" placeholder="SignFlow access code" value={code} onChange={e=>setCode(e.target.value)}/>}
     {hosted&&tour!=='camera'&&!mobileToken&&<PhoneWriter code={checking||blocked?'':code} busy={busy} setBusy={setBusy}
       abort={()=>{review?.cancel();abort()}} onBegin={()=>{onCaptureStart?.();review?.begin()}} onDelta={s=>review?.delta(s,'phone')}
       onText={s=>{const value=review?review.finish(s,'phone',[],piece):s;if(value)onText(value)}}/>}
     {tour!=='phone'&&<div className="localCamera">
-    {review&&enabled&&(tour?<details><summary>Optional replay</summary><KeepTake review={review} disabled={busy}/></details>:<KeepTake review={review} disabled={busy}/>)}
     {tour==='camera'&&!stream&&!busy&&<div className="framingGuide" aria-hidden="true">
       <svg viewBox="0 0 112 82" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round">
         <path d="M5 19V6H20M92 6h15v13M107 63v13H92M20 76H5V63" stroke="#de672f"/>
@@ -173,19 +191,27 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
     </div>}
     {stream&&<div className="frame"><video autoPlay muted playsInline ref={video} style={{transform:mirror?'scaleX(-1)':'none'}}/></div>}
     <div className="cameraState">
-    <p role="status">{status}</p>
+    {status!=='Camera off'&&<p role="status">{status}</p>}
     {checking&&<p>{cue||'Keep your face, hands and upper body in view.'}</p>}
     {interim&&!stable&&<p className="latest">Provisional · {interim.slice(-180)}</p>}
-    {busy&&canContinue&&<p>Continue signing reopens the camera for one more turn in this session. Sign-Speak receives video only.</p>}
-    <div className="row">
+    {busy&&canContinue&&<p>You can start another line while this one finishes.</p>}
+    {!confirm&&<div className="row cameraActions">
       {busy&&canContinue&&<button className="primary" onClick={()=>void live.current?.continueSigning()}><Camera/>Continue signing</button>}
       {busy?<><button className="primary" disabled={!status.startsWith('Signing')} onClick={()=>live.current?.stop()}><Square/>Finish</button><button onClick={cancel}>Cancel</button></>:
-        <>{enabled&&<button className="primary" disabled={!credential||blocked||checking&&!stream||locked} onClick={start}><Camera/>{replacing||review?.replacing?'Sign replacement':'Start take'}</button>}
-        {checking?<button onClick={()=>end('Preview closed')}>Close preview</button>:<button className={enabled?'':'primary'} disabled={blocked} onClick={preview}>Check framing locally</button>}</>}
-      <button onClick={()=>setMirror(!mirror)} aria-pressed={mirror}><FlipHorizontal/>Mirror</button>
-      {enabled&&!tour&&<label><input type="checkbox" checked={stable} onChange={()=>setStable(!stable)}/>Final only</label>}
-    </div></div>
-    {help&&!busy&&<button className="link" onClick={help}>Camera permission help</button>}
+        <>{enabled&&<button className="primary" disabled={!credential||blocked||checking&&!stream||locked} onClick={requestStart}><Camera/>{replacing||review?.replacing?'Sign replacement':'Start signing'}</button>}
+        {checking?<button onClick={()=>end('Preview closed')}>Close preview</button>:<button className={enabled?'':'primary'} disabled={blocked} onClick={preview} title="Preview camera" aria-label="Preview camera"><Video/>Preview camera</button>}</>}
+      <button className="cameraOptionsButton" aria-label="Camera options" title="Camera options" aria-expanded={options} onClick={()=>showOptions(!options)}><SlidersHorizontal/></button>
+    </div>}
+    {options&&!confirm&&<div className="cameraOptions">
+      <div className="row">
+        <button onClick={()=>setMirror(!mirror)} aria-pressed={mirror}><FlipHorizontal/>Mirror</button>
+        {enabled&&!tour&&<label><input type="checkbox" checked={stable} onChange={()=>setStable(!stable)}/>Show final text only</label>}
+      </div>
+      {review&&enabled&&<KeepTake review={review} disabled={busy}/>}
+      <small>Camera previews stay on this device.</small>
+    </div>}
+    </div>
+    {help&&!busy&&(options||status.includes('denied'))&&<button className="link" onClick={help}>Camera permission help</button>}
     </div>}
   </div>
 }

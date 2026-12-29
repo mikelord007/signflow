@@ -143,7 +143,7 @@ test('a completed first turn survives a failed camera replacement',async t=>{
   reject(Error())
   await pending
   assert.deepEqual(f.finals,['One.'])
-  assert.match(f.turnDetails[0].notice,/Kept the completed turn/)
+  assert.match(f.turnDetails[0].notice,/completed translation is still here/)
   assert.equal(f.track.stops,2)
 })
 
@@ -256,7 +256,7 @@ test('a waiting session shows queue status and does not sign until admitted',asy
 })
 
 for(const [reason,message] of [
-  ['waiting_timeout',/queue timed out/],['quota_exceeded',/quota/],['expired',/expired/],
+  ['waiting_timeout',/queue timed out/],['quota_exceeded',/usage limit/],['expired',/expired/],
   ['worker_error',/interrupted/],['hung_up',/ended/]
 ]){
   test('session.ended '+reason+' releases the camera and lease exactly once',async t=>{
@@ -288,22 +288,22 @@ test('camera permission denied incurs no API request', async t=>{
 const local='app://signflow'
 const interrupt=()=>{throw new TypeError('private detail')}
 for(const [step,options,message,releases] of [
-  ['session service',{mint:interrupt},/SignFlow session service/,0],
-  ['malformed session',{mint:()=>new Response('private detail')},/invalid session/,0],
-  ['provider rejection',{mint:()=>Response.json({error:'provider'},{status:502})},/session request/,0],
+  ['session service',{mint:interrupt},/reach SignFlow/,0],
+  ['malformed session',{mint:()=>new Response('private detail')},/Reopen SignFlow/,0],
+  ['provider rejection',{mint:()=>Response.json({error:'provider'},{status:502})},/account access/,0],
   ['expired local access',{mint:()=>Response.json({error:'configuration'},{status:503})},/reopen it from Start/,0],
-  ['ICE configuration',{ice:interrupt},/ICE server/,1],
-  ['local offer',{offer:interrupt},/prepare the video connection/,1],
-  ['unreachable call service',{call:interrupt},/Sign-Speak call service/,1],
-  ['rejected offer',{call:()=>new Response('private detail',{status:403})},/video call .*403/,1],
-  ['invalid answer',{answer:interrupt},/returned by Sign-Speak/,1]
+  ['ICE configuration',{ice:interrupt},/connect the camera/,1],
+  ['local offer',{offer:interrupt},/start video/,1],
+  ['unreachable call service',{call:interrupt},/reach Sign-Speak/,1],
+  ['rejected offer',{call:()=>new Response('private detail',{status:403})},/start video/,1],
+  ['invalid answer',{answer:interrupt},/connect video to Sign-Speak/,1]
 ]){
   test('Windows reports '+step+' safely and releases only issued leases',async t=>{
     const f=mockTake(t,{origin:local,...options})
     await f.start()
     assert.equal(f.errors.length,1)
     assert.match(f.errors[0],message)
-    assert.doesNotMatch(f.errors[0],/private detail|one-use/)
+    assert.doesNotMatch(f.errors[0],/private detail|one-use|WebRTC|HTTP|403|\bICE\b|provider key|IRIS/)
     assert.equal(f.track.stops,1)
     const sent=f.requests.filter(r=>r.url===local+'/api/session/release')
     assert.equal(sent.length,releases)
@@ -384,7 +384,7 @@ for(const [label,action,expected] of [
   ['channel failure',f=>f.channel.onerror(),/Connection lost/],
   ['provider failure',f=>f.channel.emit('error',{error:{code:'insufficient_credits'}}),/credits/],
   ['empty translation',f=>f.channel.emit('slr.transcript.done',{item_id:'1',text:''}),/No translation/],
-  ['malformed event',f=>f.channel.onmessage({data:'invalid'}),/recognition event/],
+  ['malformed event',f=>f.channel.onmessage({data:'invalid'}),/read the translation/],
   ['page exit',f=>f.win.dispatchEvent(new Event('pagehide')),null]
 ]){
   test(label+' shuts down camera and peer without emitting a draft',async t=>{
@@ -404,8 +404,8 @@ for(const [label,action,expected] of [
 }
 
 for(const [code,message] of [
-  ['quota_exceeded',/quota/],['rate_limited',/Too many/],['insufficient_credits',/credits/],
-  ['access',/access code/],['budget',/allowance/],['busy',/reserved/]
+  ['quota_exceeded',/usage limit/],['rate_limited',/Too many/],['insufficient_credits',/credits/],
+  ['access',/access code/],['budget',/signing limit/],['busy',/another signing session/i]
 ]){
   test('session failure '+code+' is actionable and stops capture', async t=>{
     const f=mockTake(t,{mint:()=>Response.json({error:code},{status:429})})
@@ -421,7 +421,7 @@ for(const location of ['https://other.example/v1/realtime/calls/wrong','/v1/real
   test('an invalid call location never receives DELETE: '+location,async t=>{
     const f=mockTake(t,{call:()=>new Response('answer',{status:201,headers:{location}})})
     await f.start()
-    assert.match(f.errors[0],/location/)
+    assert.match(f.errors[0],/verify the video connection/)
     assert.ok(!f.requests.some(r=>r.method==='DELETE'))
     assert.equal(f.track.stops,1)
     assert.equal(f.requests.at(-1).url,origin+'/api/session/release')

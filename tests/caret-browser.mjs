@@ -114,7 +114,7 @@ export async function exerciseCaret(page,origin,run,click){
       })
       await choose('#question')
       await click('Use two times')
-      await click('Use a scripted example')
+      await click('Use an example')
       assert.match(await run('document.querySelector(".preview").textContent'),/Thursday at 3 PM/)
       await page.evaluate(()=>{
         const el=document.createElement('p')
@@ -146,7 +146,7 @@ export async function exerciseCaret(page,origin,run,click){
     await wait(100)
     await choose('#question')
     await click('Use two times')
-    await click('Use a scripted example')
+    await click('Use an example')
     const elsewhere=await page.context().newPage()
     try{
       await elsewhere.bringToFront()

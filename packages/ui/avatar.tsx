@@ -9,10 +9,10 @@ const limits='Select up to 240 characters in at most five lines.'
 const changed='The source changed or could not be verified. Select the text again.'
 const messages:Record<string,string>={
   access:'Check your SignFlow access code.',invalid_text:limits,
-  budget:'The avatar allowance is exhausted.',credits:'Sign-Speak credits are exhausted.',
+  budget:'The avatar allowance is exhausted.',credits:'There are no video credits left.',
   configuration:'Avatar generation is unavailable.',busy:'Another avatar is being generated. Try again later.',
-  rate_limited:'Too many requests. Wait before trying again.',limited:'The provider’s limit has been reached.',
-  origin:'This client is not registered.'
+  rate_limited:'Too many requests. Wait before trying again.',limited:'There’s a wait for ASL videos. Try again later.',
+  origin:'ASL videos aren’t available here.'
 }
 const failure='Could not generate the avatar. The original text is still available.'
 

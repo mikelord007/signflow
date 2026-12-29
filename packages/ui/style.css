@@ -244,3 +244,65 @@ input[type=checkbox]{accent-color:var(--green);height:18px;width:18px}
  .panel>details{margin:0 24px}
 }
 @media(forced-colors:active){button,.button,.tabs button,.toggle span,.sourced{border:1px solid ButtonText}button[aria-pressed=true],button[aria-checked=true]{outline:2px solid Highlight}}
+
+/* App panels keep setup, recording options and privacy out of the draft. */
+.panel{--ink:#153c37;--line:#dce6e0;background:#fcfdfb;color:var(--ink)}
+.panel .panelHeader{padding:18px 21px 14px;border:0}
+.panel .brand svg{width:30px;height:30px}
+.panel .tourButton{font-weight:520;gap:6px}
+.panel .tourButton svg{width:15px}
+.panel .tabs{margin:2px 20px 0;border-radius:13px;background:#edf1ed}
+.panel .tabs button{padding:9px 6px}
+.panel .tabs button[aria-pressed=true]{box-shadow:0 1px 4px #12342618}
+.panel .columns .editor{padding:18px 20px;gap:16px;background:transparent}
+.quickHint,.panel .target{display:flex;align-items:center;gap:9px;padding:0 2px;min-width:0;flex-wrap:wrap;color:#46615c;font-size:13px;background:none}
+.quickHint>span:first-of-type,.panel .target b{flex:1;font-weight:530;overflow-wrap:anywhere}
+.quickHint kbd{display:inline-block;font:550 12px Inter,sans-serif;letter-spacing:0;border:1px solid #d6e1da;border-bottom-width:2px;border-radius:6px;padding:4px 8px;background:white}
+.quickHint .chord{font-size:12px;font-weight:600}
+.panel .target b svg{margin-right:6px}
+.panel .target p{margin:0;flex-basis:100%}
+.panel .editor>details{padding:12px 1px 0}
+.panel .editor>details summary{font-weight:540;font-size:13px;color:#405c56}
+.panel .editor>details summary::marker{color:#68857e}
+.panel .editor .capture{border-radius:17px;padding:12px;background:#eaf2ed}
+.panel .editor .cameraState{padding:0;background:inherit}
+.cameraActions{display:flex;gap:8px;width:100%}
+.cameraActions button{min-height:42px;padding:9px 11px}
+.cameraActions .primary{flex:1 1 auto}
+.cameraActions .cameraOptionsButton{width:42px;flex:none}
+.cameraOptions{margin:12px 0 2px;display:grid;gap:10px;align-items:start}
+.cameraOptions small{color:var(--muted)}
+.cameraActions button svg{width:17px;height:17px}
+.cameraConsent p,.capture .cameraPrivacy{font-size:12px;line-height:1.5}
+.cameraConsent strong{display:block;margin-top:4px}
+.panel .cameraState .row{gap:7px}
+.panel .editbox{padding:16px;border-color:#d2e1d9;box-shadow:0 3px 9px #21443c05;border-radius:16px}
+.panel .editbox:focus-within{border-color:#078171;box-shadow:0 0 0 3px #07817113}
+.panel .editbox textarea{min-height:128px;line-height:1.62;letter-spacing:-.01em}
+.panel .editbox textarea::placeholder{color:#70817c}
+.panel .editTools:empty{display:none}
+.panel .actions button{border-radius:12px}
+.panel .actions .primary:disabled{opacity:1;color:#677b75;background:#eaf0ec}
+.panel .draftTitle{margin:0 0 -10px}
+.panel .draftTitle strong{letter-spacing:-.02em}
+.panel .draftTitle .row{gap:1px}
+.panel .draftTitle .icon svg{width:16px}
+.settingsSheet{color:var(--ink);border:none;padding:20px;border-radius:20px;background:#fcfdfb;width:min(444px,calc(100vw - 24px));max-height:calc(100dvh - 32px);box-shadow:0 16px 54px #002f2930}
+.settingsSheet::backdrop{background:#122b2966}
+.settingsSheet h2{margin:0;font-family:inherit;font-size:20px;letter-spacing:-.04em;font-weight:650}
+.settingsSheet h3{margin:0;font-weight:620;font-size:15px}
+.settingsSheet section{border-bottom:1px solid var(--line);padding:14px 0}
+.settingsSheet .autoChoice{font-size:13px;align-items:start;margin:6px 0 11px}
+.settingsSheet input[type=checkbox]{flex:none;width:17px;height:17px;margin:2px 0}
+.settingsSheet .row input{width:0;min-width:110px;flex:1}
+.settingsSheet .row{display:flex}
+.settingsSheet small{display:block;margin-top:14px}
+@media(max-width:420px){
+ .panel .columns .editor{padding:14px}
+ .panel .panelHeader{padding:13px 14px}
+ .panel .tabs{margin:0 14px}
+ .cameraActions button{font-size:12px;padding:8px}
+ .panel .cameraActions button[aria-label="Preview camera"]{font-size:0;gap:0;width:42px}
+ .panel .tourButton svg{display:none}
+}
+@media(max-width:335px){.panel .brand{font-size:19px}.panel .panelHeader{gap:3px}.panelHeader .row{gap:0}.panel .cameraActions{gap:4px}}

@@ -77,7 +77,7 @@ export function PhoneWriter(props:WriterProps){
     {view.code&&<>
       <p>On your phone, open <strong>{API_ORIGIN}/phone</strong> and enter this one-time code within two minutes.</p>
       <output aria-label="Pairing code" className="pairDigits">{view.code}</output>
-      <small>Use only your own phone. Keep both screens open. The relay handles temporary transcript text. Context stays here.</small>
+      <small>Use your own phone and keep both screens open. SignFlow passes translations to this computer. Selected text stays here.</small>
     </>}
     <Verify view={view} session={session}/>
     {view.active&&<><p role="status">{states[view.status||'ready']}</p>
@@ -114,7 +114,7 @@ export function PhonePage(){
   return <main className="phonePage">
     <Brand/>
     <h1>Phone camera</h1>
-    {!available?<p>Phone capture needs a configured HTTPS site. You can still <a href="/try">try scripted practice</a>.</p>:
+    {!available?<p>Phone pairing is unavailable here. You can still <a href="/try">try the demo</a> without a camera.</p>:
     !view||!session?<div className="pairCard">
       {note&&<p className="notice" role="status">{note}</p>}
       <p>Choose <b>Use phone camera</b> on your computer. Enter the eight digits shown there.</p>
@@ -123,11 +123,11 @@ export function PhonePage(){
           onChange={e=>setDigits(e.target.value.replace(/\D/g,''))}/>
       </label>
       <button className="primary" disabled={digits.length!==8} onClick={connect}>Pair devices</button>
-      <small>Each connection is for one take. No camera starts during pairing.</small>
+      <small>Pair once for each message. Your camera stays off until you choose to start.</small>
     </div>:<div className="pairCard">
       <Verify view={view} session={session}/>
       {view.active&&!sending&&<>
-        <small>Keep this screen open. SignFlow relays temporary transcript text to your computer. No replay copy is kept.</small>
+        <small>Keep this screen open. SignFlow passes translations to your computer. Phone sessions have no replay.</small>
         <CameraPanel mobileToken={view.token} busy={busy} setBusy={setBusy} replacing={false}
           onStatus={onStatus} finishRequested={view.finish}
           abort={()=>session.disconnect()} onDelta={(text:string)=>{if(text.trim())session.update({kind:'delta',text})}}

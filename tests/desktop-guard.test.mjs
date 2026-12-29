@@ -62,3 +62,11 @@ test('manual placement, visible capture and minimized or maximized panels block 
   assert.equal(guard.canDock(panel,true),false)
   for(const key of Object.keys(panel))assert.equal(guard.canDock({...panel,[key]:()=>true},false),false)
 })
+
+test('floating bar uses the active work area and stays centered above its bottom edge',()=>{
+  const work={x:-1920,y:0,width:1920,height:1040}
+  assert.deepEqual(guard.barBounds(work,204,58),{x:-1062,y:964,width:204,height:58})
+  assert.deepEqual(guard.barBounds(work,4500,4500),{x:-1185,y:662,width:450,height:360})
+  assert.deepEqual(guard.barBounds({x:0,y:-60,width:187,height:60},200,58),{x:0,y:-60,width:187,height:58})
+  assert.equal(guard.barBounds(work,NaN,66),undefined)
+})

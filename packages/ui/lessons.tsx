@@ -42,7 +42,7 @@ function Context({complete}:Exercise){
         <b>{slot.order}</b>{slot.quote}
       </div>)}</div>
     </div>
-    <Result label={used?'Reply with context':'Reply · Context off'} done={used}>
+    <Result label={used?'Using Maya’s invitation':'Your reply'} done={used}>
       {used?<Sourced draft={draft}/>:<>The <mark>second one</mark> works for me.</>}
     </Result>
   </>
@@ -62,7 +62,7 @@ function Spelling({complete}:Exercise){
         <div><b>{sender}</b><small>See you at the workshop!</small></div>
       </div>
     </div>
-    <Result label={choice?'Spelling chosen for this draft':'Draft reply'} done={!!choice}>
+    <Result label={choice?'Updated reply':'Your reply'} done={!!choice}>
       {draft.text.slice(0,start)}<mark>{choice||match.before}</mark>{raw.slice(end)}
     </Result>
     <div className="ls-options">{[match.before!,match.term].map((name,i)=>
@@ -82,7 +82,7 @@ function Review({complete}:Exercise){
   const row=rows[0],draft=resolved(rows)
   return <>
     <div className="ls-paper">
-      <div className="ls-caption ls-warn"><TriangleAlert/>Simulated disagreement</div>
+      <div className="ls-caption ls-warn"><TriangleAlert/>Practice translation</div>
       {(['earlier','final'] as const).map(option=>{
         const sentence=row[option]!
         const [subject,verb,...rest]=sentence.split(' ')
@@ -95,9 +95,7 @@ function Review({complete}:Exercise){
         </div>
       })}
     </div>
-    <Result label={draft?'Your choice':'Waiting for your choice'} done={!!draft}>
-      {draft||'Which sentence says what you meant?'}
-    </Result>
+    {draft&&<Result label="Your reply" done>{draft}</Result>}
   </>
 }
 
@@ -121,7 +119,7 @@ function Form({complete}:Exercise){
       </div>
       <p>{explanation.split(' Please')[0]}</p>
     </div>
-    <Result label={filled?'Sample form filled · Nothing sent':'Selected fields · Preview'} done={filled}>
+    <Result label={filled?'Filled without sending':'Preview'} done={filled}>
       <dl>{preview.map(({field,value})=><div key={field.id}>
         <dt>{field.label}</dt>
         <dd>{answers?.[field.id]??(value||'Pin an order')}</dd>
@@ -155,7 +153,7 @@ function Pins({complete}:Exercise){
         </div>
       })}
     </div>
-    <Result label={'AI prompt · '+selected.length+' of 2 pinned'} done={draft.spans.length===2}>
+    <Result label={'Question · '+selected.length+' of 2 pinned'} done={draft.spans.length===2}>
       <Sourced draft={draft}/>
     </Result>
   </>

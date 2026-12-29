@@ -67,6 +67,12 @@ try{
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow at '+width)
   }
   assert.equal(await label('Proposed Order number').inputValue(),'')
+  await label('Sample explanation').waitFor()
+  const issueCard=p.locator('.answer').filter({hasText:'Issue'})
+  await issueCard.getByRole('button',{name:'Why this suggestion?'}).click()
+  assert.match(await issueCard.locator('.formEvidence').innerText(),/cracked/)
+  await issueCard.getByRole('button',{name:'Hide source'}).click()
+  assert.equal(await issueCard.locator('.formEvidence').count(),0)
   await click('Pin order line')
   assert.equal(await label('Proposed Order number').inputValue(),'SF-1048')
   await label('Order line').fill('Customer order SF-5573')
@@ -78,7 +84,7 @@ try{
   await click('Apply test preference')
   assert(await p.getByRole('button',{name:'Fill selected fields'}).isDisabled())
   await click('Please email me. Don’t call. · Explanation')
-  await click('Re-sign Requested resolution')
+  await click('Try another sample · Requested resolution')
   assert.equal(await label('Proposed Requested resolution').inputValue(),'Refund')
   await label('Include Contact instructions').uncheck()
   assert.equal(await label('Issue').inputValue(),'')
@@ -160,8 +166,8 @@ try{
   }
   if(await run('!!'+buttonExpr('Skip tour')))await panelClick('Skip tour')
   if(await run('!!'+buttonExpr('Support form')))await panelClick('Support form')
-  if(await run('!!'+buttonExpr('Use scripted support example'))){
-    await panelClick('Use scripted support example')
+  if(await run('!!'+buttonExpr('Try a sample order'))){
+    await panelClick('Try a sample order')
     await panelClick('Pin order line')
     for(const field of ['issue','description','order']){
       await p.locator('#'+field).focus()

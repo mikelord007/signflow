@@ -98,7 +98,7 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
     setScripted(false);inspect('');replace('');setStale('')
     setRows(initial())
     if(!app)for(const el of targets.current.values())el.value=''
-    notify('Cleared this form session.')
+    notify('Form answers cleared.')
   }
   useEffect(()=>{
     const changed=()=>{
@@ -108,13 +108,13 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
       setLine('');setPin('');setPreference('');inspect('');replace('');setEpoch(n=>n+1)
       const labels=[...confirmed.current.values()]
       confirmed.current.clear()
-      notify('Page changed. '+(labels.length?'Previously filled '+labels.join(', ')+'. ':'')+'Check the previous page before re-selecting fields.')
+      notify('You changed pages. '+(labels.length?'Already filled '+labels.join(', ')+'. ':'')+'Check the previous page before choosing fields again.')
     }
     const unbind=app?.onChange?.(changed)
     const watch=bridge?.onChange?.(changed)
     const dispose:unknown=app?.onTarget?.(()=>{
       setNative('')
-      void app.target().then(setNative).catch(()=>notify('No verified field. You can copy individual answers.'))
+      void app.target().then(setNative).catch(()=>notify('SignFlow couldn’t confirm the text box. You can copy each answer instead.'))
     })
     return ()=>{guard.current++;unbind?.();watch?.();if(typeof dispose==='function')dispose();bridge?.reset();app?.reset()}
   },[app,bridge])
@@ -127,8 +127,8 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
       const {field,origin,replaced}=await bridge.capture()
       if(guard.current!==run)return
       setRows(prev=>[...prev.filter(r=>r.field.id!==replaced),selected(field)])
-      setOrigin(origin);notify('Added '+field.label+'. Focus the next field to add another.')
-    }catch{if(guard.current===run)notify('Choose a visible support field. Protected or unsupported controls are skipped.')}
+      setOrigin(origin);notify('Added '+field.label+'. Select the next field to add it.')
+    }catch{if(guard.current===run)notify('Choose a visible field on the form. SignFlow skips sensitive fields and those it can’t fill safely.')}
     finally{if(guard.current===run){setWriting(false);locked.current=false}}
   }
   async function previewSelection(){
@@ -142,7 +142,7 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
   function applyPreference(next:string){
     setPreference(next)
     setRows(list=>list.map(r=>r.field.kind==='contact'&&!r.written?{...r,choice:undefined,approved:undefined}:r))
-    notify(next?'Check the contact answer before including it.':'Preference removed.')
+    notify(next?'Review your contact instructions before filling the form.':'Preference removed.')
   }
   function choosePin(next:string){
     setPin(next)
@@ -150,12 +150,12 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
     notify(next?'Order line pinned for this form.':'Order line removed.')
   }
   function resign(row:Review){
-    if(live){replace(row.field.id);notify('Sign a replacement just for '+row.field.label+'.');return}
+    if(live){replace(row.field.id);notify('Sign a new answer for '+row.field.label+'.');return}
     edit(row.field.id,alternate[row.field.kind],'resign')
-    notify('Scripted re-sign for '+row.field.label+'. Review the new answer.')
+    notify('Review the new sample answer for '+row.field.label+'.')
   }
   async function copy(value:string){
-    try{await navigator.clipboard.writeText(value);notify('Copied one answer.')}
+    try{await navigator.clipboard.writeText(value);notify('Answer copied.')}
     catch{notify('Select the answer to copy it manually.')}
   }
   async function writeOne(row:Review,undo:boolean){
@@ -203,26 +203,26 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
   const replacing=rows.find(r=>r.field.id===replacement)
   return <div className="columns supportForm">
     {!app&&<section className="source" aria-label="Practice support form">
-      <div className="eyebrow"><Package/>Fictional support desk</div>
+      <div className="eyebrow"><Package/>Practice form</div>
       <h3>Report a problem</h3>
-      <p>Choose which fields SignFlow can fill. This practice form stays on your device.</p>
+      <p>Choose which fields to fill. You can try this form without sending a support request.</p>
       {rows.map(({field,include,written})=><div className="practiceField" key={field.id}>
         <label><input type="checkbox" aria-label={'Include '+field.label} checked={include} disabled={disabled||!!written} onChange={()=>patch(field.id,{include:!include})}/>{field.label}</label>
         <ControlBox field={field} label={field.label} save={el=>{if(el)targets.current.set(field.id,el)}}/>
       </div>)}
-      <small>Try editing a filled field, then undo. SignFlow stops if its answer has changed.</small>
+      <small>Undo keeps your edits. It stops at the first answer you changed.</small>
     </section>}
     <section className="editor" aria-label="Review form answers">
       <div className="sectionTitle"><div className="eyebrow"><ClipboardList/>Form answers</div>
         <button disabled={busy||writing} className="link" onClick={reset}><Trash2/>Clear form</button></div>
       {chrome&&<div className="formTarget">
-        <p>Focus a visible support field on the page. Add one field at a time to review its label, options and existing answer.</p>
+        <p>Select a field on the page, then add it here. Review each answer before filling the form.</p>
         <button disabled={disabled||!bridge} onClick={capture}><MousePointer2/>Add focused field</button>
         {origin&&<small>{origin}</small>}
       </div>}
       {win&&<div className="formTarget">
-        <p>Copy answers separately or focus one Windows text box and press your shortcut. Verify its name before inserting.</p>
-        <strong>{native||'No verified destination'}</strong>
+        <p>Copy each answer into your form. If you chose Open editor on the floating bar, check the selected text box before inserting an answer.</p>
+        <strong>{native||'No text box selected'}</strong>
       </div>}
       <div className="formPin">
         <label>Order line<input type="text" placeholder="Paste an order line" value={line} disabled={disabled} maxLength={1000} onChange={e=>setLine(e.target.value)}/></label>
@@ -242,9 +242,9 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
         }})}
       </fieldset>}
       <div className="transcript">
-        <label className="eyebrow" htmlFor="form-explanation">{scripted?'Scripted practice · explanation':live?'Reviewed explanation':'Your explanation'}</label>
+        <label className="eyebrow" htmlFor="form-explanation">{scripted&&text===explanation?'Sample explanation':'Your explanation'}</label>
         <textarea id="form-explanation" rows={3} value={text} disabled={disabled} maxLength={4096} placeholder="Describe the problem and what you’d like to happen." onChange={e=>setText(e.target.value)}/>
-        {!live&&!text&&<button className="link" disabled={disabled} onClick={()=>{setScripted(true);setText(explanation);setLine(orderLine)}}>Use scripted support example</button>}
+        {!live&&!text&&<button className="link" disabled={disabled} onClick={()=>{setScripted(true);setText(explanation);setLine(orderLine)}}>Try a sample order</button>}
       </div>
       <Fragment key={scope+'-'+epoch}>{extras?.({text,setText,pin,applyPreference,disabled,scope})}</Fragment>
       {preference&&<small>Selected preference · {preference} <button className="link" disabled={disabled} onClick={()=>applyPreference('')}>Remove preference</button></small>}
@@ -263,7 +263,7 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
               {written?<p>{written}</p>:<>
                 {choices.length>1&&<div className="notice">Choose one answer{choices.map(a=><button key={identity(a)} aria-pressed={a===answer} onClick={()=>patch(id,{choice:identity(a),approved:undefined})} disabled={disabled}>{a.value} · {({preference:'Preference',pin:'Pin',text:'Explanation',edit:'Typed',resign:'Re-signed'})[a.evidence.source]}</button>)}</div>}
                 <ControlBox field={field} label={'Proposed '+label} value={value} change={v=>edit(id,v)} disabled={disabled}/>
-                {override?.source==='resign'&&field.options&&<small>Re-signed answer · {override.value}</small>}
+                {override?.source==='resign'&&field.options&&<small>{scripted?'Sample answer':'New answer'} · {override.value}</small>}
                 {!answer&&!choices.length&&<small>{reason||'No match. Enter an answer or leave blank.'}</small>}
                 {answer&&field.previous&&row.different&&<label className="confirmBefore">
                   <input type="checkbox" disabled={disabled} checked={!row.needsApproval} onChange={e=>patch(id,{approved:e.target.checked?identity(answer):undefined})}/>
@@ -275,14 +275,14 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
                 }}>Check current value</button>}
               </>}
               <div className="row">
-                {evidence&&!written&&<button className="link" onClick={()=>inspect(view===id?'':id)} aria-expanded={view===id}><Link2/>{answer.inferred?'Inferred · source':'Source'}</button>}
-                {!written&&(live||scripted)&&<button className="link" disabled={frozen||!!replacement} onClick={()=>resign(row)}><RefreshCw/>Re-sign {label}</button>}
+                {evidence&&!written&&<button className="link" onClick={()=>inspect(view===id?'':id)} aria-expanded={view===id}><Link2/>{view===id?'Hide source':answer.inferred?'Why this suggestion?':'Show source'}</button>}
+                {!written&&(live||scripted)&&<button className="link" disabled={frozen||!!replacement} onClick={()=>resign(row)}><RefreshCw/>{scripted?'Try another sample':'Sign again'} · {label}</button>}
                 {override&&!written&&<button className="link" disabled={frozen} onClick={()=>patch(id,{override:undefined,approved:undefined})}>Restore suggestion</button>}
                 <button className="link" aria-label={'Copy '+label} disabled={disabled||!answer&&!written} onClick={()=>copy(value)}><Copy/>Copy</button>
                 {win&&native&&!written&&<button disabled={disabled||!answer||!!replacement} onClick={()=>fill(false,row)}>Insert into {native}</button>}
               </div>
               {view===id&&evidence&&!written&&<div className="formEvidence">
-                <small>{({pin:'Pinned order line',text:'Explanation',edit:'Typed answer',resign:scripted?'Scripted re-sign':'Re-signed answer',preference:'Selected preference'})[evidence.source]}</small>
+                <small>{({pin:'Pinned order line',text:'Explanation',edit:'Typed answer',resign:scripted?'Sample answer':'New signed answer',preference:'Selected preference'})[evidence.source]}</small>
                 {evidence.lock}
               </div>}
             </>}
@@ -297,7 +297,7 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
         </div>
       </>}
       {status&&<div className="notice" role="status">{status}</div>}
-      <small>Answers are mapped locally. Blank answers stay untouched. SignFlow never submits the form.</small>
+      <small>SignFlow matches answers on this device, skips blanks and never submits the form.</small>
     </section>
   </div>
 }

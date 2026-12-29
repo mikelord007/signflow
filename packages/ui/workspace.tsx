@@ -1,5 +1,5 @@
 import {useState,useRef,useEffect} from 'react'
-import {Undo2,Redo2,RotateCcw,ArrowRight,Mail,MessagesSquare,Check,Copy,Link2,Pin,Reply,ArrowDownLeft,ScanText,ChevronDown,Pencil,ShieldCheck,Hand,Trash2,MousePointer2,Eye,Video,RefreshCw,Monitor} from 'lucide-react'
+import {Undo2,Redo2,RotateCcw,ArrowRight,Mail,MessagesSquare,Check,Copy,Link2,Pin,Reply,ArrowDownLeft,ScanText,ChevronDown,Pencil,Hand,Trash2,MousePointer2,Eye,Video,RefreshCw,Monitor,Settings2,Keyboard,X,BookOpen} from 'lucide-react'
 import {compose,direct,History,times,pin,replace,changes,comparison,invitation,correction,type Draft,type Evidence} from '../core/draft'
 import {question,differs,opening,updateText,edited,rebind,type Question,type Origin} from '../core/conversation'
 import {Quote,QuestionChange,WrittenAlternative} from './conversation'
@@ -24,6 +24,20 @@ const products=['Pine Headphones · $129.99','Cove Headphones · $159.00']
 type Interval={a:number,b:number,revision:number}
 function Settings({app,current,update}:{app:Platform,current:string,update:(v:string)=>void}){
   const [keys,setKeys]=useState('')
+  const [automatic,setAuto]=useState(false)
+  const [usage,setUsage]=useState('')
+  const sheet=useRef<HTMLDialogElement>(null)
+  async function showSettings(){
+    sheet.current?.showModal()
+    if(app.autoSign)setAuto(await app.autoSign())
+    if(app.localLive)try{
+      const res=await fetch('app://signflow/api/local/status',{method:'POST',signal:AbortSignal.timeout(4000)})
+      if(res.ok){
+        const {remaining}=await res.json()
+        setUsage(remaining===null?'':remaining+' recordings remaining.')
+      }else setUsage('Reopen SignFlow to reconnect.')
+    }catch{setUsage('Couldn’t check your account.')}
+  }
   useEffect(()=>{setKeys(current)},[current])
   const [info,notify]=useState('')
   async function save(value:string){
@@ -31,17 +45,41 @@ function Settings({app,current,update}:{app:Platform,current:string,update:(v:st
     const active=await app.currentShortcut?.()||value
     setKeys(active);update(active);notify('Saved.')
   }
-  return <details><summary>Settings & privacy · v{app.version}</summary>
-    {app.shortcut&&<><p>Active shortcut · {current||'Unavailable'}</p>
-      <p>Double Caps Lock checks only the Caps Lock key while SignFlow runs. Use a custom shortcut to turn this off.</p>
-      <button onClick={()=>save('Double Caps Lock')}>Use Double Caps Lock</button>
-      <p>Or try Ctrl+Shift+Space.</p>
-      <div className="row"><input value={keys} aria-label="Global shortcut" onChange={e=>setKeys(e.target.value)}/>
-      <button onClick={()=>save(keys)}>Save shortcut</button></div>
-      <p role="status">{info}</p></>}
-    <p>Drafts and context stay in memory. Saved spellings and preferences stay on this device until removed. Review recordings are temporary. Phone pairing relays text through SignFlow. Confirmed ASL requests share only the preview with Sign-Speak through SignFlow. Clear them before sharing your screen. Inserting shares text with the destination. Copy puts it on the system clipboard.</p>
-    <p>{enabled?'Starting a take sends video to Sign-Speak. Their terms permit training. Stop closes your camera. Clearing a draft cannot delete provider records.':'Live recognition is not configured in this preview. Edit and insert text locally.'}</p>
-  </details>
+  return <>
+    <IconButton label="Settings & privacy" onClick={showSettings}><Settings2/></IconButton>
+    <dialog ref={sheet} className="settingsSheet" aria-labelledby="settingsTitle">
+      <div className="sectionTitle"><h2 id="settingsTitle">Settings &amp; privacy</h2>
+        <IconButton label="Close settings" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
+      {app.shortcut&&<section><h3>Quick signing</h3>
+        <p>With the cursor in a text field, {current==='Double Caps Lock'?'tap Caps Lock twice':current?'press '+current:'use your shortcut'} to open the signing bar. Choose ✓ to insert or × to cancel.</p>
+        {app.autoSign&&app.localLive&&<label className="autoChoice">
+          <input type="checkbox" checked={automatic} onChange={async e=>{
+            try{setAuto(await app.autoSign!(e.target.checked))}catch{notify('Couldn’t save your choice.')}
+          }}/>Start the camera automatically with the shortcut</label>}
+        <details><summary>Change shortcut</summary>
+          <p>Use Ctrl + Shift + Space or choose a combination with Ctrl and a second modifier.</p>
+          <div className="row"><input value={keys} aria-label="Global shortcut" onChange={e=>setKeys(e.target.value)}/>
+            <button onClick={()=>save(keys)}>Save</button></div>
+          <button className="link" onClick={()=>save('Double Caps Lock')}>Restore double Caps Lock</button>
+          <p>With the default shortcut, SignFlow checks only the Caps Lock key.</p>
+        </details>
+        {info&&<p role="status">{info}</p>}</section>}
+      {enabled&&<section><h3>Camera &amp; usage</h3>
+        <p>Sign-Speak translates video and may use it for training. Ask everyone in view first. No audio is recorded.</p>
+        <p>Live signing can use credits, even if you cancel. {usage}</p>
+        {app.localLive&&<button className="link" onClick={async()=>{
+          localStorage.removeItem('signflow:camera:1')
+          if(app.autoSign)setAuto(await app.autoSign('ask'))
+          notify('You’ll be asked before signing again.')
+        }}>Ask before using the camera again</button>}
+      </section>}
+      <section><h3>Your data</h3><p>Drafts stay in memory. Your saved spellings and preferences stay on this device.</p>
+        {enabled&&<p>Previews and replay clips stay on this device. Clearing a draft can’t delete video already shared with Sign-Speak.</p>}
+        {enabled&&!app.localLive&&<p>Phone pairing relays text through SignFlow. Viewing a passage in ASL shares the previewed text with Sign-Speak.</p>}
+      </section>
+      <small>SignFlow {app.version}</small>
+    </dialog>
+  </>
 }
 
 function Snapshot({choose}:{choose:(quote:string)=>void}){
@@ -122,13 +160,13 @@ export function Workspace(){
     }
     warn('');open(true)
   }
-  const tourButton=<button className="link tourButton" onClick={launchTour}>Quick tour</button>
-  return <div id="workspace" className={'workspace '+(app?'panel':'demo')}>
-    {app?<><header className="panelHeader"><Brand/>{tourButton}</header>
+  const tourButton=<button className="link tourButton" onClick={launchTour}>{app&&<BookOpen/>}Quick tour</button>
+  return <div id="workspace" className={'workspace '+(app?'panel '+app.name.toLowerCase():'demo')}>
+    {app?<><header className="panelHeader"><Brand/><span className="row">{tourButton}<Settings app={app} current={shortcut} update={update}/></span></header>
       <div className="tabs"><button aria-pressed={!form} onClick={()=>setForm(false)}>Dictation</button>
         <button aria-pressed={form} onClick={()=>setForm(true)}>Support form</button></div></>:
     <div className="bar">
-      <span className="mode"><span/>{live?'Live camera → IRIS':'Scripted practice'}</span>
+      <span className="mode"><span/>{live?'Signing':'Scripted practice'}</span>
       <div className="tabs">
         <button aria-pressed={!compare&&!form} onClick={()=>{setForm(false);setCompare(false)}}><Mail/>Email reply</button>
         <button aria-pressed={compare&&!form} onClick={()=>{setForm(false);setCompare(true)}}><MessagesSquare/>AI prompt</button>
@@ -136,13 +174,12 @@ export function Workspace(){
       </div>
       <div className="row">
       {tourButton}
-      {enabled&&<button className="link" onClick={()=>setLive(!live)}><Video/>{live?'Practice':'Live IRIS'}</button>}
+      {enabled&&<button className="link" onClick={()=>setLive(!live)}><Video/>{live?'Practice':'Live signing'}</button>}
       <button className="link" onClick={()=>setReset(reset+1)}><RotateCcw/>Reset</button>
       </div>
     </div>}
     {warning&&<p role="status" className="notice">{warning}</p>}
     {form?<FormSession key={String(live)+reset} {...{app,live}}/>:<Session key={String(compare)+live+reset} {...{app,compare,live,shortcut,take}}/>}
-    {app&&<Settings app={app} current={shortcut} update={update}/>}
     {tour&&<Tour shortcut={shortcut} close={()=>{open(false);window.dispatchEvent(new Event('signflow:allowance'))}}
       acceptDraft={live&&!form?s=>take.current?.(s)??false:undefined}/>}
   </div>
@@ -322,7 +359,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
       const name=await app!.target()
       setDestination(name)
       setDone(false)
-      notify('Destination ready. Review before inserting.')
+      notify(app?.name==='Windows'?'':'Destination ready. Review before inserting.')
     }catch{notify('No supported field. Focus a plain text box and retarget, or use Copy.')}
   }
   useEffect(()=>app?.onTarget?.(aim),[])
@@ -363,6 +400,10 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
     const range=active?selection!:{a:a===1?0:a,b:text.length,revision:history.revision}
     if(sample)revise(range,correction)
     else setPiece(range)
+  }
+  async function copyDraft(){
+    try{await navigator.clipboard.writeText(text);notify('Copied to clipboard.')}
+    catch{notify('Clipboard unavailable. Select your draft to copy manually.')}
   }
   async function insert(){
     if(!editable||lock.current||done||!text.trim()||choices.length||needsApproval||caret.blocked)return
@@ -475,14 +516,18 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
       {notice.includes('etarget')&&<button onClick={()=>{const el=reply.current!;target.current={a:el.selectionStart,b:el.selectionEnd,value:el.value};notify('Reply retargeted.')}}>Retarget reply</button>}
     </section>}
     <section className="editor" aria-label="SignFlow editor">
-      {app?<><div className="target">
-        <b><MousePointer2/> {destination||'Choose a destination'}</b>
-        <p>{app.name==='Chrome'?'Focus a text field, open SignFlow from the toolbar, then target the field.':shortcut==='Double Caps Lock'?'Focus a plain Windows text field and tap Caps Lock twice.':shortcut?'Focus a plain Windows text field and press '+shortcut+'.':'Set an available shortcut in Settings & privacy.'}</p>
-        <button onClick={aim} disabled={!editable}>{app.name==='Windows'?'Check captured field':destination?'Retarget field':'Target field'}</button>
-        </div>
-        <details><summary>Context {used?'· '+context.length+' details':'· off'}</summary>
+      {app?<>{app.name==='Chrome'?<div className="target">
+          <b><MousePointer2/>{destination||'Choose a text field'}</b>
+          <button onClick={aim} disabled={!editable}>{destination?'Retarget field':'Target field'}</button>
+          {!destination&&<p>Click where you want to write, then choose Target field.</p>}
+        </div>:<div className="quickHint">
+          <Keyboard/><span>{destination||'Sign in another app'}</span>
+          {!destination&&(shortcut==='Double Caps Lock'?<span className="chord"><kbd>Caps Lock</kbd> × 2</span>:
+            <kbd>{shortcut||'Set a shortcut'}</kbd>)}
+        </div>}
+        <details><summary>Context {used?'· '+context.length+' selected':''}</summary>
           <fieldset disabled={done||writing||held||!!piece||review.blocked||(busy&&!approved)}>
-          <p>{approved?'Share a changed invitation here to compare it.':'Choose the message to use, or pin two products. Nothing is read in the background.'}</p>
+          <p>{approved?'Share a changed invitation here to compare it.':'Paste a message or reference to use in this draft.'}</p>
           <div className="row">{app.selection&&<button onClick={selected}><ScanText/>Preview selection</button>}
           {app.selection&&typeof navigator.mediaDevices?.getDisplayMedia==='function'&&<Snapshot key={epoch} choose={q=>{setPassage({});setManual(q);setReference('Local reference')}}/>}</div>
           <textarea rows={3} value={manual} onChange={e=>{setPassage({});setManual(e.target.value);setReference('Pasted text')}} aria-label="Context" placeholder="Paste a product or two times like Friday at 3 PM"/>
@@ -518,12 +563,12 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
       {(!done||review.pending)&&<ReviewPanel review={review} text={text} revision={history.revision} busy={busy||writing||!!piece&&!review.pending||held&&!review.pending}
         live={live} practice={sample&&!compare&&scene!==3} onChange={s=>{setCorrected(s);commit(edited(draft,s))}} onResolved={receive}/>}
       {piece&&!review.blocked&&<div className="notice">Replace “{text.slice(piece.a,piece.b)}” with your next take. <button className="link" disabled={busy} onClick={()=>setPiece(undefined)}>Cancel edit</button></div>}
-      {app&&!live&&<div className="hint"><p>Local preview · Camera translation is offline. Type or paste text to try insertion.</p>
-        {!text&&<button className="link" onClick={()=>{const s=context.some(e=>e.id==='A')?comparison:invitation;setOriginal(s);commit(compose(s,context))}}>Use a scripted example</button>}
+      {app&&!live&&<div className="hint"><p>Type a draft or start with an example.</p>
+        {!text&&<button className="link" onClick={()=>{const s=context.some(e=>e.id==='A')?comparison:invitation;setOriginal(s);commit(compose(s,context))}}>Use an example</button>}
       </div>}
       {scriptPending&&<div className="notice" role="status">Scripted take · Final text pending…</div>}
-      {original&&!scriptPending&&<div className="transcript">
-        <div className="sectionTitle"><div className="eyebrow">{sample?<Hand/>:<Video/>}{review.last?.raw&&review.last.raw!==original?'Reviewed text':sample?'Sample translation':live?'IRIS translation':'Original text'}</div>
+      {original&&!scriptPending&&(!app||text!==original||!!choices.length)&&<div className="transcript">
+        <div className="sectionTitle"><div className="eyebrow">{sample?<Hand/>:<Video/>}{review.last?.raw&&review.last.raw!==original?'Reviewed text':sample?'Sample translation':live?'Translation':'Original text'}</div>
           {text!==original&&!choices.length&&<button className="link" disabled={!editable||done} onClick={()=>{setCorrected('');commit(direct(original))}}>Restore</button>}</div>
         <p>“{original}”</p>
       </div>}
@@ -548,7 +593,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
           value={text} onChange={e=>{if(corrected)setCorrected(e.target.value);history.push(edited(draft,e.target.value));redraw()}} onSelect={e=>select({a:e.currentTarget.selectionStart,b:e.currentTarget.selectionEnd,revision:history.revision})}/>}
         <div className="editTools">
           {!!spans.length&&<button className="link" disabled={!editable} onClick={()=>{setTyping(!typing);requestAnimationFrame(()=>box.current?.focus())}}>{typing?<><Eye/>Sources</>:<><Pencil/>Edit</>}</button>}
-          {(!compare&&!searching&&(sample&&scene!==3||live))&&<button className="link" onClick={fix} disabled={!editable||done||!!choices.length||!!piece||!text||!active&&!sample}><RefreshCw/>{active?'Re-sign selection':sample?'Re-sign last sentence':'Re-sign selection'}</button>}
+          {(!compare&&!searching&&(sample&&scene!==3||live&&!!text))&&<button className="link" onClick={fix} disabled={!editable||done||!!choices.length||!!piece||!text||!active&&!sample}><RefreshCw/>{active?'Re-sign selection':sample?'Re-sign last sentence':'Re-sign selection'}</button>}
           {app&&!live&&text&&used&&<button className="link" disabled={!editable||done} onClick={()=>{setOriginal(text);commit(compose(text,context))}}>Apply context</button>}
         </div>
       </div>
@@ -567,13 +612,14 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
         {app&&!destination&&<small>Target the destination again before inserting.</small>}
       </div>)}
       {canPlace&&caret.controls}
-      <div className="actions">
+      {(app?.name!=='Windows'||!!text||!!destination)&&<div className="actions">
+        {app?.name==='Windows'&&!destination&&!done?<button className="primary" disabled={held||!text.trim()||!!choices.length||busy||review.blocked||!!piece}
+          onClick={copyDraft}><Copy/>Copy draft</button>:<>
         <button className="primary" disabled={!editable||needsApproval||caret.blocked||done||!text.trim()||!!choices.length||!!piece||!!app&&!destination} onClick={insert}>{done?<Check/>:<ArrowDownLeft/>}{done?'Inserted':caret.ready?'Insert here':app?'Insert at cursor':'Insert into '+label}</button>
-        <IconButton label="Copy draft" disabled={held||!text||!!choices.length||busy||review.blocked||!!piece} onClick={async()=>{try{await navigator.clipboard.writeText(text);notify('Copied to clipboard.')}catch{notify('Clipboard unavailable. Select your draft to copy manually.')}}}><Copy/></IconButton>
-      </div>
+        <IconButton label="Copy draft" disabled={held||!text||!!choices.length||busy||review.blocked||!!piece} onClick={copyDraft}><Copy/></IconButton></>}
+      </div>}
       {!done&&<WritingTools key={'words-'+epoch+'-'+scope} scope={scope} text={text} sources={context} practice={sample&&!compare}
         disabled={!editable||!!piece||!!choices.length} change={v=>{setCorrected(v);commit(edited(draft,v))}}/>}
-      {app&&<small><ShieldCheck/> SignFlow never presses Send.</small>}
     </section>
   </div>
 }

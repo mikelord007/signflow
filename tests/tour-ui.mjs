@@ -9,7 +9,7 @@ import {bundle} from '../scripts/bundle.mjs'
 const origin='https://tour.invalid'
 const calls='https://api.sign-speak.com/v1/realtime/calls'
 const css=['style','review','form','phone','lessons','tour'].map(name=>readFileSync('packages/ui/'+name+'.css','utf8')).join('\n')
-const script=Buffer.from(await bundle(true,origin))
+let script=Buffer.from(await bundle(true,origin))
 const chrome='C:/Program Files/Google/Chrome/Application/chrome.exe'
 mkdirSync('.work',{recursive:true})
 process.env.TMP=process.env.TEMP=process.env.TMPDIR=resolve('.work')
@@ -104,7 +104,7 @@ try{
   const next=async()=>{await fit();await click('Continue')}
   async function start(){
     await tour.getByLabel('SignFlow access code').fill('tour-test')
-    await click('Start take')
+    await click('Start signing')
     await status('Signing')
     await fit()
   }
@@ -134,7 +134,8 @@ try{
   assert.match(await tour.locator('.practiceSigns p').innerText(),/fingertips/)
   await click('Hello')
   assert.equal(sessions,0)
-  await click('Check framing locally')
+  assert.equal(await tour.locator('.cameraState [role=status]').count(),0)
+  await click('Preview camera')
   await status('Local only')
   assert.equal(sessions,0)
   await click('Skip step')
@@ -142,7 +143,7 @@ try{
   await click('Back')
   await start()
   await click('Cancel')
-  await status('Canceled')
+  await status('Camera off · Canceled')
   await cleanup()
   await emit('slr.transcript.done','Canceled result')
   assert.equal(await tour.locator('.tourResult').count(),0)
@@ -172,7 +173,7 @@ try{
   await click('Use Maira')
   assert.match(await tour.getByRole('status').innerText(),/Thanks, Maira/)
   await next()
-  await text('Simulated disagreement')
+  await text('Practice translation')
   await click('Use earlier')
   assert.match(await tour.getByRole('status').innerText(),/I can’t do Tuesday/)
   await next()
@@ -227,7 +228,7 @@ try{
   assert.deepEqual(await p.evaluate(()=>fixture.peers.map(pc=>pc.sent)),[['slr.start'],['slr.start'],['slr.start','slr.stop']])
   assert.ok(await p.evaluate(()=>!JSON.stringify(localStorage).includes('practice take')))
 
-  await p.getByRole('button',{name:'Live IRIS',exact:true}).click()
+  await p.getByRole('button',{name:'Live signing',exact:true}).click()
   await reopen()
   await click('Let’s start')
   await start()
@@ -246,6 +247,45 @@ try{
   await ready()
   assert.equal(await tour.count(),0,'completion should persist')
   assert.equal(await p.getByText(greeting,{exact:true}).count(),0)
+
+  // Run the actual desktop entry with a read-only fixture. Practicing the
+  // signing bar must not start a camera or request a real field insertion.
+  script=Buffer.from(await bundle(false,''))
+  await p.addInitScript(()=>{
+    localStorage.removeItem('signflow:tour:1')
+    window.platform={name:'Windows',localLive:true,currentShortcut:async()=> 'Double Caps Lock'}
+    window.fetch=async url=>{
+      if(url!=='app://signflow/api/local/status')throw Error('Unexpected request')
+      return Response.json({remaining:null,expires:Date.now()+60000})
+    }
+  })
+  await p.reload()
+  await text('Hi, I’m SignFlow.')
+  await click('Let’s start')
+  await fit()
+  const preview=await button('Preview camera').boundingBox()
+  assert(preview&&preview.width>=120&&preview.height<64)
+  await click('Start signing')
+  await tour.getByRole('group',{name:'Camera privacy'}).waitFor()
+  await click('Cancel')
+  for(let i=0;i<4;i++)await click('Skip step')
+  await fit()
+  await text('Caps Lock')
+  await text('Start automatically on future shortcuts')
+  const pill=tour.getByRole('group',{name:'Practice signing bar'})
+  const bounds=await pill.boundingBox()
+  assert(bounds&&bounds.width<=204&&bounds.height<=58)
+  await button('Cancel sample').press('Enter')
+  await text('Canceled. Your reply is empty.')
+  assert.equal(await tour.getByLabel('Reply').inputValue(),'')
+  await click('Try again')
+  await button('Insert sample').press('Space')
+  await text('Inserted once. Nothing sent.')
+  assert.equal(await tour.getByLabel('Reply').inputValue(),'Thursday works for me.')
+  assert.equal(await p.evaluate(()=>fixture.tracks.length),0)
+  await next()
+  await click('Open editor')
+  await closed()
   assert.deepEqual(errors,[])
-  console.log('Chrome '+browser.version()+': first-visit tour, skip/reopen, all lessons, synthetic camera, cancellation, cleanup and narrow layout passed.')
+  console.log('Chrome '+browser.version()+': first-visit tour, skip/reopen, all lessons, synthetic camera, cleanup, narrow layout and Windows practice bar passed.')
 }finally{await browser.close()}

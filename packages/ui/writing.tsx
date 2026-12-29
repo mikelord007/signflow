@@ -25,7 +25,7 @@ export function WritingTools({text,sources,scope,disabled,change,applyPreference
   const [note,tell]=useState('')
   const [dismissed,skip]=useState<string[]>([])
   const [example,useExample]=useState(false)
-  const approved=example?[...sources,{source:'Scripted email',quote:'Maira'}]:sources
+  const approved=example?[...sources,{source:'Sample email',quote:'Maira'}]:sources
   const options=suggestions(text,[...terms(approved),...words.map(term=>({term,source:'Saved for '+scope}))])
     .filter((x,i,a)=>i===a.findIndex(s=>s.term===x.term)&&!dismissed.includes(x.term))
   const conflict=!!selected&&conflicts(text,selected)
@@ -33,7 +33,7 @@ export function WritingTools({text,sources,scope,disabled,change,applyPreference
   function save(name:string,items:string[]){
     const values=[...new Set(items)].slice(-20)
     try{localStorage.setItem(name,JSON.stringify(values));tell('Saved on this device.')}
-    catch{tell('Local storage unavailable. Changes last for this session.')}
+    catch{tell('Couldn’t save on this device. Changes will last until you close SignFlow.')}
     if(name===prefs)setLines(values)
     else setWords(values)
   }
@@ -44,10 +44,10 @@ export function WritingTools({text,sources,scope,disabled,change,applyPreference
   }
   return <details className="writing"><summary>Spellings & preferences {options.some(t=>t.before)?'· Check a spelling':''}</summary>
     <fieldset disabled={disabled}>
-    <strong>Task vocabulary</strong>
-    <small>Only approved text and saved entries are used. Corrections don’t train IRIS.</small>
-    {practice&&<label><input type="checkbox" checked={example} onChange={e=>{useExample(e.target.checked);offer('')}}/> Use “Maira” from a scripted email. Type “Hi Myra” in the draft to try it.</label>}
-    {!options.length&&<p>No new spellings. Select details or pin a source to see suggestions.</p>}
+    <strong>Spelling suggestions</strong>
+    <small>Suggestions come from text you share and words you save. You choose which changes to make.</small>
+    {practice&&<label><input type="checkbox" checked={example} onChange={e=>{useExample(e.target.checked);offer('')}}/> Use “Maira” from a sample email. Try typing “Hi Myra”.</label>}
+    {!options.length&&<p>No suggestions yet. Share a passage or pin a source to check spellings.</p>}
     {options.map(({term,source,before,offset})=><div className="wordChoice" key={term}>
       <small>{source}</small>
       {before&&<p>Keep “{before}” or use “{term}”?</p>}
@@ -66,7 +66,7 @@ export function WritingTools({text,sources,scope,disabled,change,applyPreference
         <input aria-label="Saved spelling" name="word" defaultValue={w} maxLength={45} required/><button>Save spelling</button></form>:
         <button className="link" onClick={()=>setSpelling(w)}>Edit {w}</button>}
       <button className="link" onClick={()=>save(key,words.filter(v=>v!==w))}>Remove {w}</button></div>)}
-    <strong>Contact preferences</strong><small>Shared across tasks on this device. Nothing is added automatically.</small>
+    <strong>Contact preferences</strong><small>Save how you’d like people to reach you. Choose when to include it in a reply or form.</small>
     {lines.map((line,i)=><div className="wordChoice" key={line}><p>{line}</p><div className="row">
       <button onClick={()=>preview(line)}>Preview</button>
       <button className="link" onClick={()=>{preview('');setDraft(line);setEdit(i)}}>Edit</button>
@@ -78,8 +78,8 @@ export function WritingTools({text,sources,scope,disabled,change,applyPreference
       <button className="link" disabled={!draft.trim()} onClick={()=>preview(draft.trim())}>Use once</button>
     </div>
     {selected&&<div className="notice">
-      <b>{conflict?'Contact instructions differ':'Preview'}</b>
-      <p>{applyPreference?selected:proposed??'Edit the conflicting instructions first. Your draft stays unchanged.'}</p>
+      <b>{conflict?'Your draft asks for a different way to get in touch':'Preview'}</b>
+      <p>{applyPreference?selected:proposed??'Check the contact instructions in your draft first. Nothing has changed.'}</p>
       <div className="row">{(applyPreference||proposed!==undefined)&&<button onClick={insertPreference}>{conflict?'Use preference this time':'Include this time'}</button>}
       <button onClick={()=>preview('')}>{conflict?'Keep current request':'Cancel'}</button></div>
     </div>}

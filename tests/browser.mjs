@@ -261,7 +261,7 @@ try{
  await p.bringToFront()
  await field.focus()
  await wait(300)
- await sideClick('Use a scripted example')
+ await sideClick('Use an example')
  await visible(/Sparrow notebook \$15.99/)
  await visible(/Stone notebook \$18.00/)
  await sideClick('Target field')

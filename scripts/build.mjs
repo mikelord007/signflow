@@ -13,7 +13,7 @@ for(const dir of ['extension','desktop','web']){
   const web=dir==='web',ext=dir==='extension'
   put(dir,'app.js',await bundle(web,origin))
   copyFileSync('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2',path+'/inter.woff2')
-  put(dir,'style.css',['style','review','form','phone','lessons','tour'].map(name=>readFileSync('packages/ui/'+name+'.css','utf8')).join('\n'))
+  put(dir,'style.css',['style','review','form','phone','lessons','tour',...(dir==='desktop'?['quick-bar']:[])].map(name=>readFileSync('packages/ui/'+name+'.css','utf8')).join('\n'))
   put(dir,'licenses.txt',credits)
   const prefix=web?'/':'./'
   const csp=web?'':'<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; object-src \'none\'; base-uri \'none\'; style-src \'self\' \'unsafe-inline\'; connect-src \'self\' '+(origin?origin+' https://api.sign-speak.com':ext?'':'https://api.sign-speak.com')+'; media-src \'self\' blob:; img-src \'self\' data:">'

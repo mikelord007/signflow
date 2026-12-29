@@ -251,7 +251,7 @@ export function useReview(){
 export function KeepTake({review,disabled}:{review:ReviewController,disabled?:boolean}){
   return <div className="keepTake">
     <label><input type="checkbox" disabled={disabled} checked={review.keep} onChange={e=>{review.keep=e.target.checked;review.refresh()}}/> Keep this take for review</label>
-    <small>Local replay for up to five minutes, or until you insert, clear or leave. At most three clips, 12 MB each.</small>
+    <small>Local replay for up to five minutes, or until you insert, clear or leave. </small>
   </div>
 }
 
@@ -479,7 +479,7 @@ export function ReviewPanel({review,text,revision,busy,practice,live,onChange,on
         <button className="link" disabled={busy} onClick={()=>review.cancelRepair()}>Cancel correction</button>
       </div>
     </div>}
-    {!repair&&!reading&&<>
+    {!repair&&!reading&&(!!text||practice||!!last)&&<>
       {hints.map(h=><div className="notice" key={h.before}>
         <b>We noticed movement here but didn’t get any text.</b>
         <small>{h.before===0?'Beginning':h.before===parts.length?'End':'After sentence '+h.before} · Movement can have other causes.</small>
@@ -500,7 +500,7 @@ export function ReviewPanel({review,text,revision,busy,practice,live,onChange,on
         </div>
       </details>}
       {last&&(last.rows.some(p=>p.earlier)||!!last.pairs.length||!!last.checks.length)&&<details>
-        <summary>{last.fixture?'Simulated':'Original IRIS'} final reading</summary>
+        <summary>{last.fixture?'Simulated':'Original'} final reading</summary>
         <p>{last.raw}</p>
         <button disabled={busy} onClick={()=>onResolved(last.raw)}>Restore original</button>
       </details>}

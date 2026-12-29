@@ -1,0 +1,65 @@
+html.barWindow,html.barWindow body{background:transparent;min-width:0;overflow:hidden}
+html:has(.quickBar),body:has(.quickBar),#root:has(.quickBar){
+  margin:0;padding:0;min-width:0;overflow:hidden;background:transparent
+}
+#root:has(.quickBar){display:grid;justify-items:center;align-content:end;min-height:100vh;padding:2px}
+.quickBar{
+  color:#fff;background:#080809;border:1px solid #ffffff24;color-scheme:dark;
+  font:500 13px/1.45 Inter,"Segoe UI",sans-serif;letter-spacing:-.015em;
+  box-sizing:border-box;user-select:none
+}
+.quickPill{
+  display:flex;align-items:center;justify-content:space-between;
+  width:min(200px,100%);height:54px;border-radius:100px;padding:8px
+}
+.quickBar button{
+  flex:none;border:none;font:inherit;font-weight:630;
+  border-radius:100px;background:#323234;padding:9px 14px;color:#fff
+}
+.quickBar button svg.lucide{width:16px;height:16px;stroke-width:2.2}
+.quickBar button:not(:disabled):hover{background:#49494c}
+.quickBar button.quickPrimary,.quickBar button.quickFinish{background:#fcfcfc;color:#101012}
+.quickBar button.quickPrimary:not(:disabled):hover,.quickBar button.quickFinish:not(:disabled):hover{
+  background:#c9f5df;color:#102b25
+}
+.quickBar button:focus-visible,.quickBar input:focus-visible,.quickBar textarea:focus-visible{
+  outline:2px solid #9adcc9;outline-offset:3px
+}
+.quickPill button{width:36px;height:36px;padding:0}
+.quickPill button svg.lucide{width:21px;height:21px;stroke-width:2.8}
+.quickBar button.quickCancel{background:#45433f}
+.quickBar button.quickCancel:not(:disabled):hover{background:#72453d}
+.quickState{position:relative;display:grid;place-items:center;flex:1;font-size:12px;font-weight:550}
+.quickHidden,.quickState video{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+.quickWave{display:none;align-items:center;justify-content:center;gap:4px;height:28px}
+.quickState:has(.quickHidden) .quickWave{display:flex}
+.quickWave i{display:block;width:4px;height:4px;border-radius:8px;background:#fff;transition:height .13s ease-out}
+.quickDetail{
+  display:flex;flex-direction:column;gap:11px;
+  border-radius:22px;padding:14px 17px 16px;width:min(352px,100%);
+  max-height:354px;overflow:auto;overflow-wrap:anywhere
+}
+.quickHead,.quickActions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.quickHead strong{font-weight:630;font-size:15px;margin-right:auto}
+.quickHead button{padding:0;width:28px;height:28px}
+.quickHead .quickEditor{color:#d9dada;background:transparent}
+.quickDetail p{color:#c8c8cb;font-weight:450;margin:0}
+.quickDetail p.quickTarget{font-weight:570;color:#b7e7d8}
+.quickDetail label{font-size:12.5px;cursor:pointer}
+.quickDetail input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:#98e1c7}
+.quickDetail input[type=password],.quickDetail textarea{
+  background:#222225;color:white;border:1px solid #47474a;border-radius:10px;
+  padding:10px 12px;user-select:text;resize:none
+}
+.quickDetail textarea{min-height:70px}
+.quickActions button{flex:1 1 auto;padding:9px 8px}
+@media(forced-colors:active){
+  .quickBar button,.quickBar{border:1px solid ButtonText}
+  .quickWave i{background:CanvasText}
+}
+
+.quickPill button.quickStart{flex:1;gap:0;justify-content:space-between;font-size:13px;padding-left:14px;background:none}
+.quickPill .quickStart span{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:#fff;color:#0b1916}
+.quickPill .quickStart span svg.lucide{width:18px;height:18px;stroke-width:2.2}
+.quickPill button.quickStart:not(:disabled):hover{background:none;color:#bcf4db}
+.quickPill .quickStart:hover span{background:#bcf4db}

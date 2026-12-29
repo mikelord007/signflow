@@ -19,7 +19,7 @@
   border-radius:15px;
   background:white;
 }
-.sfLesson .ls-result{gap:6px;background:#f3f7f4;font-size:15px}
+.sfLesson .ls-result{gap:6px;background:#f3f7f4;font-size:16px}
 .sfLesson .ls-result[data-done=true]{background:var(--soft);border-color:#b6d9ca}
 .sfLesson .ls-top,.sfLesson .ls-line,.sfLesson .ls-options{
   display:flex;
@@ -35,11 +35,10 @@
 }
 .sfLesson .ls-caption{
   font-weight:650;
-  font-size:11px;
+  font-size:13px;
   line-height:1.5;
   color:var(--green);
-  text-transform:uppercase;
-  letter-spacing:.075em;
+  letter-spacing:0;
 }
 .sfLesson .ls-warn{color:#994323}
 .sfLesson svg.lucide{width:16px;height:16px}
@@ -56,6 +55,8 @@
   height:38px;
   flex:none;
 }
+.sfLesson .ls-person>div{display:grid;gap:1px}
+.sfLesson .ls-person small{font-size:13px;color:var(--muted)}
 .sfLesson .ls-line+.ls-line{padding-top:10px;border-top:1px solid var(--line)}
 .sfLesson .ls-line+.ls-line .ls-person>span{background:#ffead9;color:#85401c}
 .sfLesson .ls-times{display:grid;gap:2px}
@@ -83,7 +84,7 @@
 .sfLesson dd{font-weight:620}
 @container (max-width:330px){
   .sfLesson .ls-paper,.sfLesson .ls-result{padding:10px;gap:7px}
-  .sfLesson .ls-caption{font-size:10px;letter-spacing:.045em;gap:5px}
+  .sfLesson .ls-caption{font-size:12px;gap:5px}
   .sfLesson .ls-person>span{width:29px;height:29px}
   .sfLesson button{padding:7px 9px}
   .sfLesson .ls-line,.sfLesson .ls-top{gap:5px}
