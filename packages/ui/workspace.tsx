@@ -166,6 +166,7 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
     }catch{setUsage('Couldn’t check your account.')}
   }
   useEffect(()=>{void showSettings()},[])
+  useEffect(()=>{if(pending)sheet.current?.scrollTo(0,0)},[pending])
   useEffect(()=>{setKeys(current)},[current])
   const [info,notify]=useState('')
   async function save(value:string){
@@ -343,7 +344,8 @@ export function Workspace(){
       </div>
     </div>}
     {warning&&<p role="status" className="notice">{warning}</p>}
-    {form?<FormSession key={String(live)+reset} {...{app,live}}/>:<Session key={String(compare)+live+reset} {...{app,compare,live,shortcut,take}}/>}
+    {form?<FormSession key={String(live)+reset} app={app} live={live&&!pendingRestart}/>:
+      <Session key={String(compare)+live+reset} {...{app,compare,shortcut,take}} live={live&&!pendingRestart}/>}
     {tour&&<Tour shortcut={shortcut} close={()=>{open(false);window.dispatchEvent(new Event('signflow:allowance'))}}
       acceptDraft={live&&!form?s=>take.current?.(s)??false:undefined}/>}
   </div>
@@ -684,7 +686,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
           <b><MousePointer2/>{destination||'Choose a text field'}</b>
           <button onClick={aim} disabled={!editable}>{destination?'Retarget field':'Target field'}</button>
           {!destination&&<p>Click where you want to write, then choose Target field.</p>}
-        </div>:<div className="quickHint">
+        </div>:(live||!app.liveSetup||destination)&&<div className="quickHint">
           <Keyboard/><span>{destination||'Sign in another app'}</span>
           {!destination&&(shortcut==='Double Caps Lock'?<span className="chord"><kbd>Caps Lock</kbd> × 2</span>:
             <kbd>{shortcut||'Set a shortcut'}</kbd>)}

@@ -77,7 +77,13 @@ async function launchService(packet,directory=resolve(__dirname,'../service')){
     cwd:directory,windowsHide:true,env,stdio:['pipe','pipe','ignore']
   })
   const stop=()=>service.stdin.end()
-  service.on('error',()=>service.stdout.destroy())
+  let phase='starting'
+  service.on('error',err=>{
+    phase=err.code==='ENOENT'?'missing runtime':'spawn failed'
+    service.stdout.destroy()
+  })
+  service.once('exit',code=>{phase='exit '+code})
+  service.stdout.once('data',()=>{phase='handshake'})
   service.stdin.on('error',()=>service.stdout.destroy())
   try{
     const ready=connectLocal(service.stdout)
@@ -87,7 +93,7 @@ async function launchService(packet,directory=resolve(__dirname,'../service')){
   }catch{
     stop()
     service.kill()
-    throw Error('Unavailable')
+    throw Error('Unavailable: '+phase)
   }
 }
 module.exports={liveProfile,launchService}

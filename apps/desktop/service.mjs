@@ -51,9 +51,11 @@ process.stdin.on('data',chunk=>{
     broker.listen(0,'127.0.0.1',()=>{
       if(closed)return
       clearTimeout(deadline)
-      expires=Date.now()+3600000
+      // Electron and standalone Node can sample different Windows clock ticks.
+      // Leave headroom under the proxy’s strict one-hour upper bound.
+      expires=Date.now()+3599000
       process.stdout.write(JSON.stringify({port:broker.address().port,capability:config.SIGNFLOW_ACCESS_CODE,expires})+'\n')
-      setTimeout(()=>stop(),3600000).unref()
+      setTimeout(()=>stop(),3599000).unref()
     })
   }catch{stop(1)}
 })

@@ -250,6 +250,7 @@ try{
 
   // Run the actual desktop entry with an isolated settings fixture. Practicing the
   // signing bar must not start a camera or request a real field insertion.
+  const sessionsBeforeDesktop=sessions
   script=Buffer.from(await bundle(false,''))
   await p.addInitScript(()=>{
     const mode=location.hash.slice(1)
@@ -376,6 +377,7 @@ try{
   assert.equal(await p.locator('.setupPrompt').count(),0)
   await click('Skip tour')
   await closed()
+  assert.equal(await p.locator('.quickHint').count(),0)
   await setup.click()
   await key.waitFor()
   assert.equal(await key.getAttribute('type'),'password')
@@ -426,6 +428,7 @@ try{
   assert.equal(await p.evaluate(()=>fixture.tracks.length),0)
 
   await profile('configured')
+  await p.getByLabel('Your draft').fill('Keep this draft.')
   await settings.click()
   await click('Change key and session limit')
   assert.equal(await key.inputValue(),'')
@@ -437,6 +440,10 @@ try{
   await save.click()
   await button('Restart SignFlow').waitFor()
   assert.deepEqual(await entered(),[[true,'unlimited',true]])
+  await click('Close settings')
+  await closed()
+  assert.equal(await p.getByLabel('Your draft').inputValue(),'Keep this draft.')
+  assert.equal(await p.getByRole('button',{name:'Start signing'}).count(),0)
 
   for(const mode of ['configured','unavailable','legacy','legacy-disabled']){
     await profile(mode)
@@ -452,7 +459,7 @@ try{
     assert.equal(await key.count(),0)
     assert.equal(await p.evaluate(()=>fixture.tracks.length),0)
   }
-  assert.equal(sessions,3)
+  assert.equal(sessions,sessionsBeforeDesktop)
   assert.deepEqual(errors,[])
   console.log('Chrome '+browser.version()+': first-visit tour, skip/reopen, all lessons, synthetic camera, cleanup, narrow layout and Windows practice bar and private live signing setup passed.')
 }finally{await browser.close()}
