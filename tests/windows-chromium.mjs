@@ -116,7 +116,7 @@ try {
 const profile=await mkdtemp(resolve('.work','uia-electron-'))
 try {
   const electron=await _electron.launch({
-    args:[...args,'--user-data-dir='+profile,resolve('tests/windows-electron.cjs')]
+    args:[...args,'--enable-features=UiaProvider','--user-data-dir='+profile,resolve('tests/windows-electron.cjs')]
   })
   try {
     await exercise(await electron.firstWindow(),'electron')

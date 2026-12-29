@@ -144,11 +144,23 @@ internal sealed class Target {
         return value!=null && value.Length<=MaxField && !value.Contains('\uFFFC') && !value.Contains('\0') &&
             value==full && before!=null && selected!=null && after!=null && before+selected+after==value;
     }
-    // Request the exact text of a pre-bounded Edit range. The Windows
-    // UIA bridge can fault when passed a length larger than the range.
-    static string RangeText(TextPatternRange range) {
-        return range.CompareEndpoints(TextPatternRangeEndpoint.Start,range,TextPatternRangeEndpoint.End)==0
-            ? "" : range.GetText(-1);
+    // Obtain the UIA character count from a movable range clone. It need
+    // not count UTF-16 units, so require an exact FindText match against
+    // the corresponding value slice, including both endpoints.
+    static int DistanceToStart(TextPatternRange doc,TextPatternRange selection,TextPatternRangeEndpoint endpoint) {
+        var probe=selection.Clone();
+        probe.MoveEndpointByRange(TextPatternRangeEndpoint.Start,selection,endpoint);
+        int moved=probe.MoveEndpointByUnit(TextPatternRangeEndpoint.Start,TextUnit.Character,-(MaxField+1));
+        if (probe.CompareEndpoints(TextPatternRangeEndpoint.Start,doc,TextPatternRangeEndpoint.Start)!=0) return -1;
+        return -moved;
+    }
+    static bool ExactRange(TextPatternRange range,string part) {
+        if (part.Length==0)
+            return range.CompareEndpoints(TextPatternRangeEndpoint.Start,range,TextPatternRangeEndpoint.End)==0;
+        var match=range.FindText(part,false,false);
+        return match!=null &&
+            range.CompareEndpoints(TextPatternRangeEndpoint.Start,match,TextPatternRangeEndpoint.Start)==0 &&
+            range.CompareEndpoints(TextPatternRangeEndpoint.End,match,TextPatternRangeEndpoint.End)==0;
     }
     [Conditional("TARGET_TEST")]
     static void GuardLog(string milestone) { Console.Error.WriteLine("Guard: "+milestone); }
@@ -179,18 +191,21 @@ internal sealed class Target {
         if (doc.CompareEndpoints(TextPatternRangeEndpoint.Start,selection,TextPatternRangeEndpoint.Start)>0 ||
             doc.CompareEndpoints(TextPatternRangeEndpoint.End,selection,TextPatternRangeEndpoint.End)<0) return false;
         GuardLog("within bounds");
+        start=DistanceToStart(doc,selection,TextPatternRangeEndpoint.Start);
+        end=DistanceToStart(doc,selection,TextPatternRangeEndpoint.End);
+        GuardLog("start="+start+" end="+end+" value length="+value.Length);
+        if (start<0 || start>end || end>value.Length || !AtBoundary(value,start) ||
+            !AtBoundary(value,end) || !ExactRange(doc,value)) return false;
+        GuardLog("exact doc");
         var left=doc.Clone();
         var right=doc.Clone();
         left.MoveEndpointByRange(TextPatternRangeEndpoint.End,selection,TextPatternRangeEndpoint.Start);
         right.MoveEndpointByRange(TextPatternRangeEndpoint.Start,selection,TextPatternRangeEndpoint.End);
-        string prefix=RangeText(left), selected=RangeText(selection);
-        string full=RangeText(doc), suffix=RangeText(right);
-        GuardLog("lengths value="+value.Length+" doc="+full.Length+" left="+prefix.Length+" selection="+selected.Length+" right="+suffix.Length+" same="+(value==full));
-        if (!Partition(value,full,prefix,selected,suffix)) return false;
-        GuardLog("partitioned");
-        start=prefix.Length;
-        end=start+selected.Length;
-        return true;
+        string prefix=value.Substring(0,start), selected=value.Substring(start,end-start), suffix=value.Substring(end);
+        GuardLog("ranges split");
+        if (!ExactRange(left,prefix) || !ExactRange(selection,selected) || !ExactRange(right,suffix)) return false;
+        GuardLog("verified ranges");
+        return Partition(value,value,prefix,selected,suffix);
     }
     static Target Read(uint ownPid, bool locate=false) {
         var t = new Target();
@@ -261,7 +276,8 @@ internal sealed class Target {
     }
     static bool AtBoundary(string value, int offset) {
         return offset==0 || offset==value.Length ||
-            !(Char.IsSurrogatePair(value,offset-1) || value[offset-1]=='\r' && value[offset]=='\n');
+            (!(value[offset-1]=='\r' && value[offset]=='\n') &&
+             Array.BinarySearch(StringInfo.ParseCombiningCharacters(value),offset)>=0);
     }
     internal static string Replacement(string value, int start, int end, string text, bool multiline, ulong limit, bool rich=false) {
         if (String.IsNullOrWhiteSpace(text) || text.Length>16384 || text.Contains('\0') ||
@@ -361,7 +377,7 @@ internal sealed class Target {
             var text=new UTF8Encoding(false,true).GetString(Convert.FromBase64String(line));
             return t.Insert(ownPid,text) ? 0 : 1;
         } catch (Exception ex) {
-            GuardLog(ex.GetType().Name+" at "+ex.TargetSite.Name);
+            GuardLog(ex.GetType().Name+" code "+ex.HResult+" at "+ex.StackTrace);
             return 1;
         }
     }
