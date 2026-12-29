@@ -1,4 +1,4 @@
-# SignFlow 0.5.0 · First run
+# SignFlow 0.5.1 · First run
 
 Open SignFlow on Windows, the Chrome panel, or the practice inbox at `/try`. The greeting appears on the first visit. **Skip tour** and **Open editor** remember completion for this client. **Quick tour** reopens it. The homepage stays accessible without a modal. Tour examples never read your screen or insert text into another app.
 
@@ -6,7 +6,7 @@ Open SignFlow on Windows, the Chrome panel, or the practice inbox at `/try`. The
 2. **Use selected context.** Resolve “the second one” using a fictional invitation. In the real editor, select a passage in Chrome or supply specific details in Windows. Nothing automatically scans every window.
 3. **Check a spelling.** Compare Myra with Maira in a sample email and choose one. Spelling changes require approval. Remembering a spelling is a separate action in the editor.
 4. **Review meaning.** A simulated disagreement demonstrates why “can” and “can’t” need review. Live comparisons depend on suitable provisional and final text.
-5. **Insert once.** Try the practice field. In a Windows Edit or Rich Edit field, tap Caps Lock twice quickly. Choose **Start signing** in the bar. On first use you can enable **Start automatically on future shortcuts**. After the camera connects, the bars respond to movement. Choose ✓ to finish and insert once or × to discard. Use **Settings & privacy** to change automatic camera startup. Each press must be short, with roughly 25–350 ms between taps. The watcher polls only the Caps Lock key. It does not intercept keystrokes, block normal toggles or type into other apps. Ctrl+Shift+Space also works if available. Setting a custom shortcut stops the Caps watcher. Only one instance can own it. Chrome uses its toolbar action and browser shortcut.
+5. **Insert once.** Try the practice field. In a supported Windows field with local live signing enabled, tap Caps Lock twice. Your camera starts immediately. Sign-Speak receives video only and may use it for training. Even a canceled session can use credits. When the bars move, sign and choose ✓ to finish and insert once. Cancel with ×, Escape or the same shortcut. Disable camera shortcuts in **Settings & privacy**. Each press must be short, with roughly 25–350 ms between taps. The watcher polls only the Caps Lock key. It does not intercept keystrokes, block normal toggles or type into other apps. Ctrl+Shift+Space also works if available. Setting a custom shortcut stops the Caps watcher. Only one instance can own it. Chrome uses its toolbar action and browser shortcut.
 6. **Explore other tools.** Try forms, missing thoughts, pinned comparisons and contact preferences. On hosted builds, try a paired phone and a confirmed avatar request. With live dictation active and an empty editor, **Use in editor** brings over the tour result. No tour text is stored after closing.
 
 After the tour, try the [30-second invitation example](judges.md). In the practice inbox, turn on **Use context** and choose **Share “Call us to confirm”** to preview a written alternative. Open **More scripted examples**. **Try a restart** and **Try a long result** demonstrate review without a paid take.
@@ -21,7 +21,7 @@ Use your preferred hand. For an easy first phrase, try **Yes, thank you**. Pause
 
 ## Private Windows live preview
 
-SignFlow installs in practice mode. To enable live translation on the same Start menu shortcut, configure a local broker with Node 22.14+, this trusted checkout, a private provider key, a confirmed provider spending ceiling without additional allocations and a durable local ledger. Set SIGNFLOW_TAKES to a positive number or choose `unlimited` for manual local takes without a lifetime count. Provider charges and limits still apply. SignFlow allows one session at a time and three starts per minute. Keep the checkout and Node at their original paths. Do not share the local launcher or credentials.
+For an existing live installation, follow the [private upgrade and rollback guide](quick-signing.md#install-or-roll-back-the-private-build). A fresh installation starts in practice mode. To enable live translation on the same Start menu shortcut, configure a local broker with Node 22.14+, this trusted checkout, a private provider key, a confirmed provider spending ceiling without additional allocations and a durable local ledger. Set SIGNFLOW_TAKES to a positive number or choose `unlimited` for local takes without a lifetime count. Provider charges and limits still apply. SignFlow allows one session at a time and three starts per minute. Keep the checkout and Node at their original paths. Do not share the local launcher or credentials.
 
 From PowerShell 7 on Windows, after configuring the private environment as described in the README, use the following commands.
 
@@ -29,7 +29,7 @@ From PowerShell 7 on Windows, after configuring the private environment as descr
 npm run check
 npm run package:win
 ./scripts/install-local.ps1 -CheckOnly
-Start-Process ./release/SignFlow-0.5.0-Setup.exe -Wait
+Start-Process ./release/SignFlow-0.5.1-Setup.exe -Wait
 ./scripts/install-local.ps1 -Install
 ```
 

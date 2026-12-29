@@ -6,7 +6,7 @@ Review an English draft, resolve a reference from context you choose, correct ju
 
 ### Quick signing on Windows
 
-Open SignFlow from Start. Put the cursor in a supported text field and double-tap Caps Lock. The bar stays near the bottom of the active display. Choose **Start signing**, then ✓ to insert or × to dismiss. The dots respond to camera motion. Nothing is sent. See the [0.5.0 release notes](docs/quick-signing.md).
+Open SignFlow from Start. In a supported field, double-tap Caps Lock or press Ctrl+Shift+Space. With local live signing enabled, the small bar opens and video-only signing starts immediately. Sign-Speak receives the video and sessions can consume credits. Choose ✓ to finish and insert once or × to cancel. See the [0.5.1 guide and private upgrade instructions](docs/quick-signing.md).
 
 ### Try a changing invitation
 
@@ -14,7 +14,7 @@ In scripted practice, choose **Start scripted take** and **New message arrives**
 
 ### Start with the guided tour
 
-**SignFlow 0.5.0** introduces webcam signing, selected context, spelling suggestions, meaning review and insertion one step at a time. Choose **Quick tour** to start again. The [first-run guide](docs/onboarding.md) includes three starter signs, setup for a private Windows live session and instructions for enabling it in the existing SignFlow app.
+**SignFlow 0.5.1** introduces webcam signing, selected context, spelling suggestions, meaning review and insertion one step at a time. Choose **Quick tour** to start again. The [first-run guide](docs/onboarding.md) includes three starter signs, setup for a private Windows live session and instructions for enabling it in the existing SignFlow app.
 
 ### Try it locally
 
@@ -25,7 +25,7 @@ npm ci
 npm run dev
 ```
 
-Open [the inbox](http://127.0.0.1:4173/try) or [the homepage](http://127.0.0.1:4173/). The default build runs scripted practice without a camera, API account or credits. You can also open `release/SignFlow-0.5.0-Practice.html` directly after building. Rebuild after changes.
+Open [the inbox](http://127.0.0.1:4173/try) or [the homepage](http://127.0.0.1:4173/). The default build runs scripted practice without a camera, API account or credits. You can also open `release/SignFlow-0.5.1-Practice.html` directly after building. Rebuild after changes.
 
 Turn on **Use context**, click the highlighted time and choose **Re-sign last sentence** to simulate a correction. Try **Undo**, **Redo** and **Insert into Maya’s reply**. Choose **AI prompt** to compare two pinned products. [Judge guide](docs/judges.md)
 
@@ -41,14 +41,14 @@ npm run package:win
 
 - The first command runs TypeScript, offline tests, a build, Chrome field tests, browser automation and a simulated camera session. Set `CHROME_PATH` to a recent Chrome executable that supports the DevTools Extensions domain. The Windows default is Chrome in Program Files. Tests use separate disposable profiles.
 - Packaging uses PowerShell 7 on Windows. The Chrome task extracts and checks its ZIP. To repeat the UI tests against those exact files set `$env:EXTENSION_DIR='.work/verified-extension'` in PowerShell and run `npm run test:browser`.
-- The Windows task also builds the Chrome ZIP. It needs x64 Windows with .NET Framework 4.x, Electron 32.3.3 and NSIS 3. Set `MAKENSIS` to the compiler path if necessary. It verifies the native helper and checks the installer payload against staging. Run `./scripts/desktop.ps1 -Smoke -SkipInstaller` for the optional hidden renderer check. The cached Electron version is for a local preview. Update it and retest before distribution.
+- The Windows task also builds the Chrome ZIP. It needs x64 Windows with .NET Framework 4.x, Electron 32.3.3 and NSIS 3. Set `MAKENSIS` to the compiler path if necessary. It verifies the native helper and checks the installer payload against staging. Run `./scripts/desktop.ps1 -Smoke -SkipInstaller` for the isolated renderer and first-paint checks on a disposable Windows runner. The cached Electron version is for a local preview. Update it and retest before distribution.
 - Release files and SHA-256 digests are in `release/`. The generated packages, browser profiles, credentials, SQLite ledger and node_modules stay outside source control. [Verification and release gates](docs/release.md)
 
 ### Install previews
 
 **Chrome** — Extract the ZIP. Visit `chrome://extensions`, enable Developer mode if permitted and choose **Load unpacked**. Select the folder containing manifest.json. Focus a plain text field, click the toolbar action and choose **Target field**. Type or paste a draft, or choose the explicitly scripted example in an offline build. Select ordinary page text for context and approve each pin. Invoke the toolbar action on each new tab. Remove the extension from the same extensions page.
 
-**Windows** — The unsigned per-user setup creates a Start menu shortcut and uninstall entry. In a supported Edit or Rich Edit field, double-tap Caps Lock to bring up the bottom signing bar. Choose **Start signing**. On first use you can opt in to opening the camera automatically on future shortcuts. Choose ✓ to finish and insert once, or × to cancel. Use the bar’s context menu for the full editor. Remap the shortcut or change camera behavior in **Settings & privacy**. Quit from the tray before upgrading. Use Copy if the field cannot be verified.
+**Windows** — Quit from the tray before upgrading. The unsigned per-user installer keeps the existing local launcher shortcut. New installations open in practice mode. Right-click the bar to open the editor. Remap the shortcut or disable shortcut camera use in **Settings & privacy**. Check the original field before using Copy if insertion cannot be confirmed.
 
 ### Enable connected camera builds
 

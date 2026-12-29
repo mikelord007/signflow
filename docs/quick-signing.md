@@ -1,22 +1,45 @@
-# SignFlow 0.5.0 · Quick signing on Windows
+# SignFlow 0.5.1 · Quick signing on Windows
 
-## Dictate into a field
+Launch **SignFlow** from Start. With the local live connection active, place the caret in a supported field or select text. Double-tap **Caps Lock** or press **Ctrl+Shift+Space**. The small bar appears above the taskbar on the field’s display. Signing starts as soon as camera access and the connection allow it. Wait for the moving bars before signing.
 
-1. Open SignFlow from Start. Place the cursor in a supported Windows text field and double-tap Caps Lock. Ctrl+Shift+Space is the fallback.
-2. The signing bar appears at the bottom of that display above the taskbar. Choose **Start signing**. The first time, review the camera notice. You can enable **Start automatically on future shortcuts** for supported fields. This is off by default.
-3. Once the dots respond to hand movement, sign. Choose ✓ to finish and insert the final translation. Choose × or press Escape to cancel. Double-tapping again while the bar is open also cancels.
-4. Check the result in the destination. If a result needs review, edit the text and choose **Insert text**. If the destination is unavailable or changed, check it before copying. SignFlow does not press Send or retry a write.
+**Live signing sends video to Sign-Speak**, which may use it for training. The microphone stays off. Even canceled or unsuccessful sessions can use credits. Get permission from everyone in view. Turn off **Start live signing with the shortcut when connected** in **Settings & privacy** to disable camera shortcuts. The editor still has independent camera controls.
 
-The native adapter checks the focused application and field, its name, selection, prior text and protected-field indicators. Standard Edit and supported Unicode Rich Edit controls can accept direct insertion. The camera shortcut never starts automatically without a verified destination. **Sign for copy** lets you translate for other apps. Use the Chrome panel for supported web fields.
+- Choose **✓** once to stop recording and accept the translation. A questionable result or an automatic timeout can require review. Check the text before choosing **Insert text**.
+- Choose **×**, press **Escape** or repeat the shortcut to cancel before insertion. Another app can reserve Escape, so keep the other two options in mind. Cancellation cannot undo an edit that already started.
+- Right-click the bar and choose **Open editor** to stop quick signing and use the editor. The compact controls respond to the pointer while the original field keeps keyboard focus. Review and Copy can take focus.
+- If the field cannot be captured, the shortcut will not automatically open the camera. With live signing enabled, **Sign for copy** starts a separate take explicitly. An offline installation can use the editor. A hosted connection requires an access code.
 
-## Editor and privacy
+## Where insertion works
 
-Open the editor from Start or the tray. Right-click the bar and choose **Open editor** to work with a captured destination. This stops an active quick signing session. **Quick tour** includes a camera-free interactive signing bar lesson. **Camera options** holds mirroring, replay and final-only text. The settings icon opens **Settings & privacy** for the shortcut, automatic camera startup and usage information. Preview stays local. Live signing shares video with Sign-Speak and can consume credits. No microphone is requested.
+| Destination | Requirements and limits |
+| --- | --- |
+| Windows Edit and Unicode Rich Edit | Supported editable controls with readable text, selection and field identity. Caret insertion and selection replacement use a single native edit. |
+| Chrome, Edge and Electron on Windows | Requires a named or identified plain Edit in a Chromium document with a writable UI Automation value and an exact text range. The Windows adapter can append or replace up to the end. Before existing text it only replaces a selection with text of equal or shorter length because UI Automation cannot reliably report the length limit. Multiline output needs evidence of existing line breaks. Some browsers, app versions and editors do not expose these properties. |
+| Chrome side panel | Target an ordinary text/search input, textarea or simple editable paragraph. A selection must fit within one text run. Basic emphasis, sibling paragraphs and empty paragraphs with a line break are supported. Use the toolbar action and **Target field**. This adapter is separate from the Windows shortcut. |
+| Other fields | Use Copy for complex rich editors, embedded objects, cross-format selections, unavailable accessibility data or unverified destinations. SignFlow refuses recognized sensitive and recipient fields. Field labels and accessibility metadata can be incomplete. Never use the shortcut for secrets. |
 
-## Verification
+SignFlow checks the original application, field, selection and contents again before writing. An observed change of destination invalidates the capture. It never types keystrokes, submits the form, sends the message, changes the clipboard automatically or retries a write. Windows applications can independently reformat, reject or delay updates. If confirmation fails, **check the field before choosing Copy text** to avoid duplicates. A successful accessibility read cannot certify the conversation or recipient.
 
-- `npm run check` runs type checking, core tests, Chromium field tests and browser journeys. For the release ZIP, first run `npm run package:chrome` and set `$env:EXTENSION_DIR=(Resolve-Path .work/verified-extension).Path` in PowerShell.
-- `node tests/quick-bar.mjs` exercises a separate renderer bundle with synthetic video and recognition events. It checks compact controls, remembered and manual starts, cancellation, duplicate ticks, delayed results, review, failed writes, Copy and offline states. The shipping renderer has no simulated recognition switch.
-- `npm run test:packaged-camera` tests the packaged Chrome flow with synthetic video and local WebRTC. `./scripts/desktop.ps1 -Smoke` builds the unsigned installer, runs native control checks and exercises Electron isolation. See [Windows setup](onboarding.md).
-- An isolated Windows test connected a simulated camera and translation to a real disposable multiline field. The checkmark inserted a single result. Cancel left the edit counter unchanged. The full editor handoff retained the captured target. No new live provider request or real signer test was used for this update.
-- This release remains a private local build. The Windows installer is unsigned. No new macOS, physical phone, hosted deployment, signing accuracy, accessibility audit or large-scale load test was performed.
+## Install or roll back the private build
+
+1. Keep the previous verified installer, its checksum and your trusted local checkout, launcher and ledger. In the private GitHub Actions run, check the commit and download **SignFlow-0.5.1-Windows-x64**. Extract the ZIP. Compare the digest printed below with the independently reported installer SHA-256 and the adjacent .sha256 file. Stop if either differs.
+   ```powershell
+   Get-FileHash .\SignFlow-0.5.1-Setup.exe -Algorithm SHA256
+   ```
+2. Quit SignFlow from the tray. If device policy permits this unsigned preview, run the verified installer in the same Windows account. No uninstall or local rebuild is needed for an existing live installation. Open **SignFlow** from Start after setup. A fresh install starts in practice mode. See [local live setup](onboarding.md) for a new broker.
+3. The per-user install keeps the single existing launcher shortcut, profile and broker paths. Keep Node and the private checkout in place. A missing shortcut-camera preference defaults on. 0.5.0 saved the same **no** for an unchecked remember box and an explicit opt-out. Both stay off, as do **ask** and unreadable or unknown settings. Check **Settings & privacy** once after upgrading.
+4. To roll back, quit from the tray and run the previous verified installer over the same installation. The old 0.5.0 installer resets the Start link to practice mode. If needed, run `./scripts/install-local.ps1 -Install` from the retained matching 0.5.0 checkout with its original verified stage and installer. Do not delete the profile, ledger or local configuration.
+
+## Automated checks
+
+Use Node 22.14+ and PowerShell 7. In a clean checkout run `npm ci`, `npm run package:chrome`, `npm run check`, `node tests/quick-bar.mjs` and `npm run test:packaged-camera`. Set CHROME_PATH to a testing browser with unpacked extension support and EXTENSION_DIR to the absolute path of .work/verified-extension. Tests use isolated profiles, synthetic video, a local WebRTC peer and mocked recognition. The quick-bar fixture substitutes the camera only in a temporary test bundle.
+
+The private Windows workflow checks the real native helpers, sandbox and bar paints, the launcher, a synthetic Edge form and a silent installation followed by an in-place reinstall with synthetic preferences. An Edge warning means the helper declined the field and direct insertion remains unverified there. The workflow checks the staged allowlist, secret and fixture markers, NSIS checksum, payload digests and installed files. Only the installer and its SHA-256 file go into the private artifact. These checks do not measure signing accuracy or physical webcam behavior.
+
+## Hands-on checks for the owner
+
+Use an ordinary text document and a real **unsent** email draft with harmless sample text. Leave recipients empty. Do not send anything. Live checks can consume credits.
+
+- At a caret, double-tap Caps Lock. Check the lock state is unchanged and the field keeps focus. Only the roughly 160 × 40 bar should appear above that display’s taskbar. Confirm camera startup without another click. Sign a short phrase, choose ✓ once and check for one insertion and camera shutdown.
+- Select a phrase in the document. Repeat with Ctrl+Shift+Space. Check that only the selection changes. In the email body, expect a single edit if supported or an explicit Copy path. Verify the draft stays unsent.
+- Cancel with ×, Escape or the same shortcut. Verify immediate camera shutdown and no late text. Switch fields during another take, then finish. Neither field should change. Check the translation is available to copy.

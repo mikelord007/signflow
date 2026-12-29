@@ -21,11 +21,15 @@ jobs:
           node-version: 24
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+        id: build
       - name: Native controls and isolated Electron smoke
         run: ./scripts/desktop.ps1 -Smoke -SkipInstaller
       - name: Windows shortcut, profile and local broker regressions
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node --experimental-strip-types --test tests/desktop-*.test.mjs tests/caps.test.mjs
       - name: Build NSIS installer and verify staged files
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        id: setup
         run: |
           $env:MAKENSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           if (!(Test-Path $env:MAKENSIS)) {
@@ -35,10 +39,12 @@ jobs:
           ./scripts/desktop.ps1
           ./scripts/install-local.ps1 -CheckOnly
       - name: Exercise the release helper against synthetic Edge fields
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: node tests/windows-chromium.mjs .work/desktop/stage/resources/app/SignFlowTarget.exe
       - name: Check install and upgrade on a disposable profile
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: ./tests/windows-upgrade.ps1

@@ -6,6 +6,15 @@ internal static class DesktopTargetTests {
     static void Check(bool result, [System.Runtime.CompilerServices.CallerLineNumber] int line=0) {
         if (!result) throw new InvalidOperationException("Native guard failed at line "+line);
     }
+    // Count the actual write message. A hidden control need not emit
+    // reflected TextChanged notifications to its managed parent.
+    sealed class TestEdit : TextBox {
+        internal int writes;
+        protected override void WndProc(ref Message m) {
+            if (m.Msg==Target.REPLACESEL) writes++;
+            base.WndProc(ref m);
+        }
+    }
     [STAThread]
     static void Main() {
         Check(Target.Replacement("ABC",1,2,"Thursday",false,25)=="AThursdayC");
@@ -81,20 +90,17 @@ internal static class DesktopTargetTests {
             Check(!Target.RichEdit(cls));
         Check(Target.Replacement(new string('A',29998),0,0,"B\r",true,32000,true)==null);
         Check(Target.Replacement(new string('A',29997),0,0,"B\r",true,32000,true)!=null);
-        // Parent the edit so WinForms can reflect EN_CHANGE to TextChanged.
-        using (var owner=new Form())
-        using (var box=new TextBox {Multiline=true}) {
-            owner.Controls.Add(box);
-            var parent=owner.Handle;
+        using (var box=new TestEdit {Multiline=true,WordWrap=false}) {
             Check(Target.MultilineText(box.Handle)=="");
             box.Text="Reply\r\nThursday \u2014 \ud83d\udc4b";
             Check(Target.MultilineText(box.Handle)==box.Text);
             box.MaxLength=200;
             box.Select(7,8);
-            int edits=0;
-            box.TextChanged+=(sender,eventArgs)=>edits++;
+            Check(Target.Message(box.Handle,Target.GETSEL,null)==0x000f0007);
+            box.writes=0;
             Target.Message(box.Handle,Target.REPLACESEL,"Friday");
-            Check(Target.MultilineText(box.Handle)=="Reply\r\nFriday \u2014 \ud83d\udc4b" && edits==1);
+            Check(Target.MultilineText(box.Handle)=="Reply\r\nFriday \u2014 \ud83d\udc4b");
+            Check(box.writes==1);
             box.Undo();
             Check(Target.MultilineText(box.Handle)=="Reply\r\nThursday \u2014 \ud83d\udc4b");
             box.Text=new string('X',30001);
