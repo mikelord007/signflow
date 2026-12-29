@@ -17,7 +17,7 @@ const messages:Record<string,string>={
 const failure='Could not generate the avatar. The original text is still available.'
 
 export function AvatarReader(props:Props){
-  if(!API_ORIGIN||!props.text.trim())return null
+  if(!API_ORIGIN||window.platform?.name==='Windows'||!props.text.trim())return null
   // A different selection must never inherit confirmation, a running job or a clip.
   return <Reader key={props.text} {...props}/>
 }

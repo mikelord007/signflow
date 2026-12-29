@@ -2,7 +2,7 @@
 const {app, BrowserWindow,safeStorage} = require('electron')
 const {once} = require('node:events')
 const {performance} = require('node:perf_hooks')
-const {writeFileSync} = require('node:fs')
+const {mkdirSync,writeFileSync} = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
 const {configure} = require('./main.cjs')
@@ -12,7 +12,21 @@ function finish(code, text) {
 }
 const timeout = setTimeout(() => finish(1, 'Renderer timeout'), 24000)
 app.whenReady().then(async () => {
-  const {panel, page, openBar, prepareBar} = configure()
+  const {liveProfile,launchService}=require('./service-client.cjs')
+  const {connectShared}=require('./local-proxy.cjs')
+  const user=app.getPath('userData')
+  const appDir=path.join(user,'resources','app')
+  mkdirSync(appDir,{recursive:true})
+  writeFileSync(path.join(appDir,'signing-origin.txt'),'https://fixture.example')
+  const profile=liveProfile(user,safeStorage,appDir)
+  assert.equal(profile.setup(),'shared')
+  let network=0
+  const shared=connectShared(profile.read().sharedOrigin,()=>{network++;throw Error('Unexpected request')})
+  // No real camera or remote service during the offline paint checks.
+  const auto=path.join(user,'quick-sign.txt')
+  writeFileSync(auto,'no')
+  const {panel, page, openBar, prepareBar} = configure((request,visible,lifetime)=>
+    lifetime?new Response(null,{status:403}):shared(request,visible),profile)
   const wc = panel.webContents
   let issue
   wc.on('render-process-gone', (event, details) => { issue = details })
@@ -60,12 +74,16 @@ app.whenReady().then(async () => {
   assert.equal(await wc.executeJavaScript('window.platform.dismissSeconds()'),5)
   assert.equal(await wc.executeJavaScript('window.platform.dismissSeconds(3)'),3)
   assert.equal(await wc.executeJavaScript('window.platform.dismissSeconds()'),3)
-  // Drive the real encrypted settings bridge in a disposable profile. The
-  // companion is queried only for local status, never a recognition session.
-  assert.equal(await wc.executeJavaScript('window.platform.liveSetup()'),'practice')
-  assert.equal(await wc.executeJavaScript("window.platform.liveSetup({key:'fixture-offline-only',confirmed:true,takes:'6'})"),'saved')
-  const {liveProfile,launchService}=require('./service-client.cjs')
-  const profile=liveProfile(app.getPath('userData'),safeStorage)
+  assert.equal(await wc.executeJavaScript('window.platform.localLive'),true)
+  assert.equal(await wc.executeJavaScript('window.platform.liveSetup()'),'shared')
+  assert.equal(await wc.executeJavaScript("window.platform.liveSetup({key:'fixture-offline-only',confirmed:true,takes:'6'})"),'failed')
+  assert.equal(await wc.executeJavaScript("fetch('app://signflow/api/local/status',{method:'POST'}).then(r=>r.json()).then(s=>s.remaining)"),null)
+  assert.equal(network,0)
+  // Simulate an encrypted owner profile from a previous release. Only the
+  // test's main process can create it. Query the installed service offline.
+  writeFileSync(path.join(user,'signing.dat'),safeStorage.encryptString(JSON.stringify({
+    key:'fixture-offline-only',confirmed:true,takes:'6'
+  })))
   assert.equal(profile.setup(),'configured')
   const installed=await launchService(profile.read())
   try{
@@ -74,7 +92,10 @@ app.whenReady().then(async () => {
     assert.equal((await status.json()).remaining,6)
   }finally{installed.stop()}
   assert.equal(await wc.executeJavaScript('window.platform.liveSetup(null)'),'saved')
-  assert.equal(profile.setup(),'practice')
+  assert.equal(profile.setup(),'shared-disabled')
+  assert.equal(await wc.executeJavaScript("window.platform.liveSetup('shared')"),'saved')
+  assert.equal(profile.setup(),'shared')
+  writeFileSync(auto,'yes')
   const timings=[]
   for (let attempt=0; attempt<2; attempt++) {
     // Exercise the exact hidden-to-active handoff with the offline renderer.
@@ -90,7 +111,7 @@ app.whenReady().then(async () => {
     const contents=bar.webContents
     const first=await contents.executeJavaScript(`({
       isolated: ['onRepeat','onDestination','preview','dismiss','pending','destination','recover'].every(
-        name=>typeof window.quickBar?.[name]==='function') && !window.quickBar.localLive && !window.platform && !window.require,
+        name=>typeof window.quickBar?.[name]==='function') && window.quickBar.localLive && !window.platform && !window.require,
       controls: document.querySelectorAll('.quickBar button').length
     })`)
     assert(first.isolated && first.controls>=2, 'Bar missing controls or isolation')
@@ -110,7 +131,11 @@ app.whenReady().then(async () => {
     }
     assert(painted,'Empty floating bar')
     const hidden=once(bar,'hide')
-    if(attempt===0)await contents.executeJavaScript("document.querySelector('.quickCancel').click()")
+    if(attempt===0){
+      // Suppress the automatic next preload so the second test stays cold.
+      await wc.executeJavaScript('window.platform.autoSign(false)')
+      await contents.executeJavaScript("document.querySelector('.quickCancel').click()")
+    }
     else {
       // An idle offline error must dismiss itself with the saved delay.
       assert.equal(await contents.executeJavaScript("document.querySelector('.quickBar').dataset.phase"),'error')
@@ -119,5 +144,6 @@ app.whenReady().then(async () => {
     if(attempt===1)assert(performance.now()-started>=2900,'Prompt dismissed prematurely')
   }
   clearTimeout(timeout)
-  finish(0, 'Encrypted first-run setup, installed service status, Electron sandbox, preload, destination guards and preloaded and cold offline bar paints passed. Open to show (one sample each): '+timings.join(', '))
+  assert.equal(network,0)
+  finish(0, 'Shared startup, encrypted profile migration, installed service status, Electron sandbox, preload, destination guards and preloaded and cold offline bar paints passed. Open to show (one sample each): '+timings.join(', '))
 }).catch(e => finish(1, e.stack))

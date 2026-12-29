@@ -1,14 +1,15 @@
 import {useRef,useEffect,useState} from 'react'
 import {Camera, Square, FlipHorizontal, Video, SlidersHorizontal} from 'lucide-react'
 import {Live} from '../media/live'
+import {desktopLiveError} from './platform'
 import {PhoneWriter} from './phone'
 import {KeepTake,type ReviewController} from './review'
 import {framing} from '../core/writing'
 import type {FormCapture} from './form'
 declare const API_ORIGIN:string
 const localLive=!!window.platform?.localLive
-export const enabled=!!API_ORIGIN||localLive
-export const hosted=!!API_ORIGIN&&!localLive
+export const hosted=!!API_ORIGIN&&!localLive&&window.platform?.name!=='Windows'
+export const enabled=hosted||localLive
 type Props=FormCapture & {
   review?:ReviewController,piece?:{a:number,b:number,revision:number},
   onCaptureStart?:()=>void,allowContinuation?:boolean,
@@ -45,17 +46,20 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
         if(!response.ok)throw Error()
         const info=await response.json()
         if(current!==request)return
-        setRemaining(info.remaining)
         const now=Date.now()
+        if(!Number.isSafeInteger(info.expires)||info.expires<=now)throw Error()
+        setRemaining(info.remaining)
         const delay=info.retryAt-now
         const blocked=delay>0&&info.remaining!==0
         const legacy=info.waiting==='rate'
         setWaiting(!blocked?'':legacy?'Update your local SignFlow service or try again later.':
           'Another signing session is still active.')
-        // Only refresh the free status. Starting a take always requires another click.
+        // Shared service status rolls forward. Recheck the free endpoint
+        // instead of assuming expiry means a disconnected account. Starting
+        // a take always requires another click.
         const recheck=legacy?delay+100:Math.min(1500,delay+100)
-        if(blocked&&now+recheck<info.expires)timer=setTimeout(refresh,recheck)
-        else timer=setTimeout(()=>setRemaining(-1),Math.max(0,info.expires-now))
+        const lifetime=info.expires-now
+        timer=setTimeout(refresh,Math.min(2147483647,lifetime,blocked?recheck:lifetime))
       }catch{if(current===request)setRemaining(-1)}
     }
     void refresh()
@@ -168,7 +172,7 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
         const value=review?review.finish(s,id,segments,piece,turns):s
         end(notice||'Translation ready')
         if(value)onText(value)
-      },failed:fail})
+      },failed:message=>fail(localLive?desktopLiveError(message):message)})
     live.current=take
     void take.start(localLive?'app://signflow':API_ORIGIN,credential,camera)
   }
@@ -178,7 +182,7 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
     </p>}
     {confirm&&<div className="cameraConsent" role="group" aria-label="Camera privacy">
       <strong>Sign with your camera?</strong>
-      <p>Sign-Speak translates your video and may use it for training. Live signing can cost credits. Your microphone stays off.</p>
+      <p>SignFlow sends camera video to Sign-Speak for translation and possible training. Your microphone stays off.</p>
       <div className="row"><button className="primary" onClick={start}>Continue</button><button onClick={()=>ask(false)}>Cancel</button></div>
     </div>}
     {hosted&&!busy&&<p className="cameraPrivacy">Sign-Speak translates your video and may use it for training. No audio.</p>}

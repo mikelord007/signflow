@@ -294,9 +294,6 @@ input[type=checkbox]{accent-color:var(--green);height:18px;width:18px}
 }
 .setupPrompt .link{padding:2px 0}
 .setupPrompt button svg{width:15px}
-.settingsSheet .liveSetup .setupField{display:grid;font-size:13px;font-weight:600;gap:5px;margin-top:12px}
-.liveSetup .setupField input{min-width:0;width:100%;font-weight:450}
-.settingsSheet .liveSetup #keyHint,.settingsSheet .liveSetup #takesHint{font-size:12px;margin:6px 0 12px}
 .settingsSheet .liveSetup .row{flex-wrap:wrap}
 .liveSetup [role=alert]{font-weight:600;color:#8e3520}
 .liveSetup .setupNotice{background:var(--soft);padding:2px 12px 12px;border-radius:12px;margin-top:8px}

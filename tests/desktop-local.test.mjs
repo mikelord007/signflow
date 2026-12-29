@@ -153,3 +153,75 @@ test('bar cleanup after handoff cannot release twice or clear the next window’
     assert.deepEqual(released,['Bearer '+one,'Bearer '+two])
   }finally{pipe.destroy()}
 })
+
+const endpoint='https://fixture.example'
+const sharedLease='12345678-0000-4000-8000-123456789012'
+const sharedReply={lease:sharedLease,secret:'one-use',ice:[{urls:['turn:relay.example'],username:'temporary',credential:'temporary'}]}
+test('shared status stays offline and one anonymous client signs and releases over HTTPS without an hourly cutoff',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()})
+  const calls=[]
+  const request=(url,options)=>{
+    calls.push({url,...options})
+    if(url.endsWith('/release'))return new Response(null,{status:204})
+    return Response.json({...sharedReply,extra:'private',ice:[{...sharedReply.ice[0],extra:'private'}]})
+  }
+  const send=proxy.connectShared(endpoint,request)
+  for(const visible of [true,false]){
+    const status=await (await send(req('/api/local/status'),visible)).json()
+    assert.equal(status.remaining,null)
+    assert.ok(status.expires>Date.now()+3600000)
+  }
+  for(const route of ['/api/session?foo','/api/avatar','/api/phone','/api/session/release']){
+    assert.equal((await send(req(route),true)).status,403)
+  }
+  assert.equal((await send(req('/api/session'),false)).status,403)
+  assert.equal((await send(new Request(origin+'/api/session'),true)).status,403)
+  assert.equal(calls.length,0)
+  t.mock.timers.tick(7200000)
+  const response=await send(req('/api/session','should-never-forward'),true)
+  assert.equal(response.status,200)
+  assert.deepEqual(await response.json(),sharedReply)
+  assert.equal((await send(req('/api/session/release','wrong'),false)).status,403)
+  assert.equal((await send(req('/api/session/release',sharedLease),false)).status,204)
+  assert.equal((await send(req('/api/session/release',sharedLease),false)).status,403)
+  assert.deepEqual(calls.map(c=>c.url),[endpoint+'/desktop/session',endpoint+'/desktop/session/release'])
+  const id=calls[0].headers['X-SignFlow-Client']
+  assert.match(id,/^[0-9a-f-]{36}$/)
+  assert.deepEqual(calls[0].headers,{Origin:origin,'X-SignFlow-Client':id})
+  assert.deepEqual(calls[1].headers,{...calls[0].headers,Authorization:'Bearer '+sharedLease})
+  assert.ok(calls.every(c=>c.method==='POST'&&c.redirect==='error'&&c.credentials==='omit'&&!c.body))
+  const restart=proxy.connectShared(endpoint,request)
+  await restart(req('/api/session'),true)
+  assert.notEqual(calls[2].headers['X-SignFlow-Client'],id)
+  await restart(req('/api/session/release',sharedLease),false)
+})
+
+for(const when of ['mint','handoff','invalid response']){
+  test('shared shortcut releases its lease once after '+when,async()=>{
+    const owner=new AbortController()
+    const pending=Promise.withResolvers()
+    const calls=[]
+    const send=proxy.connectShared(endpoint,(url,options)=>{
+      calls.push([new URL(url).pathname,options.headers.Authorization])
+      return calls.length===1?pending.promise:new Response(null,{status:204})
+    })
+    const response=send(req('/api/session'),true,owner.signal)
+    if(when==='mint')owner.abort()
+    pending.resolve(Response.json(when==='invalid response'?{...sharedReply,ice:[{urls:'https://invalid.example'}]}:sharedReply))
+    assert.equal((await response).status,when==='handoff'?200:503)
+    owner.abort()
+    assert.equal((await send(req('/api/session/release',sharedLease),false)).status,403)
+    assert.deepEqual(calls,[['/desktop/session',undefined],['/desktop/session/release','Bearer '+sharedLease]])
+  })
+}
+
+test('shared signing sanitizes malformed sessions and hosted errors',async()=>{
+  for(const [body,status,error] of [
+    [{...sharedReply,lease:'not-a-lease'},200,'configuration'],
+    [{error:'rate_limited',details:'private'},429,'rate_limited'],
+    [{error:'sensitive details'},500,'unavailable']
+  ]){
+    const send=proxy.connectShared(endpoint,()=>Response.json(body,{status}))
+    assert.deepEqual(await (await send(req('/api/session'),true)).json(),{error})
+  }
+})

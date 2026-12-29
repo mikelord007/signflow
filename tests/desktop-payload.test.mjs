@@ -4,6 +4,7 @@ import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {auditPayload} from '../scripts/desktop-payload.mjs'
 import {serviceBundle} from '../scripts/desktop-service.mjs'
+import {signingOrigin} from '../scripts/desktop-origin.mjs'
 
 function fixture(t){
   mkdirSync('.work',{recursive:true})
@@ -18,11 +19,52 @@ function fixture(t){
     'SignFlowTarget.exe','SignFlowCaps.exe','LegacyConfig.exe','../service/node.exe','../service/LICENSE'])write(file,'example')
   const entry="require('./main.cjs').start()"
   write('start.cjs',entry)
+  write('signing-origin.txt','')
   const bundle=serviceBundle()
   write('../service/service.mjs',bundle)
-  assert.equal(auditPayload(stage).length,20)
+  assert.equal(auditPayload(stage).length,21)
   return {stage,write,entry,bundle}
 }
+
+test('public origin selection requires an explicit HTTPS endpoint for deployment',()=>{
+  const origin='https://signflow-signing.example.workers.dev'
+  const deploy={SIGNFLOW_REQUIRE_SIGNING_ORIGIN:'true'}
+  assert.equal(signingOrigin({},''),'')
+  assert.equal(signingOrigin({},'\n'),'')
+  assert.throws(()=>signingOrigin(deploy,''),/requires a public signing origin/)
+  assert.equal(signingOrigin(deploy,origin+'\r\n'),origin)
+  assert.equal(signingOrigin({...deploy,SIGNFLOW_SIGNING_ORIGIN:origin+':8443'},origin),origin+':8443')
+  for(const invalid of [' ',origin+'/',origin+'?a',origin+'#',origin+'\n',origin+'\0',
+      origin+'/api',origin+'/.',origin+':0',origin+':443',origin+':65536',origin+' '+origin,
+      'http://example.org','https://name:pass@example.org','https://user@example.org','https://@example.org',
+      'https://localhost','https://local','https://intranet','https://a.local','https://a.localhost',
+      'https://a.internal','https://a.home','https://a.lan','https://example.com.',
+      'https://127.0.0.1','https://0.0.0.0','https://127.1','https://[::1]','https://10.0.0.1',
+      'https://2130706433','https://bad_name.example.org','https://a..example.org']){
+    assert.throws(()=>signingOrigin({SIGNFLOW_SIGNING_ORIGIN:invalid},origin),/Expected one public HTTPS/)
+  }
+  assert.throws(()=>signingOrigin({},origin+'\n'+origin),/Expected one public HTTPS/)
+})
+
+test('the package contains exactly the configured public origin and no hidden data',t=>{
+  const {stage,write}=fixture(t)
+  const origin='https://signflow-signing.example.workers.dev'
+  const file='signing-origin.txt'
+  assert.throws(()=>auditPayload(stage,origin),/Unexpected packaged signing origin/)
+  write(file,origin)
+  auditPayload(stage,origin)
+  assert.throws(()=>auditPayload(stage,''),/Unexpected packaged signing origin/)
+  assert.throws(()=>auditPayload(stage,'https://other.example.com'),/Unexpected packaged signing origin/)
+  for(const invalid of [origin+'\n',origin+'\n'+origin,origin+'?token=example',
+    'https://user@example.com',Buffer.from(origin,'utf16le'),'https://127.0.0.1']){
+    write(file,invalid)
+    assert.throws(()=>auditPayload(stage),/Invalid packaged signing origin/)
+  }
+  write(file,'s8k_sk_example')
+  assert.throws(()=>auditPayload(stage),/Possible secret or test fixture/)
+  rmSync(resolve(stage,'resources/app',file))
+  assert.throws(()=>auditPayload(stage),/Missing application files/)
+})
 
 test('desktop packaging rejects additional files, test entrypoints and credential markers',t=>{
   const {stage,write,entry}=fixture(t)

@@ -1,11 +1,11 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
-import {Hand,Camera,Check,Copy,EyeOff,SquarePen,X} from 'lucide-react'
+import {Hand,Check,Copy,EyeOff,X} from 'lucide-react'
 import {Live} from '../media/live'
 import {useQuickSounds} from './quick-sounds'
 import {checkOutput,Provisional,restarts} from '../core/review'
+import {desktopLiveError} from './platform'
 
-declare const API_ORIGIN:string
-type Phase='opening'|'setup'|'starting'|'signing'|'finishing'|'inserting'|'review'|'error'
+type Phase='opening'|'starting'|'signing'|'finishing'|'inserting'|'review'|'error'
 
 // Show motion across the video, not a simulated microphone level. Only a
 // small, in-memory sample of the previous frame is needed. Holding still is
@@ -72,7 +72,7 @@ async function localIssue(){
       if(info.expires>Date.now())return ''
     }
   }catch{ /* Never display a raw response or exception. */ }
-  return 'Quit SignFlow from the tray and reopen it from Start to renew your session.'
+  return 'SignFlow couldn’t connect to live signing. Check your connection and try again.'
 }
 
 const animateBar=()=>!document.hidden&&matchMedia('(prefers-reduced-motion: no-preference)').matches
@@ -104,7 +104,6 @@ export function QuickBar(){
     renderPhase(next)
   }
   const [target,setTarget]=useState('')
-  const [code,setCode]=useState('')
   const [message,setMessage]=useState('')
   const [text,renderText]=useState('')
   const latest=useRef('')
@@ -136,7 +135,7 @@ export function QuickBar(){
   const started=useRef(false)
   const confirmed=useRef(false)
   const commit=useRef<'ready'|'writing'|'recovering'|'failed'>('ready')
-  const expanded=phase==='setup'||phase==='review'||phase==='error'
+  const expanded=phase==='review'||phase==='error'
   const capturing=!!stream&&(phase==='starting'||phase==='signing')
   const visible=capturing&&preview!=='off'
   const hint=capturing&&(preview==='once'||hiddenNote)
@@ -315,10 +314,8 @@ export function QuickBar(){
     if(started.current||closed.current)return
     started.current=true
     setPhase('starting')
-    if(bar.localLive){
-      const issue=await localIssue()
-      if(issue)return failed(issue)
-    }
+    const issue=await localIssue()
+    if(issue)return failed(issue)
     if(closed.current)return
     if(document.hidden)return cancel()
     const review=new Provisional()
@@ -353,12 +350,10 @@ export function QuickBar(){
         setMessage(notice||(flagged?'Check the wording before inserting.':confirmed.current?'':'Your camera stopped. Review the text before inserting.'))
         setPhase('review')
       },
-      failed:reason=>{if(take.current===live)failed(reason)}
+      failed:reason=>{if(take.current===live)failed(desktopLiveError(reason))}
     })
     take.current=live
-    const credential=bar.localLive?'local':code.trim()
-    setCode('')
-    await live.start(bar.localLive?'app://signflow':API_ORIGIN,credential,undefined,bar.localLive)
+    await live.start('app://signflow','local',undefined,true)
   }
   useEffect(()=>{
     const key=(e:KeyboardEvent)=>{if(e.key==='Escape')cancel()}
@@ -382,12 +377,11 @@ export function QuickBar(){
       setPreview(preview)
       setDismissSeconds(dismissSeconds)
       setTarget(label)
-      if(!bar.localLive&&!API_ORIGIN)return failed('To set up live signing, open the editor and choose Settings & privacy.')
+      if(!bar.localLive)return failed('Live signing is off. Open Settings & privacy to check availability.')
       if(!autoStart)return failed('The shortcut won’t start your camera. You can turn it on in Settings & privacy.')
       destination.current=bar.destination().catch(()=>'')
       void destination.current.then(value=>{if(!closed.current)setTarget(value)})
-      if(bar.localLive)start()
-      else setPhase('setup')
+      start()
     }).catch(()=>failed('Couldn’t connect to SignFlow. Reopen the bar to try again.'))
     return ()=>{
       off()
@@ -427,18 +421,9 @@ export function QuickBar(){
     onPointerMove={e=>{if(expanded&&(e.movementX||e.movementY))hovered.current=true}}
     onPointerDown={()=>{hovered.current=expanded}} onPointerLeave={()=>{hovered.current=false}}>
     {expanded?<><div className="quickHead">
-      <strong>{phase==='setup'?'Sign with your camera':phase==='review'?'Your translation':'SignFlow'}</strong>
-      {phase==='setup'&&<button className="quickEditor" aria-label="Open editor" title="Open editor" onClick={editor}><SquarePen/></button>}
+      <strong>{phase==='review'?'Your translation':'SignFlow'}</strong>
       {cross}
     </div>
-    {phase==='setup'?<>
-      {target&&<p className="quickTarget">Insert into {target.replace(' - text field','').replace(' - replace ',' · Replace ')}</p>}
-      <p>Sign-Speak receives video only and may use it for training. Even canceled sessions can use credits.</p>
-      <input type="password" aria-label="SignFlow access code" autoComplete="off" placeholder="SignFlow access code"
-          value={code} onChange={e=>setCode(e.target.value)}/>
-      <button className="quickPrimary" disabled={!code.trim()} onClick={start}>
-        <Camera/>Sign with code</button>
-    </>:<>
       {message&&<p role="status">{message}</p>}
       {phase==='review'?<>
         <textarea aria-label="Translation" rows={3} value={text} readOnly={recovery.checking} onChange={e=>{setText(e.target.value);setCopied(false)}}/>
@@ -457,7 +442,7 @@ export function QuickBar(){
             <Check/>Insert text</button>}
         </div>
       </>:<button className="quickPrimary" onClick={editor}>Open editor</button>}
-    </>}</>:<>
+    </>:<>
       {cross}
       <span role="status" aria-label={description} title={description} className={'quickState'+(phase==='signing'?' quickLive':'')}>
         {processing&&<svg className="quickSpiral" viewBox="0 0 20 20" aria-hidden="true">

@@ -15,7 +15,7 @@ mkdirSync('.work',{recursive:true})
 process.env.TMP=process.env.TEMP=process.env.TMPDIR=resolve('.work')
 const browser=await chromium.launch({headless:true,
   executablePath:process.env.CHROME_PATH||(existsSync(chrome)?chrome:undefined),
-  args:['--disable-background-networking','--disable-accelerated-2d-canvas','--disable-gpu']})
+  args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND','--disable-accelerated-2d-canvas','--disable-gpu']})
 try{
   const p=await browser.newPage({serviceWorkers:'block',viewport:{width:320,height:650},reducedMotion:'reduce'})
   p.setDefaultTimeout(4500)
@@ -251,10 +251,12 @@ try{
   // Run the actual desktop entry with an isolated settings fixture. Practicing the
   // signing bar must not start a camera or request a real field insertion.
   const sessionsBeforeDesktop=sessions
-  script=Buffer.from(await bundle(false,''))
+  // A configured website origin must never enable hosted credential prompts
+  // in a Windows panel, even if the app also ships a web or Chrome build.
+  script=Buffer.from(await bundle(false,origin))
   await p.addInitScript(()=>{
-    const mode=location.hash.slice(1)
-    if(!mode||mode==='practice')localStorage.removeItem('signflow:tour:1')
+    const mode=location.hash.slice(1)||'shared'
+    if(mode==='shared'||mode==='practice')localStorage.removeItem('signflow:tour:1')
     else localStorage.setItem('signflow:tour:1','done')
     let automatic=true,dismissSeconds=5,preview=false
     window.platform={name:'Windows',localLive:true,currentShortcut:async()=> 'Double Caps Lock',
@@ -274,36 +276,63 @@ try{
         }
         return dismissSeconds
       }}
-    if(mode){
-      window.platform.localLive=['configured','legacy'].includes(mode)
-      window.setupCalls=[]
-      window.platform.liveSetup=async input=>{
-        if(input===undefined)return mode
-        if(input===null||input==='legacy')setupCalls.push(input)
-        else{
-          // Deliberately record only validation results, never the supplied key.
-          setupCalls.push([input.key==='test-only-value',input.takes,input.confirmed])
-          if(window.rejectSetup)throw Error('private fixture response')
-        }
-        return 'saved'
-      }
-      window.platform.restart=async()=>{setupCalls.push('restart')}
+    window.platform.localLive=['shared','configured','legacy'].includes(mode)
+    window.setupCalls=[]
+    window.platform.liveSetup=async input=>{
+      if(input===undefined)return mode
+      if(![null,'shared','legacy'].includes(input))throw Error('Unexpected setup data')
+      setupCalls.push(input)
+      if(window.rejectSetup)throw Error('private fixture response')
+      return 'saved'
     }
-    window.fetch=async url=>{
-      if(url!=='app://signflow/api/local/status')throw Error('Unexpected request')
-      return Response.json({remaining:null,expires:Date.now()+60000})
+    window.platform.restart=async()=>{setupCalls.push('restart')}
+    window.desktopCalls=[]
+    window.statusChecks=0
+    window.fetch=async (url,options={})=>{
+      if(url==='app://signflow/api/local/status'){
+        statusChecks++
+        const remaining=mode==='legacy'?4:null
+        const expires=location.hash==='#shared'?Date.now()+86400000:Number.MAX_SAFE_INTEGER
+        return Response.json({remaining,expires})
+      }
+      const calls='https://api.sign-speak.com/v1/realtime/calls'
+      const token=new Headers(options.headers).get('authorization')
+      if(url==='app://signflow/api/session'&&options.method==='POST'&&token==='Bearer local'){
+        desktopCalls.push('start')
+        if(window.failure)return Response.json({error:window.failure},{status:503})
+        return Response.json({secret:'synthetic',ice:[],lease:'fixture'})
+      }
+      if(url===calls&&options.method==='POST'&&token==='Bearer synthetic'){
+        desktopCalls.push('call')
+        return new Response('mock-answer',{status:201,headers:{Location:calls+'/desktop'}})
+      }
+      if(url===calls+'/desktop'&&options.method==='DELETE'||
+          url==='app://signflow/api/session/release'&&options.method==='POST'){
+        desktopCalls.push(options.method==='DELETE'?'delete':'release')
+        return new Response(null,{status:204})
+      }
+      desktopCalls.push('unexpected')
+      throw Error('Unexpected request')
     }
   })
   await p.reload()
   await text('Hi, I’m SignFlow.')
   await fit()
-  assert.match(await tour.innerText(),/camera video to Sign-Speak.*microphone stays off.*credits/)
+  const noCredentials=async()=>{
+    assert.equal(await p.locator('input[type=password]').count(),0)
+    assert.doesNotMatch(await p.locator('body').innerText(),/API key|spending cap|sign with code|credit|one hour|check your account/i)
+  }
+  await noCredentials()
+  assert.match(await tour.innerText(),/No sign-in or access code needed.*camera video to Sign-Speak.*microphone stays off/s)
   await click('Let’s start')
   await fit()
   const preview=await button('Preview camera').boundingBox()
   assert(preview&&preview.width>=120&&preview.height<64)
   await click('Start signing')
   await tour.getByRole('group',{name:'Camera privacy'}).waitFor()
+  assert.equal(await p.evaluate(()=>fixture.tracks.length),0)
+  assert.deepEqual(await p.evaluate(()=>desktopCalls),[])
+  await noCredentials()
   await click('Cancel')
   for(let i=0;i<4;i++)await click('Skip step')
   await fit()
@@ -326,6 +355,9 @@ try{
   await closed()
   const settings=p.getByRole('button',{name:'Settings & privacy'})
   await settings.click()
+  await tour.getByText(/SignFlow connects automatically/).waitFor()
+  await noCredentials()
+  assert.doesNotMatch(await tour.innerText(),/sessions remaining|session limit|usage limit/)
   const option=p.getByRole('checkbox',{name:'Start live signing with the shortcut when connected'})
   assert(await option.isChecked())
   const showPreview=p.getByRole('checkbox',{name:'Show my camera preview while signing',exact:true})
@@ -359,107 +391,98 @@ try{
   await click('Close settings')
   await closed()
 
-  // A fresh Windows profile remains usable in practice. Setup never replaces
-  // the normal first visit or opens a camera or live session.
+  // No session request before consent. The editor receives only an ephemeral
+  // credential through the local bridge. Server errors do not send people to
+  // a sign-in form or tell them they need to purchase credits.
+  const startSigning=p.getByRole('button',{name:'Start signing',exact:true})
+  const editorStatus=pattern=>p.locator('.cameraState [role=status]').filter({hasText:pattern}).waitFor()
+  await startSigning.click()
+  await p.getByRole('group',{name:'Camera privacy'}).waitFor()
+  await noCredentials()
+  assert.deepEqual(await p.evaluate(()=>desktopCalls),[])
+  await p.getByRole('button',{name:'Continue',exact:true}).click()
+  await editorStatus(/^Signing/)
+  assert.deepEqual(await p.evaluate(()=>desktopCalls),['start','call'])
+  await p.getByRole('button',{name:'Cancel',exact:true}).click()
+  assert.deepEqual((await p.evaluate(()=>desktopCalls)).sort(),['call','delete','release','start'])
+  for(const [failure,pattern] of [
+    ['provider',/couldn’t connect/],['access',/couldn’t connect/],
+    ['quota_exceeded',/service has reached/],['insufficient_credits',/service has reached/],['budget',/service has reached/]
+  ]){
+    await p.evaluate(code=>{window.failure=code},failure)
+    await startSigning.click()
+    await editorStatus(pattern)
+    await noCredentials()
+  }
+  assert.equal(await p.evaluate(()=>fixture.tracks.every(track=>track.readyState==='ended')),true)
+
   const profile=async mode=>{
     await p.evaluate(value=>{location.hash=value},mode)
     await p.reload()
     await ready()
   }
-  const setup=p.getByRole('button',{name:'Set up live signing',exact:true})
   const entered=()=>p.evaluate(()=>window.setupCalls)
-  const key=tour.getByLabel('Sign-Speak API key')
-  const limit=tour.getByLabel('Total session limit')
-  const cap=tour.getByRole('checkbox',{name:/spending cap/})
-  const save=button('Save live signing')
+  const openLive=p.getByRole('button',{name:'Live signing settings',exact:true})
   await profile('practice')
   await text('Hi, I’m SignFlow.')
   assert.equal(await p.locator('.setupPrompt').count(),0)
   await click('Skip tour')
   await closed()
   assert.equal(await p.locator('.quickHint').count(),0)
-  await setup.click()
-  await key.waitFor()
-  assert.equal(await key.getAttribute('type'),'password')
-  assert.equal(await key.getAttribute('autocomplete'),'off')
-  assert.ok(await tour.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
-  assert.match(await tour.innerText(),/encrypts the saved key.*device/s)
-  assert.match(await tour.innerText(),/editor and signing bar share.*Previous sessions still count/s)
-  assert.equal(await cap.isChecked(),false)
-  assert.equal(await limit.inputValue(),'')
-  await key.fill('test-only-value')
-  await p.keyboard.press('Escape')
-  await closed()
-  await settings.click()
-  assert.equal(await key.inputValue(),'')
-  await limit.fill('12')
-  await cap.check()
-  for(const invalid of ['123','has a space','a'.repeat(513)]){
-    await key.fill(invalid)
-    assert(await save.isDisabled())
-  }
-  await key.fill('test-only-value')
-  for(const invalid of ['','0','-1','0.5','1e2','9007199254740992']){
-    await limit.fill(invalid)
-    assert(await save.isDisabled())
-  }
-  await limit.fill('12')
-  await cap.uncheck()
-  assert(await save.isDisabled())
-  await cap.check()
+  assert.equal(await startSigning.count(),0)
+  await openLive.click()
+  await tour.getByText(/installation is offline/).waitFor()
+  await noCredentials()
+  assert.equal(await button('Re-enable live signing').count(),0)
+  assert.equal(await button('Disable live signing').count(),0)
   assert.deepEqual(await entered(),[])
-  await p.evaluate(()=>{window.rejectSetup=true})
-  await save.click()
-  await tour.getByRole('alert').waitFor()
-  assert.equal(await key.inputValue(),'')
-  assert.doesNotMatch(await tour.innerText(),/private fixture response|test-only-value/)
-  await p.evaluate(()=>{window.rejectSetup=false})
-  await key.fill('test-only-value')
-  await save.click()
-  await button('Restart SignFlow').waitFor()
-  assert.deepEqual(await entered(),[[true,'12',true],[true,'12',true]])
-  assert.equal(await key.count(),0)
-  assert(await p.evaluate(()=>![localStorage,sessionStorage,document.body.innerHTML].some(item=>JSON.stringify(item).includes('test-only-value'))))
-  await click('Close settings')
-  await closed()
-  await p.getByRole('button',{name:'Review changes'}).click()
-  await click('Restart SignFlow')
-  assert.equal((await entered()).at(-1),'restart')
-  assert.equal(await p.evaluate(()=>fixture.tracks.length),0)
 
-  await profile('configured')
-  await p.getByLabel('Your draft').fill('Keep this draft.')
-  await settings.click()
-  await click('Change key and session limit')
-  assert.equal(await key.inputValue(),'')
-  await key.fill('test-only-value')
-  await cap.check()
-  assert(await save.isDisabled())
-  await tour.getByLabel('Unlimited local sessions').check()
-  assert(await limit.isDisabled())
-  await save.click()
-  await button('Restart SignFlow').waitFor()
-  assert.deepEqual(await entered(),[[true,'unlimited',true]])
-  await click('Close settings')
-  await closed()
-  assert.equal(await p.getByLabel('Your draft').inputValue(),'Keep this draft.')
-  assert.equal(await p.getByRole('button',{name:'Start signing'}).count(),0)
-
-  for(const mode of ['configured','unavailable','legacy','legacy-disabled']){
+  await p.clock.install()
+  for(const mode of ['shared','configured','unavailable','legacy','shared-disabled','legacy-disabled']){
     await profile(mode)
-    await settings.click()
-    if(mode==='legacy-disabled')await click('Re-enable live signing')
-    else{
+    if(mode==='shared'){
+      await click('Skip tour')
+      await closed()
+      const before=await p.evaluate(()=>statusChecks)
+      await p.clock.fastForward(86400500)
+      await p.waitForFunction(n=>statusChecks>n,before)
+      assert(await startSigning.isEnabled())
+      assert.deepEqual(await p.evaluate(()=>desktopCalls),[])
+    }
+    const disabled=mode.endsWith('-disabled')
+    await p.getByLabel('Your draft').fill('Keep this draft.')
+    if(disabled)await openLive.click()
+    else await settings.click()
+    if(mode==='legacy')await tour.getByText(/4 live sessions remaining/).waitFor()
+    await noCredentials()
+    if(disabled){
+      if(mode==='shared-disabled'){
+        await p.evaluate(()=>{window.rejectSetup=true})
+        await click('Re-enable live signing')
+        await tour.getByRole('alert').waitFor()
+        assert.doesNotMatch(await tour.innerText(),/private fixture response/)
+        await p.evaluate(()=>{window.rejectSetup=false;setupCalls.length=0})
+      }
+      await click('Re-enable live signing')
+    }else{
       await click('Disable live signing')
       assert.deepEqual(await entered(),[])
+      if(mode==='configured')assert.match(await tour.innerText(),/removes any connection saved/)
       await click('Confirm disable')
     }
     await button('Restart SignFlow').waitFor()
-    assert.deepEqual(await entered(),[mode==='legacy-disabled'?'legacy':null])
-    assert.equal(await key.count(),0)
+    assert.deepEqual(await entered(),[disabled?mode.split('-')[0]:null])
+    await click('Close settings')
+    await closed()
+    assert.equal(await p.getByLabel('Your draft').inputValue(),'Keep this draft.')
+    assert.equal(await startSigning.count(),0)
+    await p.getByRole('button',{name:'Review changes'}).click()
+    await click('Restart SignFlow')
+    assert.equal((await entered()).at(-1),'restart')
     assert.equal(await p.evaluate(()=>fixture.tracks.length),0)
+    assert.deepEqual(await p.evaluate(()=>desktopCalls),[])
   }
   assert.equal(sessions,sessionsBeforeDesktop)
   assert.deepEqual(errors,[])
-  console.log('Chrome '+browser.version()+': first-visit tour, skip/reopen, all lessons, synthetic camera, cleanup, narrow layout and Windows practice bar and private live signing setup passed.')
+  console.log('Chrome '+browser.version()+': first-visit tour, skip/reopen, all lessons, synthetic camera, cleanup, narrow layout and Windows practice bar and automatic Windows signing passed.')
 }finally{await browser.close()}

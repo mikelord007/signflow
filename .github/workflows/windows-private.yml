@@ -2,6 +2,17 @@ name: Private Windows checks
 on:
   push:
     branches: [cloud/signflow-0.5.1]
+  # GitHub enables manual dispatch once this workflow is on the default
+  # branch. Until then a push can use the repository variable or tracked file.
+  workflow_dispatch:
+    inputs:
+      signing_origin:
+        description: 'Public HTTPS origin only, without a trailing slash. Leave empty to use the repository variable or tracked file. Never enter a key.'
+        type: string
+        required: false
+env:
+  SIGNFLOW_SIGNING_ORIGIN: ${{ inputs.signing_origin || vars.SIGNFLOW_SIGNING_ORIGIN || '' }}
+  SIGNFLOW_REQUIRE_SIGNING_ORIGIN: ${{ github.event_name == 'workflow_dispatch' }}
 permissions:
   contents: read
 concurrency:
@@ -54,10 +65,10 @@ jobs:
       - name: Store only the private setup and checksum
         uses: actions/upload-artifact@v6
         with:
-          name: SignFlow-0.5.7-Windows
+          name: SignFlow-0.5.8-Windows
           path: |
-            release/SignFlow-0.5.7-Setup.exe
-            release/SignFlow-0.5.7-Setup.exe.sha256
+            release/SignFlow-0.5.8-Setup.exe
+            release/SignFlow-0.5.8-Setup.exe.sha256
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -71,7 +82,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v6
         with:
-          name: SignFlow-0.5.7-Windows
+          name: SignFlow-0.5.8-Windows
           path: release
       - name: Install the same setup on ARM64 and test both bar activations
         env:

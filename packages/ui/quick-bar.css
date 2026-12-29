@@ -30,7 +30,7 @@ html:has(.quickBar),body:has(.quickBar),#root:has(.quickBar){
 .quickBar button.quickPrimary:not(:disabled):hover,.quickBar button.quickFinish:not(:disabled):hover{
   background:#c9f5df;color:#102b25
 }
-.quickBar button:focus-visible,.quickBar input:focus-visible,.quickBar textarea:focus-visible{
+.quickBar button:focus-visible,.quickBar textarea:focus-visible{
   outline:2px solid #9adcc9;outline-offset:1px
 }
 .quickPill button{width:32px;height:32px;padding:0}
@@ -93,10 +93,9 @@ button.quickHide svg.lucide{width:13px;height:13px}
 .quickHead,.quickActions{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .quickHead strong{font-weight:630;font-size:15px;margin-right:auto}
 .quickHead button{padding:0;width:28px;height:28px}
-.quickHead .quickEditor{color:#d9dada;background:transparent}
 .quickDetail p{color:#c8c8cb;font-weight:450;margin:0}
 .quickDetail p.quickTarget{font-weight:570;color:#b7e7d8}
-.quickDetail input[type=password],.quickDetail textarea{
+.quickDetail textarea{
   background:#222225;color:white;border:1px solid #47474a;border-radius:10px;
   padding:10px 12px;user-select:text;resize:none
 }

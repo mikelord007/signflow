@@ -6,7 +6,8 @@ import {DatabaseSync} from 'node:sqlite'
 import {createHash, randomUUID, timingSafeEqual} from 'node:crypto'
 import {readSelection,renderAvatar} from './avatar.mjs'
 
-export const session={modalities:['slr'],slr:{model:'iris.5.glance',interim:{model:'iris.5.glimpse',rate_hz:3},fps:30}}
+import {mint} from './mint.mjs'
+export {session} from './mint.mjs'
 function matches(value,expected){
   if(!expected||expected.length<16)return false
   const a=Buffer.from(value||''),b=Buffer.from('Bearer '+expected)
@@ -14,22 +15,6 @@ function matches(value,expected){
 }
 function leaseId(token){
   return createHash('sha256').update(token).digest('hex')
-}
-
-// Do not forward the provider's full payload to the client.
-function sessionMaterial(data){
-  const secret=data?.client_secret?.value
-  if(typeof secret!=='string'||!secret.trim()||!Array.isArray(data.ice_servers))return
-  const ice=[]
-  for(const entry of data.ice_servers){
-    const urls=entry?.urls
-    const addresses=Array.isArray(urls)?urls:[urls]
-    if(!addresses.length||!addresses.every(url=>typeof url==='string'&&/^(stuns?|turns?):\S+$/i.test(url)))return
-    const {username,credential}=entry
-    if([username,credential].some(value=>value!==undefined&&typeof value!=='string'))return
-    ice.push({urls,username,credential})
-  }
-  return {secret,ice}
 }
 
 export function server(env,request=fetch){
@@ -151,20 +136,8 @@ export function server(env,request=fetch){
         if(error)return reply(429,{error})
         let issued=false
         try{
-          const upstream=await request('https://api.sign-speak.com/v1/realtime/client_secrets',{
-            method:'POST',signal:AbortSignal.timeout(12000),redirect:'error',
-            headers:{Authorization:'Bearer '+env.SIGN_SPEAK_API_KEY,'Content-Type':'application/json'},
-            body:JSON.stringify({session})
-          })
-          const data=await upstream.json().catch(()=>null)
-          if(!upstream.ok){
-            const code=data?.error?.code
-            if(upstream.status===402)return reply(402,{error:'insufficient_credits'})
-            if(upstream.status===429)return reply(429,{error:code==='quota_exceeded'?code:'rate_limited'})
-            return reply(502,{error:'provider'})
-          }
-          const material=sessionMaterial(data)
-          if(!material)return reply(502,{error:'contract'})
+          const {material,status,error}=await mint(env.SIGN_SPEAK_API_KEY,request)
+          if(error)return reply(status,{error})
           if(res.destroyed)return
           issued=true
           return reply(200,{...material,lease})
@@ -173,7 +146,7 @@ export function server(env,request=fetch){
         }
       }
       if(req.method!=='GET')return reply(405,{error:'method'})
-      const name=['/','/try','/try/','/v0.1.0/try','/v0.2.0/try','/v0.3.0/try','/v0.4.0/try','/v0.5.0/try','/v0.5.1/try','/v0.5.2/try','/v0.5.3/try','/v0.5.4/try','/v0.5.5/try','/v0.5.6/try','/v0.5.7/try','/phone','/support','/privacy'].includes(path)?'index.html':path.slice(1)
+      const name=['/','/try','/try/','/v0.1.0/try','/v0.2.0/try','/v0.3.0/try','/v0.4.0/try','/v0.5.0/try','/v0.5.1/try','/v0.5.2/try','/v0.5.3/try','/v0.5.4/try','/v0.5.5/try','/v0.5.6/try','/v0.5.7/try','/v0.5.8/try','/phone','/support','/privacy'].includes(path)?'index.html':path.slice(1)
       if(!/^[\w.-]+\.(html|js|css|woff2|png|svg|txt)$/.test(name)||!existsSync('dist/web/'+name))return reply(404,{error:'missing'})
       const type={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.woff2':'font/woff2','.png':'image/png','.svg':'image/svg+xml','.txt':'text/plain'}
       res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.sign-speak.com "+(env.SIGNFLOW_ORIGIN||'')+"; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")

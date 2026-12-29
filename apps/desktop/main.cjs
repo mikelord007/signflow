@@ -34,7 +34,8 @@ function start() {
       if (localLive) proxy=await require('./local-proxy.cjs').connectLauncher(process.env)
       else {
         const packet=profile.read()
-        if (packet) {
+        if (packet?.sharedOrigin) proxy=require('./local-proxy.cjs').connectShared(packet.sharedOrigin)
+        else if (packet) {
           service=await launchService(packet)
           if (quitting) return service.stop()
           proxy=service.proxy

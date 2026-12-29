@@ -3,18 +3,19 @@ import assert from 'node:assert/strict'
 import {readdirSync,readFileSync} from 'node:fs'
 import {join,relative} from 'node:path'
 import {serviceBundle} from './desktop-service.mjs'
+import {sharedOrigin} from '../apps/desktop/local-proxy.cjs'
 
 const appFiles = [
   'index.html','icon.ico','app.js','style.css','inter.woff2','licenses.txt',
   'guard.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','main.cjs','preload.cjs','start.cjs',
-  'package.json','SignFlowTarget.exe','SignFlowCaps.exe','LegacyConfig.exe'
+  'package.json','signing-origin.txt','SignFlowTarget.exe','SignFlowCaps.exe','LegacyConfig.exe'
 ]
 const runtime = /^(?:SignFlow\.exe|chrome_(?:100|200)_percent\.pak|d3dcompiler_47\.dll|ffmpeg\.dll|icudtl\.dat|libEGL\.dll|libGLESv2\.dll|LICENSE|LICENSES\.chromium\.html|locales\/[\w-]+\.pak|resources\.pak|snapshot_blob\.bin|v8_context_snapshot\.bin|version|vk_swiftshader\.dll|vk_swiftshader_icd\.json|vulkan-1\.dll)$/
 const forbidden = /s8k_(?:sk|ak)_|-----BEGIN [A-Z ]*PRIVATE KEY|Bearer\s+[a-zA-Z0-9_.-]{16,}|X-Amz-Signature=|SyntheticCamera|packaged-camera\.invalid|window\.fixture|use-fake-device-for-media-stream|--signflow-(?:mock|test|fake)|desktop-(?:live-)?smoke|SIGNFLOW_COMET_TEST/i
 const identifiers = /SIGN_SPEAK_API_KEY|SIGNFLOW_(?:JUDGE|ACCESS)_CODE/i
 const literal = /(?:SIGN_SPEAK_API_KEY|SIGNFLOW_(?:JUDGE|ACCESS)_CODE)["']?\s*[:=]\s*["'`]/i
 
-export function auditPayload(stage) {
+export function auditPayload(stage,expectedOrigin) {
   const pending = new Set(appFiles.map(name=>'resources/app/'+name))
   for(const name of ['node.exe','LICENSE','service.mjs'])pending.add('resources/service/'+name)
   const files = readdirSync(stage,{recursive:true,withFileTypes:true})
@@ -38,6 +39,13 @@ export function auditPayload(stage) {
     // Only the independently rebuilt service may refer to credential names.
     // Use a boolean comparison so failures never log the suspect bytes.
     if(service)assert(bytes.equals(serviceBundle()),'Unexpected service bundle')
+    if(file.name==='signing-origin.txt'){
+      let origin
+      try{ origin=sharedOrigin(bytes.toString('utf8')) }
+      catch{ assert.fail('Invalid packaged signing origin') }
+      assert(bytes.equals(Buffer.from(origin))&&(expectedOrigin===undefined||origin===expectedOrigin),
+        'Unexpected packaged signing origin')
+    }
     if(file.name==='start.cjs')assert.equal(bytes.toString().trim(),"require('./main.cjs').start()")
   }
   assert.deepEqual([...pending],[], 'Missing application files')

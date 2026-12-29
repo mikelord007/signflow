@@ -11,3 +11,6 @@ release/
 *.mov
 *.pfx
 *.pem
+
+.wrangler/
+.dev.vars*

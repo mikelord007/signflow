@@ -12,8 +12,8 @@ export type Platform={
   dismissSeconds?:(value?:number)=>Promise<number>,
   setCapturing?:(active:boolean)=>void,
   localLive?:boolean,
-  liveSetup?:(config?:{key:string,takes:string,confirmed:boolean}|null|'legacy')=>
-    Promise<'practice'|'legacy'|'legacy-disabled'|'configured'|'unavailable'|'saved'|'failed'>,
+  liveSetup?:(mode?:'shared'|'legacy'|null)=>
+    Promise<'practice'|'shared'|'shared-disabled'|'legacy'|'legacy-disabled'|'configured'|'unavailable'|'saved'|'failed'>,
   restart?:()=>Promise<void>,
   name:'Chrome'|'Windows', version:string, target:()=>Promise<string>,insert:(text:string)=>Promise<boolean>,
   scope?:()=>string,selection?:()=>Promise<{source:string,quote:string,identity?:string,
@@ -40,4 +40,14 @@ type QuickBarBridge={
   editor:()=>void
   onCancel:(callback:()=>void)=>()=>void
   onRepeat:(callback:()=>void)=>()=>void
+}
+
+// The web client can ask the person signing to fix credentials or billing.
+// Windows signs through its own service and never collects those details.
+export function desktopLiveError(message:string){
+  if(/access code|account access|renew your session/i.test(message))
+    return 'SignFlow couldn’t connect to live signing. Check your connection and try again.'
+  if(/Sign-Speak (credits|usage limit)|live signing limit/i.test(message))
+    return 'The signing service has reached its usage limit. Try again later.'
+  return message
 }

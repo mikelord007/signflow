@@ -5,6 +5,7 @@ import {basename,join,relative} from 'node:path'
 import {crc32,createInflateRaw} from 'node:zlib'
 import assert from 'node:assert/strict'
 import {auditPayload} from '../scripts/desktop-payload.mjs'
+import {signingOrigin} from '../scripts/desktop-origin.mjs'
 import nodePins from '../scripts/desktop-node.json' with {type:'json'}
 
 const [installer,...stages]=process.argv.slice(2)
@@ -89,10 +90,13 @@ async function archiveContents(){
   }finally{closeSync(fd)}
 }
 
+// The universal build must reflect the selected deployment exactly. A later
+// local install may verify a single stage without the build-time environment.
+const expectedOrigin=stages.length===3?signingOrigin():undefined
 const contents=await archiveContents()
 for(const [i,stage] of stages.entries()){
   const arch=arches[i]
-  const files=auditPayload(stage)
+  const files=auditPayload(stage,expectedOrigin)
   const required=new Set(['SignFlow.exe','ffmpeg.dll','libEGL.dll','libGLESv2.dll',
     'd3dcompiler_47.dll','vk_swiftshader.dll','vulkan-1.dll','resources/service/node.exe'])
   for(const file of files){

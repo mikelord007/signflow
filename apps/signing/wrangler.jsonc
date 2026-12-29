@@ -1,0 +1,11 @@
+{
+  "name": "signflow-signing",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-04-01",
+  "compatibility_flags": ["fetch_redirect_error"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {"enabled": false},
+  "durable_objects": {"bindings":[{"name":"LEDGER","class_name":"SigningLedger"}]},
+  "migrations": [{"tag":"v1","new_sqlite_classes":["SigningLedger"]}]
+}

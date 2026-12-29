@@ -24,6 +24,16 @@ foreach ($asset in 'index.html','icon.ico','app.js','style.css','inter.woff2','l
 if ($version -ne (Get-Content -Raw -LiteralPath "$root\package.json" | ConvertFrom-Json).version) {
     throw 'Update desktop version before packaging.'
 }
+foreach ($path in "$root\.work",$work,$release) {
+    New-Item -ItemType Directory -Path $path -Force | Out-Null
+    if ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Refusing to build through a linked directory: $path"
+    }
+}
+# Validate SIGNFLOW_SIGNING_ORIGIN before downloading or staging runtimes.
+# Use the same public origin parser as the packaged main process.
+& node "$PSScriptRoot\desktop-origin.mjs" "$work\signing-origin.txt"
+if ($LASTEXITCODE) { throw 'Invalid or missing signing origin.' }
 # npm ci populates @electron/get's cache for the build host. Reuse
 # those archives and verify even cache hits against the pinned npm package.
 $fetch = @'
@@ -46,12 +56,6 @@ $paths = $fetch | & node --input-type=commonjs - $electron @architectures
 if ($LASTEXITCODE -ne 0 -or !$paths) { throw 'Could not verify Windows Electron runtimes.' }
 $archives = $paths | ConvertFrom-Json -AsHashtable
 
-foreach ($path in "$root\.work",$work,$release) {
-    New-Item -ItemType Directory -Path $path -Force | Out-Null
-    if ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint) {
-        throw "Refusing to build through a linked directory: $path"
-    }
-}
 & node "$PSScriptRoot\desktop-service.mjs" "$work\service.mjs"
 if ($LASTEXITCODE) { throw 'Could not bundle the local desktop service.' }
 # Compile platform-neutral helpers for all payloads. The OS selects the
@@ -124,6 +128,7 @@ foreach ($arch in $architectures) {
     Remove-Item -LiteralPath "$stage\resources\default_app.asar"
     if (Test-Path -LiteralPath "$stage\electron.d.ts") { Remove-Item -LiteralPath "$stage\electron.d.ts" }
     New-Item -ItemType Directory -Path $appDir | Out-Null
+    Copy-Item -LiteralPath "$work\signing-origin.txt" -Destination $appDir
     foreach ($asset in 'index.html','icon.ico','app.js','style.css','inter.woff2','licenses.txt') {
         Copy-Item -LiteralPath "$built\$asset" -Destination $appDir
     }

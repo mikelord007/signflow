@@ -26,49 +26,24 @@ type SetupNotice={pending:string,saved:(notice:string)=>void}
 type SetupStatus=Awaited<ReturnType<NonNullable<Platform['liveSetup']>>>
 function LiveSetup({app,pending,saved}:{app:Platform}&SetupNotice){
   const [status,setStatus]=useState<SetupStatus>()
-  const [change,setChange]=useState<'edit'|'disable'>()
-  const key=useRef<HTMLInputElement>(null)
-  const [keyValid,setKeyValid]=useState(false)
-  const [takes,setTakes]=useState('')
-  const [unlimited,setUnlimited]=useState(false)
-  const [confirmed,setConfirmed]=useState(false)
+  const [confirm,setConfirm]=useState(false)
   const [working,setWorking]=useState(false)
   const [error,setError]=useState('')
-  const validLimit=unlimited||(/^[1-9][0-9]*$/.test(takes)&&Number.isSafeInteger(Number(takes)))
-  const valid=keyValid&&validLimit&&confirmed
-  function clearKey(){
-    if(key.current)key.current.value=''
-    setKeyValid(false)
-  }
   useEffect(()=>{
     if(pending)return
     let active=true
     void app.liveSetup!().then(value=>{if(active)setStatus(value)}).catch(()=>{if(active)setStatus('failed')})
-    const hide=()=>{if(document.hidden)clearKey()}
-    document.addEventListener('visibilitychange',hide)
-    return ()=>{active=false;document.removeEventListener('visibilitychange',hide)}
+    return ()=>{active=false}
   },[pending])
-  function edit(next?:'edit'|'disable'){
-    clearKey()
-    setConfirmed(false);setUnlimited(false);setTakes('');setError('');setChange(next)
-  }
-  async function apply(action:'save'|'disable'|'legacy'){
-    if(working||pending||action==='save'&&(!valid||!key.current))return
+  async function apply(mode:'legacy'|'shared'|null){
+    if(working||pending)return
     setWorking(true)
     setError('')
     try{
-      // The masked input is uncontrolled. Clear it as soon as IPC has taken
-      // a copy, including when the service is slow or rejects the change.
-      const result=action==='save'?
-        app.liveSetup!({key:key.current!.value,takes:unlimited?'unlimited':takes,confirmed}):
-        app.liveSetup!(action==='disable'?null:'legacy')
-      clearKey()
-      if(await result!=='saved')throw Error()
-      saved(action==='disable'?'Restart to switch to practice mode.':'Restart to use your live signing settings.')
-    }catch{
-      clearKey()
-      setError(action==='save'?'Couldn’t save. Re-enter your key and check the session limit.':'Couldn’t change live signing. Try again.')
-    }finally{setWorking(false)}
+      if(await app.liveSetup!(mode)!=='saved')throw Error()
+      saved(mode?'Restart to enable live signing.':'Restart to switch to practice mode.')
+    }catch{setError('Couldn’t change live signing. Try again.')}
+    finally{setWorking(false)}
   }
   async function restart(){
     setWorking(true)
@@ -76,8 +51,8 @@ function LiveSetup({app,pending,saved}:{app:Platform}&SetupNotice){
     catch{setError('Quit SignFlow from the tray and open it again from Start.')}
     finally{setWorking(false)}
   }
-  const legacy=status==='legacy'||status==='legacy-disabled'
-  const canDisable=status==='configured'||status==='legacy'||status==='unavailable'
+  const canDisable=status==='configured'||status==='legacy'||status==='shared'||status==='unavailable'
+  const disabled=status==='legacy-disabled'||status==='shared-disabled'
   return <section className="liveSetup" aria-labelledby="liveTitle">
     <h3 id="liveTitle">Live signing</h3>
     {pending?<div className="setupNotice">
@@ -86,45 +61,25 @@ function LiveSetup({app,pending,saved}:{app:Platform}&SetupNotice){
         <p>Quit SignFlow from the tray and open it again from Start.</p>}
     </div>:!status?<p role="status">Checking your setup…</p>:status==='failed'?
       <p role="status">Couldn’t read your setup. Reopen Settings to try again.</p>:
-    change==='disable'?<>
-      <p>{legacy?'Your existing setup stays on this device. You can re-enable it here.':
-        'This removes any key saved in SignFlow. You may need to enter it again to sign live.'} Your usage history stays on this device.</p>
+    confirm?<>
+      <p>{status==='configured'||status==='unavailable'?
+        'Disabling removes any connection saved in SignFlow on this device. You’ll still be able to type and practice.':
+        'You’ll still be able to type and practice. You can turn live signing back on here.'}</p>
       <div className="row">
-        <button disabled={working} onClick={()=>apply('disable')}>Confirm disable</button>
-        <button className="link" disabled={working} onClick={()=>edit()}>Cancel</button>
+        <button disabled={working} onClick={()=>apply(null)}>Confirm disable</button>
+        <button className="link" disabled={working} onClick={()=>{setConfirm(false);setError('')}}>Cancel</button>
       </div>
-    </>:status==='practice'||change==='edit'?<>
-      <p>Sign-Speak receives camera video for translation and may use it for training. Your microphone stays off. Even canceled sessions can cost credits.</p>
-      <form autoComplete="off" onSubmit={e=>{e.preventDefault();void apply('save')}}>
-        <fieldset disabled={working}>
-          <label className="setupField">Sign-Speak API key
-            <input type="password" autoComplete="off" spellCheck={false} autoCapitalize="off" required
-              aria-describedby="keyHint" ref={key} onChange={e=>setKeyValid(/^[!-~]{10,512}$/.test(e.target.value))}/>
-          </label>
-          <p id="keyHint">Windows encrypts the saved key for your account on this device. Use 10–512 characters without spaces.</p>
-          <label className="setupField">Total session limit
-            <input inputMode="numeric" value={takes} onChange={e=>setTakes(e.target.value)}
-              disabled={unlimited} required={!unlimited} placeholder="Enter a positive whole number" aria-describedby="takesHint"/>
-          </label>
-          <label className="autoChoice"><input type="checkbox" checked={unlimited} onChange={e=>setUnlimited(e.target.checked)}/>Unlimited local sessions</label>
-          <p id="takesHint">The editor and signing bar share this limit. Previous sessions still count. Unlimited sessions can still incur charges.</p>
-          <label className="autoChoice"><input type="checkbox" checked={confirmed} required
-            onChange={e=>setConfirmed(e.target.checked)}/>I’ve set a spending cap with Sign-Speak and disabled extra allocations.</label>
-          <div className="row">
-            <button className="primary" type="submit" disabled={!valid}>Save live signing</button>
-            {change&&<button type="button" className="link" onClick={()=>edit()}>Cancel</button>}
-          </div>
-        </fieldset>
-      </form>
     </>:<>
-      {status==='configured'&&<>
-        <p>Your Sign-Speak key is encrypted on this device. The editor and signing bar share your usage history.</p>
-        <button disabled={working} onClick={()=>edit('edit')}>Change key and session limit</button>
+      {status==='shared'&&<p>Live signing is on. SignFlow connects automatically. No sign-in or access code needed.</p>}
+      {status==='practice'&&<p>This installation is offline. You can type a draft or practice with sample replies.</p>}
+      {(status==='configured'||status==='legacy')&&<p>Live signing uses your existing connection. Canceled sessions can still count toward its usage limit.</p>}
+      {disabled&&<>
+        <p>Live signing is off. Turn it on to sign with your camera in the editor and signing bar.</p>
+        <button className="primary" disabled={working}
+          onClick={()=>apply(status==='shared-disabled'?'shared':'legacy')}>Re-enable live signing</button>
       </>}
-      {legacy&&<p>Your existing Windows setup supplies the key and tracks usage for both the editor and signing bar. {status==='legacy'?'No new key is needed.':'Live signing is disabled.'}</p>}
-      {status==='legacy-disabled'&&<button className="primary" disabled={working} onClick={()=>apply('legacy')}>Re-enable live signing</button>}
-      {status==='unavailable'&&<p>SignFlow couldn’t load your local setup. Quit from the tray and reopen SignFlow from Start. You can also switch to practice mode.</p>}
-      {canDisable&&<button className="link" disabled={working} onClick={()=>edit('disable')}>Disable live signing</button>}
+      {status==='unavailable'&&<p>SignFlow couldn’t load live signing. Quit from the tray and reopen SignFlow from Start. You can still type and practice.</p>}
+      {canDisable&&<button className="link" disabled={working} onClick={()=>setConfirm(true)}>Disable live signing</button>}
     </>}
     {error&&<p role="alert">{error}</p>}
   </section>
@@ -163,7 +118,7 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
         const {remaining}=await res.json()
         setUsage(remaining===null?'':remaining+' live sessions remaining.')
       }else setUsage('Reopen SignFlow to reconnect.')
-    }catch{setUsage('Couldn’t check your account.')}
+    }catch{setUsage('Couldn’t check live signing.')}
   }
   useEffect(()=>{void showSettings()},[])
   useEffect(()=>{if(pending)sheet.current?.scrollTo(0,0)},[pending])
@@ -174,17 +129,13 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
     const active=await app.currentShortcut?.()||value
     setKeys(active);update(active);notify('Saved.')
   }
-  return <dialog ref={sheet} className="settingsSheet" aria-labelledby="settingsTitle" onClose={e=>{
-      const field=e.currentTarget.querySelector<HTMLInputElement>('input[type=password]')
-      if(field)field.value=''
-      close()
-    }}>
+  return <dialog ref={sheet} className="settingsSheet" aria-labelledby="settingsTitle" onClose={close}>
       <div className="sectionTitle"><h2 id="settingsTitle">Settings &amp; privacy</h2>
         <IconButton label="Close settings" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
       {app.liveSetup&&<LiveSetup app={app} pending={pending} saved={saved}/>}
       {app.shortcut&&<section><h3>Quick signing</h3>
         <p>{current==='Double Caps Lock'?'Tap Caps Lock twice or press Ctrl + Shift + Space':current?'Press '+current:'Use your shortcut'} to open the signing bar. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Repeating while you wait cancels. You can also cancel with × or Escape.</p>
-        <p>Sign when the bar turns green. While connecting, SignFlow holds video in memory and sends it in order once connected. Even a camera error can use credits.</p>
+        <p>Sign when the bar turns green. While connecting, SignFlow holds video in memory and sends it in order once connected.</p>
         {app.autoSign&&<label className="autoChoice">
           <input type="checkbox" disabled={automatic===undefined} checked={!!automatic} onChange={async e=>{
             try{setAuto(await app.autoSign!(e.target.checked))}catch{notify('Couldn’t save your choice.')}
@@ -223,7 +174,8 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
         {info&&<p role="status">{info}</p>}</section>}
       {(enabled||app.name==='Windows')&&<section><h3>Camera &amp; usage</h3>
         <p>Live signing sends camera video to Sign-Speak for translation and possible training. Ask everyone in view first. Your microphone stays off.</p>
-        <p>Live signing can use credits, even if you cancel. {usage}</p>
+        {!app.localLive&&enabled&&<p>Live signing can use credits, even if you cancel.</p>}
+        {usage&&!pending&&<p>{usage}</p>}
         {app.localLive&&<button className="link" onClick={async()=>{
           try{
             if(app.autoSign)setAuto(await app.autoSign(false))
@@ -326,7 +278,7 @@ export function Workspace(){
       {settings&&<Settings app={app} current={shortcut} update={update} close={()=>setSettings(false)} pending={pendingRestart} saved={setPendingRestart}/>}
       {app.liveSetup&&!tour&&(!enabled||pendingRestart)&&<div className="setupPrompt">
         <span>{pendingRestart?'Restart needed':'Practice mode'}</span>
-        <button className="link" onClick={()=>setSettings(true)}>{pendingRestart?'Review changes':'Set up live signing'}<ArrowRight/></button>
+        <button className="link" onClick={()=>setSettings(true)}>{pendingRestart?'Review changes':'Live signing settings'}<ArrowRight/></button>
       </div>}
       <div className="tabs"><button aria-pressed={!form} onClick={()=>setForm(false)}>Dictation</button>
         <button aria-pressed={form} onClick={()=>setForm(true)}>Support form</button></div></>:

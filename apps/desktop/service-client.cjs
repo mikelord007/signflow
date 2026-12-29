@@ -3,7 +3,7 @@ const {spawn,execFileSync}=require('node:child_process')
 const {randomUUID}=require('node:crypto')
 const {existsSync,readFileSync,writeFileSync,renameSync,rmSync}=require('node:fs')
 const {join,isAbsolute,resolve}=require('node:path')
-const {connectLocal}=require('./local-proxy.cjs')
+const {connectLocal,sharedOrigin}=require('./local-proxy.cjs')
 
 function valid(input){
   return input?.confirmed===true && typeof input.key==='string' && /^[!-~]{10,512}$/.test(input.key) &&
@@ -11,16 +11,22 @@ function valid(input){
       (/^[1-9]\d{0,15}$/.test(input.takes) && Number.isSafeInteger(Number(input.takes))))
 }
 
-// Only the trusted main process may read or replace an encrypted profile.
-// A disabled marker takes priority over any retained legacy launcher.
+// Existing owner connections take precedence over the bundled shared service.
+// Never switch an unreadable owner profile to a different provider silently.
 function liveProfile(profile,storage,appDir=__dirname){
   const file=join(profile,'signing.dat')
   const launcher=resolve(appDir,'../../SignFlowLauncher.exe')
+  const bundled=join(appDir,'signing-origin.txt')
+  function publicOrigin(){
+    return existsSync(bundled)?sharedOrigin(readFileSync(bundled,'utf8').trim()):''
+  }
   function mode(){
     try{
-      if(existsSync(file))return readFileSync(file,'utf8')==='off'?
-        (existsSync(launcher)?'legacy-disabled':'practice'):'configured'
-      return existsSync(launcher)?'legacy':'practice'
+      const disabled=existsSync(file)
+      if(disabled&&readFileSync(file,'utf8')!=='off')return 'configured'
+      if(existsSync(launcher))return disabled?'legacy-disabled':'legacy'
+      if(publicOrigin())return disabled?'shared-disabled':'shared'
+      return 'practice'
     }catch{return 'unavailable'}
   }
   function setup(input){
@@ -28,15 +34,12 @@ function liveProfile(profile,storage,appDir=__dirname){
     if(input===undefined)return state
     const temp=file+'.'+randomUUID()
     try{
-      if(input==='legacy'&&state==='legacy-disabled'){
+      if((input==='legacy'&&state==='legacy-disabled')||(input==='shared'&&state==='shared-disabled')){
         rmSync(file)
         return 'saved'
       }
-      if(input!==null&&(!valid(input)||existsSync(launcher)||!storage.isEncryptionAvailable()))return 'failed'
-      const body=input===null?'off':storage.encryptString(JSON.stringify({
-        key:input.key,takes:input.takes,confirmed:true
-      }))
-      writeFileSync(temp,body,{flag:'wx',mode:0o600})
+      if(input!==null)return 'failed'
+      writeFileSync(temp,'off',{flag:'wx',mode:0o600})
       renameSync(temp,file)
       return 'saved'
     }catch{
@@ -46,7 +49,8 @@ function liveProfile(profile,storage,appDir=__dirname){
   }
   function read(){
     switch(mode()){
-      case 'practice':case 'legacy-disabled':return
+      case 'practice':case 'legacy-disabled':case 'shared-disabled':return
+      case 'shared':return {sharedOrigin:publicOrigin()}
       case 'legacy':{
         const legacyRoot=execFileSync(join(appDir,'LegacyConfig.exe'),[],{
           windowsHide:true,encoding:'utf8',timeout:4000,stdio:['ignore','pipe','ignore']

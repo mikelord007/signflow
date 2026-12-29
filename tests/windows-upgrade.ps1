@@ -161,6 +161,10 @@ $ledgerHash = (Get-FileHash -LiteralPath $ledger).Hash
 New-Item -ItemType Directory -Path $profile | Out-Null
 $preferences = @{'quick-sign.txt'='no';'shortcut.txt'='Ctrl+Alt+K';'quick-preview.txt'='no';'quick-dismiss.txt'='15';'quick-sounds.txt'='no'}
 foreach ($name in $preferences.Keys) { Set-Content -LiteralPath "$profile\$name" -Value $preferences[$name] -NoNewline }
+# An upgrade must replace a previous build's endpoint, even for a new
+# offline test build with an empty endpoint. Never start the app here.
+$originFile = "$dest\resources\app\signing-origin.txt"
+Set-Content -LiteralPath $originFile -Value 'https://previous.invalid' -NoNewline
 Install-TestBuild
 Assert-NativePayload -LocalMode
 if ((Read-LegacyRoot $helper) -ne $root -or (Get-FileHash -LiteralPath $launcher).Hash -ne $hash) {
