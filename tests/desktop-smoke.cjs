@@ -1,6 +1,7 @@
 'use strict'
 const {app, BrowserWindow} = require('electron')
 const {once} = require('node:events')
+const {performance} = require('node:perf_hooks')
 const {writeFileSync} = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
@@ -11,7 +12,7 @@ function finish(code, text) {
 }
 const timeout = setTimeout(() => finish(1, 'Renderer timeout'), 14000)
 app.whenReady().then(async () => {
-  const {panel, page, openBar} = configure()
+  const {panel, page, openBar, prepareBar} = configure()
   const wc = panel.webContents
   let issue
   wc.on('render-process-gone', (event, details) => { issue = details })
@@ -52,14 +53,22 @@ app.whenReady().then(async () => {
   assert(result.noNode && !result.target && !result.insert && result.controls > 0 && result.css > 0, JSON.stringify(result))
   // Offline, isolated test process. No keyboard registration, field capture,
   // media access or provider. Exercise native show and paint twice.
+  const timings=[]
   for (let attempt=0; attempt<2; attempt++) {
+    // Exercise the exact hidden-to-active handoff with the offline renderer.
+    const standby=attempt===0 ? await prepareBar() : null
+    if(attempt===0)assert(standby&&!standby.isVisible()&&!standby.isFocused())
+    const started=performance.now()
     const bar=openBar()
+    if(standby)assert.equal(bar,standby)
     assert(!bar.isFocusable()&&!bar.isVisible())
     await once(bar,'show')
+    timings.push((standby?'preloaded ':'cold ')+(performance.now()-started).toFixed(1)+' ms')
     assert(!panel.isVisible())
     const contents=bar.webContents
     const first=await contents.executeJavaScript(`({
-      isolated: !!window.quickBar && !window.quickBar.localLive && !window.platform && !window.require,
+      isolated: ['onRepeat','onDestination','pending','destination','recover'].every(
+        name=>typeof window.quickBar?.[name]==='function') && !window.quickBar.localLive && !window.platform && !window.require,
       controls: document.querySelectorAll('.quickBar button').length
     })`)
     assert(first.isolated && first.controls>=2, 'Bar missing controls or isolation')
@@ -83,5 +92,5 @@ app.whenReady().then(async () => {
     await hidden
   }
   clearTimeout(timeout)
-  finish(0, 'Electron sandbox, preload, destination guards and two visible offline bar paints passed.')
+  finish(0, 'Electron sandbox, preload, destination guards and preloaded and cold offline bar paints passed. Open to show (one sample each): '+timings.join(', '))
 }).catch(e => finish(1, e.stack))

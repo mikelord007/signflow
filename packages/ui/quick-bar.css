@@ -29,10 +29,12 @@ html:has(.quickBar),body:has(.quickBar),#root:has(.quickBar){
 .quickPill button svg.lucide{width:18px;height:18px;stroke-width:2.8}
 .quickBar button.quickCancel{background:#45433f}
 .quickBar button.quickCancel:not(:disabled):hover{background:#72453d}
-.quickState{position:relative;display:grid;place-items:center;flex:1;font-size:11px;font-weight:550}
-.quickHidden,.quickState video{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
-.quickWave{display:none;align-items:center;justify-content:center;gap:3px;height:24px}
-.quickState:has(.quickHidden) .quickWave{display:flex}
+.quickState{position:relative;display:grid;place-items:center;flex:1;font-size:11px;line-height:14px;font-weight:600;font-variant-numeric:tabular-nums}
+.quickWait{color:#d1d1d4;font-weight:500}
+.quickLive{color:#b7e7d8}
+.quickState video{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+.quickWave{display:none;align-items:center;justify-content:center;gap:3px;height:16px}
+.quickLive .quickWave{display:flex}
 .quickWave i{display:block;width:3px;height:4px;border-radius:8px;background:#fff;transition:height .13s ease-out}
 @media(prefers-reduced-motion:no-preference){
   @keyframes signingPulse{from{opacity:.54}to{opacity:1}}

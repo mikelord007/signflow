@@ -50,7 +50,7 @@ function Privacy(){return <>
 
   <h3>When does video leave my device?</h3>
   <p>The camera preview and framing tips work on your device. Closing the preview stops the camera. {enabled?'To sign here, enter your access code.':'Live translation is unavailable on this page.'}</p>
-  <p>Live signing sends video directly to Sign-Speak for translation. SignFlow does not request microphone access. On Windows with live signing connected, double-tapping Caps Lock in a supported field starts the camera unless you turn it off in Settings &amp; privacy. Even a canceled session can use credits. Only start with permission from everyone in view.</p>
+  <p>Live signing sends video directly to Sign-Speak for translation. SignFlow does not request microphone access. On Windows with live signing connected, double-tapping Caps Lock starts the camera even without a selected field unless you turn it off in Settings &amp; privacy. Even a canceled session can use credits. Only start with permission from everyone in view.</p>
   <p>Sign-Speak’s <a href="https://www.sign-speak.com/legal/customer">customer terms</a> allow it to use content for model training. Read its <a href="https://www.sign-speak.com/legal/privacy">privacy policy</a> before sharing. SignFlow cannot guarantee a date for deletion of provider data.</p>
   <p>SignFlow checks access, keeps session times and usage counts, and temporarily counts requests by network address. Signing video goes directly to the translation provider. If you pair a phone, SignFlow briefly relays draft and final translations to your computer. Pair only your own devices and check the names and numbers on both screens.</p>
 
@@ -70,7 +70,7 @@ function Help(){return <>
   <h2>Questions & support</h2>
   {[
     ['Can I try SignFlow without a camera?', 'Yes. Try the demo with sample translations. In Maya’s invitation, turn on context to see which time “the second one” means. Try changing the last sentence and then undoing the change.'],
-    ['How do I use the Windows shortcut?', 'In a supported field, tap Caps Lock twice or press Ctrl + Shift + Space. With live signing connected and permitted, your camera starts immediately. Sign when the bars appear. Choose ✓ to finish and insert. Cancel with ×, Escape or the same shortcut. Open SignFlow from Start for the full editor.'],
+    ['How do I use the Windows shortcut?', 'Tap Caps Lock twice or press Ctrl + Shift + Space. With live signing connected and permitted, your camera starts immediately. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Repeating while you wait cancels. You can also cancel with × or Escape. If you signed without a field, click a text box after translation and press Alt + Shift + Z to insert your text. Open SignFlow from Start for the full editor.'],
     ['Which text boxes work?', 'Windows supports standard text boxes, some rich text fields and plain text inputs in Chrome, Edge and Electron when their accessibility information is complete. For supported rich web editors, click the field, open the Chrome extension and choose Target field. If the destination changes or SignFlow cannot verify it, check the field before you copy and paste.'],
     ['What if I lose my place in a draft?', 'In a supported Chrome editor, choose Place cursor again. Click or move the cursor in the original draft within 15 seconds. Choose Insert here to confirm or press Esc to cancel.'],
     ['What if the question changes?', 'Share the newer message to compare the two invitations. Pick the original or the new options, then review the time before you approve the reply. In the demo, choose New message arrives to try it.'],
@@ -113,7 +113,7 @@ export function Site({children}:{children:ReactNode}){
         <div className="steps">
           <div><Play/><h3>Browser practice</h3><p>Reply to an invitation, compare two products or fill out a sample support form.</p><a className="more" href="/try">Try the demo <ArrowRight/></a></div>
           <div><Chrome/><h3>Chrome extension</h3><p>Write alongside a web page on Mac or Windows. Select a passage to use in your reply.</p><b>By invitation</b></div>
-          <div><Monitor/><h3>Windows desktop</h3><p>Click a text box and tap Caps Lock twice. Use the floating bar to insert with ✓ or cancel with ×.</p><b>By invitation</b></div>
+          <div><Monitor/><h3>Windows desktop</h3><p>Click a text box and tap Caps Lock twice. Once signing, tap twice again or choose ✓ to insert. Cancel with ×.</p><b>By invitation</b></div>
         </div>
       </section>
       <section className="below privacy"><ShieldCheck/><h2>Context is your choice.</h2><p>Context starts off. Share only the passage you want to use and check the exact words behind each suggestion.</p><a className="more" href="/privacy">Read the privacy guide <ArrowRight/></a></section>

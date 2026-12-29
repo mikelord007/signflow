@@ -26,6 +26,8 @@ internal static class DesktopTargetTests {
         Check(Target.Replacement("ABC",1,1,"X\0Y",true,25)==null);
         Check(Target.Replacement("A\ud83d\udc4bB",2,2,"X",false,25)==null);
         Check(Target.Replacement("A\r\nB",1,2,"X",true,25)==null);
+        foreach (var marker in new [] {"\uFFFC","\u200B","\r","\n","\r\n"}) Check(Target.EmptyMarker(marker));
+        foreach (var actual in new [] {"A","A\n","\uFFFC!","placeholder","0",null}) Check(!Target.EmptyMarker(actual));
         Check(Target.Partition("Hello Maya!", "Hello Maya!", "Hello ","Maya","!"));
         Check(Target.Partition("A\ud83d\udc4bB", "A\ud83d\udc4bB", "A\ud83d\udc4b","","B"));
         Check(Target.Partition("", "", "","",""));

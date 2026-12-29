@@ -51,10 +51,6 @@ async function exercise(page,app){
   }
   async function attempt(id,change,append=false){
     await prepare(id,append)
-    if(append==='empty'&&app==='msedge'){
-      console.log('Hosted fixture '+id)
-      execFileSync(resolve('.work/omnibox.exe'),['inspect'],{stdio:'inherit',windowsHide:true,timeout:10000})
-    }
     const initial=await snapshot()
     const proc=spawn(helper,[String(process.pid)],{windowsHide:true,stdio:['pipe','pipe','inherit']})
     // Initial activation can start the runner's UIA service. Production

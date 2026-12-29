@@ -52,10 +52,10 @@ jobs:
       - name: Store only the private setup and checksum
         uses: actions/upload-artifact@v6
         with:
-          name: SignFlow-0.5.1-Windows-x64
+          name: SignFlow-0.5.2-Windows-x64
           path: |
-            release/SignFlow-0.5.1-Setup.exe
-            release/SignFlow-0.5.1-Setup.exe.sha256
+            release/SignFlow-0.5.2-Setup.exe
+            release/SignFlow-0.5.2-Setup.exe.sha256
           if-no-files-found: error
           retention-days: 14
           compression-level: 0

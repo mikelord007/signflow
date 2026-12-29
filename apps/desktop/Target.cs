@@ -161,6 +161,9 @@ internal sealed class Target {
         return value!=null && value.Length<=MaxField && !value.Contains('\uFFFC') && !value.Contains('\0') &&
             value==full && before!=null && selected!=null && after!=null && before+selected+after==value;
     }
+    internal static bool EmptyMarker(string text) {
+        return text=="\uFFFC" || text=="\u200B" || text=="\r" || text=="\n" || text=="\r\n";
+    }
     bool ReadAutomation(bool browser,bool locate) {
         // Use one native UIA client throughout. The managed bridge can
         // report a different focused object for a Chromium accessibility tree.
@@ -209,13 +212,16 @@ internal sealed class Target {
         var text=(UIA.IUIAutomationTextPattern)edit.GetCurrentPattern(TextPattern.Pattern.Id);
         if (setter==null || setter.CurrentIsReadOnly!=0) return false;
         value=setter.CurrentValue;
-        if (value!=null && value.Length>MaxField) return false;
+        if (value!=null && value.Length>MaxField || browser && EmptyMarker(value)) return false;
         // Empty, childless Edits have only one possible caret. Require
         // affirmative evidence of an empty string, not just absent patterns.
         // Chromium can expose a null BSTR for an empty field on one API.
         if (String.IsNullOrEmpty(value) && client.RawViewWalker.GetFirstChildElement(edit)==null) {
             string visible=text==null ? null : text.DocumentRange.GetText(-1);
-            if ((value=="" || visible=="") && String.IsNullOrEmpty(visible)) {
+            // Chromium can expose a placeholder in TextPattern while
+            // ValuePattern confirms that the actual plain edit is empty.
+            if (value=="" && (String.IsNullOrEmpty(visible) || browser && EmptyMarker(visible)) ||
+                value==null && visible=="") {
                 value="";
                 return true;
             }

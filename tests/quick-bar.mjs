@@ -29,8 +29,8 @@ async function fixture(){
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-function install({label,autoStart,localLive,remaining,accepted,holdStatus,denied,aslSample}){
-  const calls=window.calls={starts:0,stops:0,insert:[],copy:[],close:0,editor:0,unexpected:[]}
+function install({label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,denied,aslSample,holdTarget,unavailable,recovered=true,holdRecover}){
+  const calls=window.calls={starts:0,stops:0,insert:[],recover:[],pending:[],copy:[],close:0,editor:0,unexpected:[]}
   Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{calls.copy.push(text)}}})
   Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>{calls.unexpected.push('camera');throw Error()}}})
   window.fetch=async(url,init)=>{
@@ -42,9 +42,22 @@ function install({label,autoStart,localLive,remaining,accepted,holdStatus,denied
     return Response.json({remaining,expires:Date.now()+100000})
   }
   window.quickBar={
-    localLive,ready:async()=>({label,autoStart}),resize:window.fit,
-    insert:async text=>{calls.insert.push(text);return accepted},
+    localLive,ready:async()=>({label:holdTarget?'':label,autoStart}),resize:window.fit,
+    destination:async()=>holdTarget?new Promise(done=>{window.detect=()=>done(label)}):label,
+    pending:async enabled=>{calls.pending.push(enabled);return enabled&&!unavailable},
+    onDestination:callback=>{window.retarget=callback;return ()=>{window.retarget=null}},
+    recover:async value=>{
+      calls.recover.push(value)
+      if(holdRecover)await new Promise(done=>{window.allowRecover=done})
+      return recovered
+    },
+    insert:async text=>{
+      calls.insert.push(text)
+      if(holdInsert)await new Promise(done=>{window.completeInsert=done})
+      return accepted
+    },
     close:()=>{calls.close++},editor:()=>{calls.editor++},
+    onRepeat:callback=>{window.repeat=callback;return ()=>{window.repeat=null}},
     onCancel:callback=>{window.dismiss=callback;return ()=>{window.dismiss=null}}
   }
   window.SyntheticCamera=class{
@@ -61,7 +74,7 @@ function install({label,autoStart,localLive,remaining,accepted,holdStatus,denied
         await player.play()
         this.stream=player.captureStream()
         this.hooks.preview(this.stream)
-        this.hooks.status('Signing · up to 45 seconds')
+        this.hooks.status(holdAdmission?'Waiting for camera permission':'Signing · up to 45 seconds')
         return
       }
       const canvas=document.createElement('canvas')
@@ -76,7 +89,7 @@ function install({label,autoStart,localLive,remaining,accepted,holdStatus,denied
       },60)
       this.stream=canvas.captureStream(15)
       this.hooks.preview(this.stream)
-      this.hooks.status('Signing · up to 45 seconds')
+      this.hooks.status(holdAdmission?'Waiting for camera permission':'Signing · up to 45 seconds')
     }
     release(){
       clearInterval(this.timer)
@@ -135,6 +148,9 @@ async function compact(){
   assert.equal((await calls()).starts,1)
   assert.equal(await button('Start signing').count(),0)
   assert.equal(await page.getByRole('checkbox').count(),0)
+  await page.getByText('Sign now',{exact:true}).waitFor()
+  assert(await page.locator('.quickWave').isVisible())
+  assert.equal(await page.locator('.quickWait').count(),0)
   assert.deepEqual(await page.locator('.quickPill').boundingBox(),{x:2,y:2,width:160,height:40})
   for(const name of ['Cancel',finish]){
     const r=await button(name).boundingBox()
@@ -148,16 +164,70 @@ try{
   await page.waitForFunction(()=>window.resume&&innerWidth===164)
   await page.getByText('Starting…').waitFor()
   assert(await button(finish).isDisabled())
-  await click('Cancel')
+  await page.evaluate(()=>window.repeat())
   await page.evaluate(()=>window.resume())
   await page.evaluate(()=>new Promise(requestAnimationFrame))
   assert.equal((await calls()).starts,0)
   assert.equal((await calls()).close,1)
 
+  // Camera preview and queue status do not mean the signer can begin.
+  await open({holdAdmission:true,scale:1.25})
+  await page.getByText('Camera…').waitFor()
+  const status=value=>page.evaluate(s=>camera.hooks.status(s),value)
+  for(const [event,label] of [
+    ['Starting live signing','Session…'],['Preparing video','Video setup…'],
+    ['Connecting to Sign-Speak','Sign-Speak…'],['Waiting in queue','In queue'],
+    ['Waiting in queue 12345','Queue #12345'],['Waiting in queue 2','Queue #2'],['Waiting in queue 0','Queue #0']
+  ]){
+    await status(event)
+    await page.getByText(label,{exact:true}).waitFor()
+    assert.equal(await page.locator('.quickWave').isVisible(),false)
+    assert(await button(finish).isDisabled())
+    const box=await page.locator('.quickState').boundingBox()
+    assert(box&&box.width<=88&&box.height<=32)
+  }
+  await page.getByText(/^Wait · [1-9]\d*s$/).waitFor()
+  assert.equal((await calls()).stops,0)
+  await status('Signing · up to 45 seconds')
+  await compact()
+  await click('Cancel')
+  await cameraOff()
+
+  await open({holdAdmission:true})
+  await page.getByText('Camera…').waitFor()
+  await status('Waiting in queue 3')
+  await page.getByText('Queue #3').waitFor()
+  await page.evaluate(()=>window.repeat())
+  assert.equal((await calls()).close,1)
+  await cameraOff()
+  await status('Signing · up to 45 seconds')
+  await final()
+  assert(await button(finish).isDisabled())
+  assert.deepEqual((await calls()).insert,[])
+
+  // A repeated shortcut during live signing accepts exactly once. Repeats
+  // while translating or awaiting the native write must be harmless.
+  await open({holdInsert:true})
+  await compact()
+  await page.evaluate(()=>{window.repeat();window.repeat()})
+  await page.getByText('Translating…').waitFor()
+  await cameraOff()
+  assert.equal((await calls()).stops,1)
+  assert.equal((await calls()).close,0)
+  await final()
+  await page.getByText('Inserting…').waitFor()
+  await page.evaluate(()=>window.repeat())
+  await final()
+  assert.deepEqual((await calls()).insert,[text])
+  assert.equal((await calls()).close,0)
+  await page.evaluate(()=>window.completeInsert())
+  await page.waitForFunction(()=>calls.close===1)
+  assert.deepEqual((await calls()).copy,[])
+
   await open({motion:true})
   await compact()
   assert.equal(await page.locator('.quickWave i').first().evaluate(el=>getComputedStyle(el).animationName),'signingPulse')
-  await page.waitForFunction(()=>[...document.querySelectorAll('.quickWave i')].some(el=>parseInt(el.style.height)>8))
+  await page.waitForFunction(()=>[...document.querySelectorAll('.quickWave i')].some(el=>parseInt(el.style.height)>8),null,{polling:50,timeout:10000})
   await page.evaluate(()=>camera.hooks.delta('Provisional text','sample'))
   await button(finish).evaluate(b=>{b.click();b.click()})
   assert.equal((await calls()).stops,1)
@@ -191,10 +261,11 @@ try{
     await click('Cancel')
     await cameraOff()
   }
-  for(const action of ['cross','external','pending','escape']){
+  for(const action of ['cross','external','pending','repeatPending','escape']){
     await open()
     await compact()
     if(action==='pending')await click(finish)
+    if(action==='repeatPending')await page.evaluate(()=>window.repeat())
     if(action==='external')await page.evaluate(()=>window.dismiss())
     else if(action==='escape')await page.keyboard.press('Escape')
     else await click('Cancel')
@@ -217,16 +288,78 @@ try{
   assert.deepEqual((await calls()).copy,[text])
   assert.deepEqual((await calls()).insert,[text])
 
+  assert.match(await page.innerText('body'),/avoid inserting twice/)
+  await page.getByText('Alt + Shift + Z',{exact:true}).waitFor()
+  await page.evaluate(()=>window.retarget())
+  await page.waitForFunction(()=>calls.close===1)
+  assert.deepEqual((await calls()).recover,[text])
+
+  // No initial destination: start immediately and arm a fresh user gesture
+  // only after the translation is visible. A repeat must not discard edits.
   await open({label:''})
-  await button('Sign for copy').waitFor()
-  await page.locator('.quickDetail').waitFor()
-  assert.equal((await calls()).starts,0)
-  await click('Sign for copy')
+  await page.getByText('Sign now').waitFor()
+  assert.equal((await calls()).starts,1)
+  assert.deepEqual((await calls()).pending,[])
   await click('Finish')
   await final()
   await button('Copy text').waitFor()
+  await page.getByText('Alt + Shift + Z',{exact:true}).waitFor()
+  assert.equal(await page.locator('.quickTarget').innerText(),
+    'You forgot to select the input box. Click a text box, then press Alt + Shift + Z to insert your text.')
   assert.equal(await button('Insert text').count(),0)
   assert.deepEqual((await calls()).insert,[])
+  assert.deepEqual((await calls()).copy,[])
+  await translation().fill('')
+  await page.waitForFunction(()=>calls.pending.at(-1)===false)
+  await translation().fill('Edited reply.')
+  await page.waitForFunction(()=>calls.pending.at(-1)===true)
+  await page.evaluate(()=>window.repeat())
+  assert.equal((await calls()).close,0)
+  await page.evaluate(()=>{window.retarget();window.retarget()})
+  await page.waitForFunction(()=>calls.close===1)
+  assert.deepEqual((await calls()).recover,['Edited reply.'])
+
+  await open({label:'',unavailable:true})
+  await click('Finish')
+  await final()
+  await page.getByText(/Alt \+ Shift \+ Z is unavailable/).waitFor()
+  await click('Copy text')
+  assert.deepEqual((await calls()).copy,[text])
+  assert.deepEqual((await calls()).recover,[])
+
+  await open({label:'',recovered:false})
+  await click('Finish')
+  await final()
+  await page.getByText('Alt + Shift + Z',{exact:true}).waitFor()
+  await page.evaluate(()=>window.retarget())
+  await page.waitForFunction(()=>calls.pending.length===2)
+  assert.match(await page.innerText('body'),/avoid inserting twice/)
+  assert.equal(await translation().inputValue(),text)
+  await click('Cancel')
+  await page.evaluate(()=>window.retarget())
+  assert.deepEqual((await calls()).recover,[text])
+
+  await open({label:'',holdRecover:true})
+  await click('Finish')
+  await final()
+  await page.getByText('Alt + Shift + Z',{exact:true}).waitFor()
+  await page.evaluate(()=>window.retarget())
+  await page.getByText('Checking the selected text box…').waitFor()
+  await click('Cancel')
+  await page.evaluate(()=>window.allowRecover())
+  assert.equal((await calls()).close,1)
+
+  for(const cancel of [true,false]){
+    await open({holdTarget:true})
+    await page.getByText('Sign now').waitFor()
+    await click('Finish')
+    await final()
+    assert.deepEqual((await calls()).insert,[])
+    if(cancel)await click('Cancel')
+    await page.evaluate(()=>window.detect())
+    await page.waitForFunction(()=>calls.close===1)
+    assert.deepEqual((await calls()).insert,cancel?[]:[text])
+  }
 
   await open()
   await compact()
@@ -261,5 +394,5 @@ try{
   }
   assert.deepEqual(errors,[])
   if(aslSample)console.log('Quick bar · 2M-Flores ASL dev 903 · simulated recognition')
-  console.log('Quick bar automatic start, opt-out, scaled controls, camera errors, cancellation, one insert, late results, Copy and offline guards passed.')
+  console.log('Quick bar automatic start, provider queue, admission, repeat to finish, opt-out, scaled controls, camera errors, cancellation, one insert, deferred destination, late results, Copy and offline guards passed.')
 }finally{await browser.close()}

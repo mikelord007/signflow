@@ -67,7 +67,7 @@ function InsertExample({shortcut,done,complete}:{shortcut:string,done:boolean,co
   const windows=window.platform?.name==='Windows'
   return <div className="insertExample">
     {windows&&<p className="shortcutGuide">{shortcut?
-      <>In a supported text field, {shortcut==='Double Caps Lock'?<>double-tap <kbd>Caps Lock</kbd> or press <kbd>Ctrl + Shift + Space</kbd></>:<>press <kbd>{shortcut}</kbd></>}.</>:
+      <>{shortcut==='Double Caps Lock'?<>Double-tap <kbd>Caps Lock</kbd> or press <kbd>Ctrl + Shift + Space</kbd></>:<>Press <kbd>{shortcut}</kbd></>}.</>:
       'Choose a shortcut in Settings & privacy.'}</p>}
     <div className="exampleReply">
       <small>Practice draft</small><b>Thursday works for me.</b>
@@ -76,7 +76,7 @@ function InsertExample({shortcut,done,complete}:{shortcut:string,done:boolean,co
         <button className="primary" disabled={done} onClick={complete}>{done?<><Check/>Inserted once</>:'Insert sample'}</button>}
     </div>
     <p className="tourTip">{windows?
-      <>When connected, the shortcut starts your camera immediately unless you turn it off in <b>Settings &amp; privacy</b>. Choose ✓ to finish and insert or cancel with ×, Escape or the same shortcut.</>:
+      <>When connected, the shortcut starts your camera immediately unless you turn it off in <b>Settings &amp; privacy</b>. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Cancel with × or Escape. If you signed without a field, click one after translation and press <kbd>Alt + Shift + Z</kbd>.</>:
       window.platform?'In Chrome, click a text field, open SignFlow from the toolbar and choose Target field.':
       'To write in your own apps, use SignFlow for Windows or Chrome.'}</p>
   </div>

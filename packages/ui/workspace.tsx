@@ -54,7 +54,8 @@ function Settings({app,current,update}:{app:Platform,current:string,update:(v:st
       <div className="sectionTitle"><h2 id="settingsTitle">Settings &amp; privacy</h2>
         <IconButton label="Close settings" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
       {app.shortcut&&<section><h3>Quick signing</h3>
-        <p>In a supported text field, {current==='Double Caps Lock'?'tap Caps Lock twice or press Ctrl + Shift + Space':current?'press '+current:'use your shortcut'} to open the signing bar. Choose ✓ to finish and insert. Cancel with ×, Escape or the same shortcut.</p>
+        <p>{current==='Double Caps Lock'?'Tap Caps Lock twice or press Ctrl + Shift + Space':current?'Press '+current:'Use your shortcut'} to open the signing bar. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Repeating while you wait cancels. You can also cancel with × or Escape.</p>
+        <p>You can sign before choosing a field. When your translation appears, click a text box and press Alt + Shift + Z to insert it.</p>
         {app.autoSign&&<label className="autoChoice">
           <input type="checkbox" disabled={automatic===undefined} checked={!!automatic} onChange={async e=>{
             try{setAuto(await app.autoSign!(e.target.checked))}catch{notify('Couldn’t save your choice.')}

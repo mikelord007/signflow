@@ -23,11 +23,10 @@ function start() {
   if (!app.requestSingleInstanceLock()) return app.quit()
   app.on('second-instance', () => panel && show())
   app.on('before-quit', () => shortcuts?.close())
-  app.on('before-quit', () => { quitting = true; reset(); globalShortcut.unregisterAll() })
+  app.on('before-quit', () => { quitting = true; discardStandby(); reset(); globalShortcut.unregisterAll() })
   const broker = localLive ? require('./local-proxy.cjs').connectLauncher(process.env) : null
   Promise.all([app.whenReady(), broker]).then(([, proxy]) => {
-    localProxy = proxy
-    configure()
+    configure(proxy)
     activate()
     if (localLive) {
       panel.on('page-title-updated', e => e.preventDefault())
@@ -63,6 +62,7 @@ function reset() {
   capture = undefined
   if (old) {
     clearTimeout(old.timer)
+    old.identify()
     old.process.kill()
   }
 }
@@ -92,7 +92,7 @@ function placeBeside(field) {
 }
 
 const autoFile=path.join(app.getPath('userData'),'quick-sign.txt')
-let bar, editorCapturing=false
+let bar, standby, editorCapturing=false
 function autoSign(value) {
   if (typeof value === 'boolean') writeFileSync(autoFile,value?'yes':'no')
   // 0.5.0 wrote "no" for a disabled setting or unchecked remember box,
@@ -109,15 +109,64 @@ function secureWindow(win) {
 function trusted(win,sender) {
   return !!win&&!win.isDestroyed()&&sender===win.webContents&&sender.getURL()===page
 }
-function barEvent(event) {
-  return bar&&trusted(bar.win,event.sender)&&event.senderFrame===event.sender.mainFrame
+function barEvent(event,item=bar) {
+  return item&&trusted(item.win,event.sender)&&event.senderFrame===event.sender.mainFrame
+}
+// Only an explicit hotkey during review authorizes a fresh snapshot. Start
+// the helper at the key event, before requesting the edited draft via IPC.
+const destinationKey='Alt+Shift+Z'
+function disarm(item) {
+  if (!item.hotkey) return
+  item.hotkey=undefined
+  globalShortcut.unregister(destinationKey)
+}
+function pending(item,enabled) {
+  if (enabled!==true) {
+    disarm(item)
+    if (item.recovery&&!item.recovery.used) {
+      reset()
+      item.recovery=undefined
+    }
+    return false
+  }
+  if (!item.ready||!item.expanded||item.recovery||inserting||quitting) return false
+  if (item.hotkey) return true
+  const trigger=()=>{
+    if (bar!==item||item.hotkey!==trigger||item.canceled||inserting||quitting) return
+    disarm(item)
+    reset()
+    item.recovery={snapshot:captureTarget(),used:false}
+    item.win.webContents.send('signflow:destination')
+  }
+  try {
+    if (!globalShortcut.register(destinationKey,trigger)) return false
+  } catch { return false }
+  item.hotkey=trigger
+  return true
+}
+async function recover(item,text) {
+  const attempt=item.recovery
+  if (!attempt||attempt.used) return false
+  attempt.used=true
+  const rec=attempt.snapshot
+  try {
+    if (!rec||!safeText(text)) return false
+    await rec.found
+    if (bar!==item||item.canceled||quitting||capture!==rec||!rec.label) return false
+    return await insert(text,item.win,true)
+  } finally {
+    if (rec&&capture===rec) reset()
+    item.recovery=undefined
+  }
 }
 function disposeBar(item,editor=false) {
-  if (bar!==item || inserting) return
+  if (bar!==item) return
+  if (inserting) { item.closeAfterWrite=true; return }
+  disarm(item)
   bar=undefined
   releaseEscape()
   clearTimeout(item.timeout)
-  if (!editor) reset()
+  if (!editor||item.recovery) reset()
   const win=item.win
   if (!win.isDestroyed()) {
     win.hide()
@@ -129,26 +178,78 @@ function disposeBar(item,editor=false) {
     show()
     panel.webContents.send('signflow:ready')
   }
+  // Every take gets a fresh renderer. Never recycle a window containing text.
+  if(localProxy&&item.ready&&!item.failed)prepareBar()
 }
 function cancelBar(editor=false) {
-  if (!bar||inserting||bar.canceled) return
+  if (!bar||bar.canceled) return
   const item=bar
+  if (inserting) { item.closeAfterWrite=true; return }
+  disarm(item)
   item.editor=editor
   if (!item.ready) return disposeBar(item,editor)
   item.canceled=true
-  if(!editor)reset()
+  if(!editor||item.recovery)reset()
   item.win.webContents.send('signflow:cancel')
   clearTimeout(item.timeout)
   item.timeout=setTimeout(()=>disposeBar(item,editor),800)
 }
-function openBar(field) {
+// A standby window renders only local assets. Its ready IPC stays parked
+// until a shortcut promotes this exact window. All other IPC and permissions
+// require the active bar. A failed preload never starts a background retry.
+function discardStandby() {
+  const item=standby
+  if(!item)return
+  standby=undefined
+  clearTimeout(item.timeout)
+  item.prepared()
+  item.activate?.()
+  if(!item.win.isDestroyed())item.win.destroy()
+}
+function prepareBar() {
+  if(standby||bar||quitting||!autoSign())return
+  try {
+    const {screen}=require('electron')
+    const item=standby=createBar(screen.getPrimaryDisplay().workArea)
+    return new Promise(resolve=>{item.prepared=resolve})
+  } catch { discardStandby() } // Use a cold window on the next shortcut.
+}
+function openBar(target) {
   if (bar||quitting||inserting||editorCapturing) return reset()
   const {screen}=require('electron')
-  let display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-  if(field) {
-    try { display=screen.getDisplayMatching(screen.screenToDipRect(null,field)) } catch {}
+  const area=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+  // Only consume an already painted window. A stalled preload must never
+  // stall the user's shortcut or outlive an opt-out.
+  if(standby&&(!standby.activate||standby.win.isDestroyed()||!autoSign()))discardStandby()
+  let item=standby
+  standby=undefined
+  if(item){
+    try {
+      item.win.setBounds(barBounds(area,166,46))
+      item.area=area
+    } catch {
+      item.activate()
+      if(!item.win.isDestroyed())item.win.destroy()
+      item=undefined
+    }
   }
-  const area=display.workArea
+  try { bar=item=item||createBar(area) }
+  catch { reset(); return }
+  const win=item.win
+  item.target=target
+  target?.found.then(field=>{
+    if(!field||bar!==item||item.canceled||capture!==target)return
+    item.field=field
+    try {
+      item.area=screen.getDisplayMatching(screen.screenToDipRect(null,field)).workArea
+      const {width,height}=item.size||{width:166,height:46}
+      win.setBounds(barBounds(item.area,width,height))
+    } catch { /* Keep the current display if the target monitor disappeared. */ }
+  })
+  item.activate?.()
+  return win
+}
+function createBar(area) {
   const win=new BrowserWindow({
     title:'SignFlow',icon,...barBounds(area,166,46),
     focusable:false,
@@ -162,7 +263,7 @@ function openBar(field) {
     win.once('ready-to-show',resolve)
     win.once('closed',resolve)
   })
-  const item=bar={win,field,area,painted,ready:false,canceled:false,expanded:false}
+  const item={win,area,painted,ready:false,canceled:false,expanded:false}
   secureWindow(win)
   win.setMenu(null)
   win.webContents.on('context-menu',()=>{
@@ -174,24 +275,47 @@ function openBar(field) {
   })
   win.on('page-title-updated',e=>e.preventDefault())
   win.on('close',e=>{if(!quitting&&bar===item){e.preventDefault();cancelBar()}})
-  win.on('closed',()=>{if(bar===item){clearTimeout(item.timeout);bar=undefined;reset()}})
-  win.webContents.once('render-process-gone',()=>disposeBar(item))
+  win.on('closed',()=>{
+    if(standby===item)discardStandby()
+    if(bar===item){disarm(item);clearTimeout(item.timeout);bar=undefined;reset()}
+  })
   // Only the expanded review card can take focus. Compact-mode destination
   // changes are checked by the native helper.
-  win.on('blur',()=>{if(bar===item&&item.expanded&&!inserting)reset()})
-  const failed=()=>{if(bar===item)disposeBar(item)}
+  win.on('blur',()=>{if(bar===item&&item.expanded&&!item.recovery&&!inserting)reset()})
+  const failed=()=>{
+    item.failed=true
+    if(standby===item)discardStandby()
+    else if(bar===item)disposeBar(item)
+  }
+  win.webContents.once('render-process-gone',failed)
   item.timeout=setTimeout(failed,9000)
   win.loadURL(page).catch(failed)
-  return win
+  return item
 }
 function configureBar(){
   const handle=(name,fn)=>ipcMain.handle('signflow:bar-'+name,(event,value)=>{
     if(!barEvent(event)||bar.canceled)throw Error('Unavailable')
     return fn(bar,value)
   })
-  handle('ready',async item=>{
+  ipcMain.handle('signflow:bar-ready',async event=>{
+    const item=bar||standby
+    if(!barEvent(event,item)||item.mounting)throw Error('Unavailable')
+    item.mounting=true
+    // A configured shortcut starts after paint even when no field exists.
+    // The separate destination check still gates insertion.
     await item.painted
+    if(standby===item){
+      clearTimeout(item.timeout)
+      await new Promise(resolve=>{
+        item.activate=resolve
+        item.prepared(item.win)
+      })
+    }
     if(bar!==item||item.canceled||item.ready)throw Error('Unavailable')
+    if(editorCapturing||quitting) {
+      disposeBar(item)
+      throw Error('Unavailable')
+    }
     clearTimeout(item.timeout)
     item.ready=true
     item.win.showInactive()
@@ -202,19 +326,33 @@ function configureBar(){
     item.win.webContents.invalidate()
     return {label:capture?.label||'',autoStart:autoSign()}
   })
+  handle('destination',async item=>{
+    await item.target?.found
+    return bar===item&&!item.canceled&&capture===item.target ? capture?.label||'' : ''
+  })
   handle('resize',(item,size)=>{
     const bounds=barBounds(item.area,size?.width,size?.height)
     if(!item.ready||!bounds)return
+    item.size=bounds
     item.win.setBounds(bounds)
     // Compact controls are mouse-only to preserve the caret. Review, Copy
     // and any manual access-code entry need a focusable window.
     const expanded=size.width>200
     if(item.expanded===expanded)return
     item.expanded=expanded
+    if (!expanded) disarm(item)
     item.win.setFocusable(expanded)
     if(expanded)item.win.focus()
   })
-  handle('insert',(item,text)=>insert(text,item.win))
+  handle('pending',pending)
+  handle('recover',recover)
+  handle('insert',(item,text)=>{
+    // A simultaneous recovery gesture must not authorize the original
+    // review button to write to the new field, or leave a stale grant.
+    pending(item,false)
+    if(item.recovery||capture!==item.target)return false
+    return insert(text,item.win)
+  })
   ipcMain.on('signflow:bar-close',e=>{if(barEvent(e))disposeBar(bar,bar.editor)})
   ipcMain.on('signflow:bar-editor',e=>{if(barEvent(e))disposeBar(bar,true)})
 }
@@ -226,32 +364,39 @@ function preferences(ses,quick=false) {
 }
 
 function pickTarget() {
-  if (bar) return cancelBar()
-  if (editorCapturing) return show()
   if (inserting||quitting) return
+  if (bar) {
+    if (!bar.ready) return cancelBar()
+    // Only the current renderer knows whether it is signing, connecting
+    // or already finalizing. Never recapture the foreground field on repeat.
+    if (!bar.canceled && !bar.win.isDestroyed()) bar.win.webContents.send('signflow:repeat')
+    return
+  }
+  if (editorCapturing) return show()
   if (capture && !capture.label) return reset()
   reset()
   watchEscape()
+  // Hiding our focused editor can expose a different application's field.
+  // That field was never the destination of the user's shortcut.
+  openBar(panel.isFocused()?undefined:captureTarget())
+}
 
+function captureTarget() {
   // The helper alone holds the snapshot. Never send the field value to Electron.
   let helper
   try {
     helper = spawn(path.join(__dirname, 'SignFlowTarget.exe'), [String(process.pid)], {
       windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore']
     })
-  } catch { return notify() }
+  } catch { return }
   const rec = capture = { process: helper, label: '' }
-  function notify(field) { openBar(field) }
+  rec.found = new Promise(resolve=>{ rec.identify=resolve })
   function expired() {
-    if (capture !== rec) return
-    if (!rec.label) {
-      clearTimeout(rec.timer)
-      capture = undefined
-      rec.process.kill()
-      notify()
-    } else reset()
+    if (capture === rec) reset()
   }
-  rec.timer = setTimeout(expired, 3500)
+  // Cold Chromium accessibility trees can take several seconds. Exit,
+  // a malformed reply or cancellation still ends the wait immediately.
+  rec.timer = setTimeout(expired, 5000)
   helper.once('exit', expired)
   helperLines(helper, expired).once('line', line => {
     if (capture !== rec) return
@@ -260,14 +405,16 @@ function pickTarget() {
     rec.label = info.label
     clearTimeout(rec.timer)
     rec.timer = setTimeout(expired, 5 * 60 * 1000)
-    notify(info.field)
+    rec.identify(info.field)
   })
+  return rec
 }
 
-async function insert(text,owner=panel) {
-  const compact=owner===bar?.win && !bar.expanded
+async function insert(text,owner=panel,recovery=false) {
+  // The field already has focus for a compact bar or an explicit recovery.
+  const inPlace=owner===bar?.win && (!bar.expanded||recovery)
   if (inserting || !safeText(text) || !capture?.label ||
-      (compact ? !bar.ready || !owner.isVisible() : !owner.isFocused())) return false
+      (inPlace ? !bar.ready || !owner.isVisible() : !owner.isFocused())) return false
   const rec = capture
   capture = undefined
   inserting = true
@@ -276,7 +423,7 @@ async function insert(text,owner=panel) {
   // Minimize to let Windows restore the previous foreground window. Hiding
   // an always-on-top panel can leave no foreground window at all. The helper
   // still requires the same app, field, value and selection before writing.
-  if (!compact) owner.minimize()
+  if (!inPlace) owner.minimize()
   const success = await new Promise(resolve => {
     const watchdog = setTimeout(() => { target.kill(); resolve(false) }, 3500)
     target.once('exit', code => { clearTimeout(watchdog); resolve(code === 0) })
@@ -285,7 +432,8 @@ async function insert(text,owner=panel) {
   inserting = false
   if (!quitting && !owner.isDestroyed()) {
     if(owner===panel) show()
-    else if(!compact&&!success){owner.restore();owner.show();owner.focus()}
+    else if(bar?.closeAfterWrite)disposeBar(bar)
+    else if(!inPlace&&!success){owner.restore();owner.show();owner.focus()}
   }
   return success
 }
@@ -300,6 +448,9 @@ function configureSession(ses,window,allowVideo=()=>true) {
     if (localProxy && request.method === 'POST') {
       const win=window()
       const visible=win&&!win.isDestroyed()&&win.webContents.getURL()===page&&win.isVisible()
+      // A closed renderer may still release its lease. Standby has no
+      // authority to check status or obtain a session.
+      if(!win&&url.pathname!=='/api/session/release')return new Response('',{status:403})
       return localProxy(request,!!visible)
     }
     if (request.method !== 'GET' || url.host !== 'signflow' || !assets.has(url.pathname)) {
@@ -318,7 +469,8 @@ function configureSession(ses,window,allowVideo=()=>true) {
       (permission === 'clipboard-sanitized-write' || permission === 'media' &&
        info.mediaTypes?.length === 1 && info.mediaTypes[0] === 'video' && allowVideo())))
 }
-function configure(){
+function configure(proxy){
+  localProxy=proxy
   const ses=session.fromPartition('persist:signflow',{cache:false})
   configureSession(ses,()=>panel)
   configureSession(session.fromPartition('signflow-bar',{cache:false}),
@@ -343,7 +495,12 @@ function configure(){
     if (!trusted(panel,event.sender) || event.senderFrame !== wc.mainFrame) throw Error('Unavailable')
     return fn(value)
   })
-  handle('auto-sign',autoSign)
+  handle('auto-sign',value=>{
+    const enabled=autoSign(value)
+    if(!enabled)discardStandby()
+    else if(localProxy&&value===true)prepareBar()
+    return enabled
+  })
   handle('target', () => {
     if (bar||!capture?.label) throw Error('No eligible field. Use the shortcut or copy.')
     return capture.label
@@ -357,7 +514,8 @@ function configure(){
     return true
   })
 
-  return {panel, page, openBar, pickTarget}
+  if(localProxy)prepareBar()
+  return {panel, page, openBar, pickTarget, prepareBar}
 }
 
 function activate() {

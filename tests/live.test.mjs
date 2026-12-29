@@ -304,7 +304,7 @@ test('camera permission denied incurs no API request', async t=>{
 })
 
 const local='app://signflow'
-test('Windows overlaps a credential-free preconnect with minting only after camera permission',async t=>{
+test('Windows preconnects during camera startup and waits for permission before minting',async t=>{
   const events=[]
   const previous=Object.getOwnPropertyDescriptor(globalThis,'document')
   Object.defineProperty(globalThis,'document',{configurable:true,value:{
@@ -320,9 +320,16 @@ test('Windows overlaps a credential-free preconnect with minting only after came
     if(previous)Object.defineProperty(globalThis,'document',previous)
     else delete globalThis.document
   })
-  const f=mockTake(t,{origin:local,camera:stream=>{events.push('camera');return stream},
-    mint:()=>{events.push('mint');return Response.json(session)}})
-  await f.start()
+  let allow
+  const f=mockTake(t,{origin:local,camera:stream=>new Promise(done=>{
+    events.push('camera')
+    allow=()=>done(stream)
+  }),mint:()=>{events.push('mint');return Response.json(session)}})
+  const pending=f.start()
+  assert.deepEqual(events, ['camera','preconnect'])
+  assert.deepEqual(f.requests,[])
+  allow()
+  await pending
   assert.deepEqual(events,['camera','preconnect','mint','removed'])
   assert.equal(f.requests.length,2)
   f.channel.open()

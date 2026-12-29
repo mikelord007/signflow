@@ -271,25 +271,34 @@ export class Live {
     window.addEventListener('offline',this.offline)
     let stage:keyof typeof setupFailures='camera'
     this.timeout(60000,()=>this.fail(this.queued?errors.waiting_timeout:'Setup timed out. '+setupFailures[stage]))
+    let hint:HTMLLinkElement|undefined
+    const removeHint=()=>{hint?.remove();hint=undefined}
     try{
       status('Waiting for camera permission')
-      const stream=preview??await navigator.mediaDevices.getUserMedia(cameraOptions)
+      const camera=preview??navigator.mediaDevices.getUserMedia(cameraOptions)
+      // Overlap DNS/TLS with camera startup on an explicit Windows take.
+      // A hidden, preloaded bar never calls start(). No credentials, API
+      // request or session reservation until we have a live video track.
+      if(origin==='app://signflow'&&typeof document!=='undefined'&&!signal.aborted){
+        try{
+          hint=document.createElement('link')
+          hint.rel='preconnect'
+          hint.crossOrigin='anonymous'
+          hint.href=new URL(base).origin
+          document.head.append(hint)
+          signal.addEventListener('abort',removeHint,{once:true})
+        }catch{ /* Optional hint. Always await and account for the camera. */ }
+      }
+      const stream=await camera
       if(this.closed()){stream.getTracks().forEach(t=>t.stop());return}
       const track=this.attach(stream)
       stage='session'
       status('Starting live signing')
-      // A credential-free TLS handshake can overlap the local broker's
-      // request. Only hint after camera access, never at app launch.
-      let hint:HTMLLinkElement|undefined
-      if(origin==='app://signflow'&&typeof document!=='undefined'){
-        hint=document.createElement('link')
-        hint.rel='preconnect'
-        hint.crossOrigin='anonymous'
-        hint.href=new URL(base).origin
-        document.head.append(hint)
-      }
       const result=await fetch(origin+'/api/session',{method:'POST',signal,redirect:'error',headers:{Authorization:'Bearer '+code}})
-        .finally(()=>hint?.remove())
+        .finally(()=>{
+          signal.removeEventListener('abort',removeHint)
+          removeHint()
+        })
       const data=await result.json().catch(()=>null)
       if(!data||typeof data!=='object')return this.fail(errors.contract)
       if(!result.ok){

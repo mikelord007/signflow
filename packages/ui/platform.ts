@@ -21,9 +21,14 @@ declare global {interface Window {platform?:Platform,quickBar?:QuickBarBridge}}
 type QuickBarBridge={
   localLive:boolean
   ready:()=>Promise<{label:string,autoStart:boolean}>
+  destination:()=>Promise<string>
+  pending:(enabled:boolean)=>Promise<boolean>
+  recover:(text:string)=>Promise<boolean>
+  onDestination:(callback:()=>void)=>()=>void
   resize:(width:number,height:number)=>Promise<void>
   insert:(text:string)=>Promise<boolean>
   close:()=>void
   editor:()=>void
   onCancel:(callback:()=>void)=>()=>void
+  onRepeat:(callback:()=>void)=>()=>void
 }
