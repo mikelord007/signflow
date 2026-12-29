@@ -255,6 +255,15 @@ try{
   assert(await button(finish).isDisabled())
   assert.deepEqual((await calls()).insert,[])
 
+  // An early provider final can be incomplete even after the user clicked finish.
+  await open()
+  await compact()
+  await page.evaluate(()=>window.repeat())
+  await page.evaluate(()=>camera.hooks.final('Early text','sample',undefined,undefined,'Check for missing words.'))
+  await page.getByText('Check for missing words.').waitFor()
+  assert.deepEqual((await calls()).insert,[])
+  await cameraOff()
+
   // A repeated shortcut during live signing accepts exactly once. Repeats
   // while translating or awaiting the native write must be harmless.
   await open({holdInsert:true,motion:true})

@@ -1,4 +1,4 @@
-# SignFlow 0.5.3 · First run
+# SignFlow 0.5.4 · First run
 
 Open SignFlow on Windows, the Chrome panel, or the practice inbox at `/try`. The greeting appears on the first visit. **Skip tour** and **Open editor** remember completion for this client. **Quick tour** reopens it. The homepage stays accessible without a modal. Tour examples never read your screen or insert text into another app.
 
@@ -6,7 +6,7 @@ Open SignFlow on Windows, the Chrome panel, or the practice inbox at `/try`. The
 2. **Use selected context.** Resolve “the second one” using a fictional invitation. In the real editor, select a passage in Chrome or supply specific details in Windows. Nothing automatically scans every window.
 3. **Check a spelling.** Compare Myra with Maira in a sample email and choose one. Spelling changes require approval. Remembering a spelling is a separate action in the editor.
 4. **Review meaning.** A simulated disagreement demonstrates why “can” and “can’t” need review. Live comparisons depend on suitable provisional and final text.
-5. **Insert once.** Try the practice field. On Windows with local live signing enabled, tap Caps Lock twice. Your camera starts even if you haven’t selected a text box. Sign-Speak receives video only and may use it for training. The session request starts while the camera opens. A canceled take or failed camera can still use credits. One tick means wait. When the bar turns green with **Sign now** and two ticks, sign, then double-tap again or choose ✓ to finish and insert once. If you started without a field, click your destination and press **Alt+Shift+Z** while the result is open. A lower tick signals finish or cancellation. A spiral means the translation is processing. Cancel with × or Escape. Mute sounds or disable camera shortcuts in **Settings & privacy**. Each press must be short, with roughly 25–350 ms between taps. The watcher polls only the Caps Lock key. It does not intercept keystrokes, block normal toggles or type into other apps. Ctrl+Shift+Space also works if available. Setting a custom shortcut stops the Caps watcher. Only one instance can own it. Chrome uses its toolbar action and browser shortcut.
+5. **Insert once.** Try the practice field. On Windows with local live signing enabled, tap Caps Lock twice. Your camera starts even if you haven’t selected a text box. Sign-Speak receives video only and may use it for training. The session request starts while the camera opens. On green, you can sign while SignFlow finishes connecting. Pending frames stay in memory until sent or canceled. A canceled take or failed camera can still use credits. One tick means wait. When the bar turns green with **Sign now** and two ticks, sign, then double-tap again or choose ✓ to finish and insert once. If you started without a field, click your destination and press **Alt+Shift+Z** while the result is open. A lower tick signals finish or cancellation. A spiral means the translation is processing. Cancel with × or Escape. Mute sounds or disable camera shortcuts in **Settings & privacy**. Each press must be short, with roughly 25–350 ms between taps. The watcher polls only the Caps Lock key. It does not intercept keystrokes or block normal toggles. For a verified rich editor, the separate insertion helper uses Windows Unicode input. Keep the field focused until insertion finishes. Ctrl+Shift+Space also works if available. Setting a custom shortcut stops the Caps watcher. Only one instance can own it. Chrome uses its toolbar action and browser shortcut.
 6. **Explore other tools.** Try forms, missing thoughts, pinned comparisons and contact preferences. On hosted builds, try a paired phone and a confirmed avatar request. With live dictation active and an empty editor, **Use in editor** brings over the tour result. No tour text is stored after closing.
 
 After the tour, try the [30-second invitation example](judges.md). In the practice inbox, turn on **Use context** and choose **Share “Call us to confirm”** to preview a written alternative. Open **More scripted examples**. **Try a restart** and **Try a long result** demonstrate review without a paid take.
@@ -31,7 +31,7 @@ npm run package:win
 
 # On the target Windows PC
 ./scripts/install-local.ps1 -CheckOnly
-Start-Process ./release/SignFlow-0.5.3-Setup.exe -Wait
+Start-Process ./release/SignFlow-0.5.4-Setup.exe -Wait
 ./scripts/install-local.ps1 -Install
 ```
 

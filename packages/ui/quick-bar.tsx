@@ -215,11 +215,11 @@ export function QuickBar(){
       },
       preview:s=>{if(!closed.current)setStream(s||undefined)},
       delta:(value,id)=>review.delta(value,id,elapsed()),
-      final:async(value,id)=>{
+      final:async(value,id,_segments,_turns,notice)=>{
         if(closed.current||take.current!==live)return
         take.current=undefined
         const rows=review.finish('quick',value,id,elapsed())
-        const flagged=checkOutput(value,duration)||restarts(rows).length||rows.some(row=>row.earlier)
+        const flagged=!!notice||checkOutput(value,duration)||restarts(rows).length||rows.some(row=>row.earlier)
         // Field discovery runs alongside camera setup. Only its original
         // snapshot can authorize insertion, even if the final arrived first.
         setPhase('finishing')
@@ -228,7 +228,7 @@ export function QuickBar(){
         // A time limit or early provider final is never a requested insert.
         if(label&&confirmed.current&&!flagged)return void insert(value)
         setText(value)
-        setMessage(flagged?'Check the wording before inserting.':confirmed.current?'':'Your camera stopped. Review the text before inserting.')
+        setMessage(notice||(flagged?'Check the wording before inserting.':confirmed.current?'':'Your camera stopped. Review the text before inserting.'))
         setPhase('review')
       },
       failed:reason=>{if(take.current===live)failed(reason)}

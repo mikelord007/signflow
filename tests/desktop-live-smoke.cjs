@@ -14,6 +14,7 @@ function finish(code,message){
 }
 const wait=ms=>new Promise(done=>setTimeout(done,ms))
 const requests=[]
+const greenTimes=[]
 async function broker(request,visible){
   const route=new URL(request.url).pathname
   requests.push(route)
@@ -69,9 +70,9 @@ function installPeer(){
         if(JSON.parse(event.data).type==='slr.start')f.starts++
         else f.violations++
       }
-      const admit=()=>channel.send(JSON.stringify({type:'session.admitted'}))
-      if(channel.readyState==='open')admit()
-      else channel.onopen=admit
+      // Keep the server waiting until the real bar confirms local capture.
+      f.channel=channel
+      f.admit=()=>channel.send(JSON.stringify({type:'session.admitted'}))
     }
     await peer.setRemoteDescription({type:'offer',sdp:init.body})
     await peer.setLocalDescription(await peer.createAnswer())
@@ -110,11 +111,12 @@ app.whenReady().then(async()=>{
     assert.equal(requests.length,3*i)
     stage='activation '+(i+1)
     const shown=once(bar,'show')
+    const started=Date.now()
     assert.equal(openBar(),bar)
     await shown
     assert(!panel.isVisible()&&!bar.isFocused())
     stage='video '+(i+1)
-    let ready=false
+    let ready=false,green=0,admitted=false
     for(let step=0;step<220;step++){
       const state=await wc.executeJavaScript(`({
         phase:document.querySelector('.quickBar')?.dataset.phase,
@@ -122,12 +124,20 @@ app.whenReady().then(async()=>{
         status:document.querySelector('.quickState span')?.textContent,
         color:getComputedStyle(document.querySelector('.quickBar')).backgroundColor,
         live:fixture.tracks.length===1&&fixture.tracks[0].kind==='video'&&fixture.tracks[0].readyState==='live',
-        starts:fixture.starts,calls:fixture.calls,frames:fixture.frames,violations:fixture.violations
+        connected:fixture.channel?.readyState==='open',starts:fixture.starts,calls:fixture.calls,frames:fixture.frames,violations:fixture.violations
       })`)
       assert.equal(state.violations,0)
       stage='video '+(i+1)+' '+JSON.stringify(state)
       assert.notEqual(state.phase,'error',stage)
-      if(state.phase==='signing'&&state.frames>0&&state.starts===1){
+      if(state.phase==='signing'&&!admitted){
+        assert(state.live&&state.starts===0&&state.status==='Sign now'&&state.color==='rgb(0, 115, 64)',stage)
+        if(!green)green=Date.now()-started
+        if(state.connected){
+          await wc.executeJavaScript('fixture.admit()')
+          admitted=true
+        }
+      }
+      if(admitted&&state.phase==='signing'&&state.frames>0&&state.starts===1){
         assert(state.live&&state.calls===1&&state.status==='Sign now'&&state.color==='rgb(0, 115, 64)',stage)
         ready=true
         break
@@ -135,6 +145,7 @@ app.whenReady().then(async()=>{
       await wait(60)
     }
     assert(ready,stage)
+    greenTimes.push(green)
     stage='cancel '+(i+1)
     const hidden=once(bar,'hide')
     const stopped=await wc.executeJavaScript(`(()=>{
@@ -148,5 +159,5 @@ app.whenReady().then(async()=>{
     assert.equal(external,0)
   }
   clearTimeout(timeout)
-  finish(0,'Two preloaded Electron shortcuts reached green Sign now over local WebRTC, received synthetic video, canceled and released once each.')
+  finish(0,'Two shortcuts reached green Sign now before admission ('+greenTimes.join(', ')+' ms with a synthetic camera), received local WebRTC video, canceled and released once each.')
 }).catch(error=>finish(1,stage+' '+error.message))

@@ -29,7 +29,7 @@ if (process.argv.includes('--signflow-bar')) {
   setCapturing: active => ipcRenderer.send('signflow:capturing',active),
   name: 'Windows',
   localLive: process.argv.includes('--signflow-local-mode'),
-  version: '0.5.3',
+  version: '0.5.4',
   target: () => invoke('target'),
   insert: text => invoke('insert', text),
   reset: () => { void invoke('reset') },

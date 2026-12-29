@@ -1,4 +1,4 @@
-// One process per shortcut, one possible insertion. No shell, clipboard or key events.
+// One process per shortcut, one possible insertion. No shell or clipboard.
 using System;
 using System.Diagnostics;
 using System.Globalization;
@@ -72,7 +72,7 @@ internal sealed class Target {
     string title, value, name, automationId, labelName, labelId, placement;
     int[] identity, document;
     string help, className, framework, controlClass;
-    bool address;
+    bool address, unicode;
     static UIA.IUIAutomation client;
     UIA.IUIAutomationValuePattern setter; // Only for verified plain UIA edits.
 
@@ -120,21 +120,36 @@ internal sealed class Target {
     // all identifying metadata to its own document or native application.
     // Only a native browser toolbar may expose an address box. A page
     // claiming to be one cannot cross this boundary.
-    internal static bool AddressBox(string app,string cls,bool toolbar,bool locationBar) {
-        if (!Regex.IsMatch(app,@"^(?:msedge|chrome|comet)$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant)) return false;
-        return toolbar && locationBar && cls=="OmniboxViewViews";
+    internal static bool AddressBox(string app,string cls,string location,int locationDepth,int toolbarDepth,bool embedded) {
+        // Views can insert layout wrappers between the edit and location
+        // bar. Both must remain below the native toolbar, outside web content.
+        if (embedded || locationDepth<1 || locationDepth>=toolbarDepth) return false;
+        const RegexOptions flags=RegexOptions.IgnoreCase|RegexOptions.CultureInvariant;
+        bool comet=Regex.IsMatch(app ?? "",@"\A(?:comet(?:[ _-]?browser)?|perplexity comet)\z",flags);
+        if (!comet && !Regex.IsMatch(app ?? "",@"\A(?:msedge|chrome)\z",flags)) return false;
+        if (location!="LocationBarView" && !(comet && location=="CometLocationBarView")) return false;
+        return cls=="OmniboxViewViews" || cls=="OmniboxView" ||
+            comet && (cls=="CometOmniboxViewViews" || cls=="CometOmniboxView");
     }
     bool AutomationHost(UIA.IUIAutomationElement e,bool browser) {
         if (browser ? framework!="Chrome" :
             framework!="WPF" && framework!="XAML" && framework!="WinUI") return false;
-        bool toolbar=false, picker=false, locationBar=false;
+        bool picker=false, embedded=className=="Chrome_RenderWidgetHostHWND";
+        int toolbarDepth=-1, locationDepth=-1;
+        string location=null;
         var walker=client.RawViewWalker;
         for (int depth=0; e!=null && depth<40; depth++) {
             int role=e.CurrentControlType;
             if (e.CurrentProcessId!=pid || role==ControlType.List.Id) return false;
             if (role==ControlType.ComboBox.Id) picker=true;
-            if (depth==1 && e.CurrentClassName=="LocationBarView") locationBar=true;
-            if (role==ControlType.ToolBar.Id) toolbar=true;
+            if (role==ControlType.ToolBar.Id && toolbarDepth<0) toolbarDepth=depth;
+            if (browser && depth>0 && document==null && location==null && toolbarDepth<0) {
+                string cls=e.CurrentClassName;
+                if (cls=="LocationBarView" || cls=="CometLocationBarView") {
+                    location=cls;
+                    locationDepth=depth;
+                }
+            }
             if (role==ControlType.Document.Id) {
                 if (document!=null || !browser) return false;
                 document=e.GetRuntimeId().Cast<int>().ToArray();
@@ -144,12 +159,13 @@ internal sealed class Target {
             if (hwnd!=IntPtr.Zero) {
                 if (hwnd!=window && !IsChild(window,hwnd)) return false;
                 if (hwnd==window) {
-                    if (!browser || document!=null) return !toolbar && !picker;
-                    if (picker || !toolbar || !locationBar) return false;
+                    if (!browser || document!=null) return toolbarDepth<0 && !picker;
+                    if (picker || location==null) return false;
                     using (var app=Process.GetProcessById((int)pid))
-                        address=AddressBox(app.ProcessName,controlClass,toolbar,locationBar);
+                        address=AddressBox(app.ProcessName,controlClass,location,locationDepth,toolbarDepth,embedded);
                     return address;
                 }
+                embedded=true;
             }
             e=walker.GetParentElement(e);
         }
@@ -163,6 +179,48 @@ internal sealed class Target {
     }
     internal static bool EmptyMarker(string text) {
         return text=="\uFFFC" || text=="\u200B" || text=="\r" || text=="\n" || text=="\r\n";
+    }
+    // A single editable paragraph can appear as Group (no ARIA role) or
+    // Edit (role=textbox). Older Chromium represents the paragraph as Text
+    // and may expose its trailing layout space only through TextPattern.
+    static bool Paragraph(UIA.IUIAutomationElement first,out bool br) {
+        br=false;
+        if (first==null) return false;
+        var walker=client.RawViewWalker;
+        if (walker.GetNextSiblingElement(first)!=null) return false;
+        var leaf=walker.GetFirstChildElement(first);
+        if (leaf==null || walker.GetNextSiblingElement(leaf)!=null ||
+            walker.GetFirstChildElement(leaf)!=null) return false;
+        if (first.CurrentControlType==ControlType.Group.Id && leaf.CurrentControlType==ControlType.Text.Id) {
+            br=leaf.CurrentClassName=="ProseMirror-trailingBreak";
+            return true;
+        }
+        if (first.CurrentControlType!=ControlType.Text.Id) return false;
+        br=leaf.CurrentControlType==ControlType.Custom.Id;
+        return br || leaf.CurrentControlType==ControlType.Text.Id;
+    }
+    bool ReadComposer(UIA.IUIAutomationElement edit,UIA.IUIAutomationTextPattern text,bool paragraph,bool br) {
+        if (setter!=null && setter.CurrentIsReadOnly!=0) return false;
+        string raw=setter==null ? null : setter.CurrentValue;
+        if (raw!=null && raw.Length>MaxField) return false;
+        unicode=true;
+        if (text==null) {
+            // With no accessible range the only unambiguous insertion point
+            // is the sole break in an otherwise empty, writable paragraph.
+            if (!paragraph || !br || raw!="\n") return false;
+            value="";
+            return true;
+        }
+        var doc=text.DocumentRange;
+        var readOnly=doc.GetAttributeValue(TextPattern.IsReadOnlyAttribute.Id);
+        if (!(readOnly is bool) || (bool)readOnly || doc.GetChildren().Length!=0) return false;
+        string full=doc.GetText(MaxField+2) ?? "";
+        if (raw==null && (!paragraph || !(edit.CurrentAriaProperties??"").Contains("multiline=true"))) return false;
+        if (raw!=null && raw!=full && (!paragraph || full!=raw+" ")) return false;
+        value=raw ?? full;
+        if (full.Length>MaxField+1 || !ReadRange(text,full,full.Length-value.Length)) return false;
+        if (value=="\n" && start==0 && end==0) value="";
+        return value.IndexOfAny(new[]{'\r','\n','\uFFFC','\u200B','\0'})<0;
     }
     bool ReadAutomation(bool browser,bool locate) {
         // Use one native UIA client throughout. The managed bridge can
@@ -183,9 +241,10 @@ internal sealed class Target {
                 edit=client.GetFocusedElement();
             }
         }
+        bool group=browser && edit.CurrentControlType==ControlType.Group.Id;
         if (edit.CurrentProcessId!=pid || edit.CurrentHasKeyboardFocus==0 ||
             edit.CurrentIsPassword!=0 || edit.CurrentIsEnabled==0 || edit.CurrentIsOffscreen!=0 ||
-            edit.CurrentControlType!=ControlType.Edit.Id) return false;
+            (!group && edit.CurrentControlType!=ControlType.Edit.Id)) return false;
         identity=edit.GetRuntimeId().Cast<int>().ToArray();
         if (identity.Length==0) return false;
         framework=edit.CurrentFrameworkId;
@@ -210,6 +269,18 @@ internal sealed class Target {
         }
         setter=(UIA.IUIAutomationValuePattern)edit.GetCurrentPattern(ValuePattern.Pattern.Id);
         var text=(UIA.IUIAutomationTextPattern)edit.GetCurrentPattern(TextPattern.Pattern.Id);
+        if (browser && document!=null) {
+            var child=client.RawViewWalker.GetFirstChildElement(edit);
+            bool br;
+            bool paragraph=Paragraph(child,out br);
+            bool bareBreak=!group && child!=null && setter!=null && setter.CurrentValue=="\n" &&
+                (child.CurrentControlType==ControlType.Text.Id || child.CurrentControlType==ControlType.Custom.Id) &&
+                client.RawViewWalker.GetNextSiblingElement(child)==null && client.RawViewWalker.GetFirstChildElement(child)==null;
+            if (group || paragraph || bareBreak)
+                return (paragraph || bareBreak) && ReadComposer(edit,text,paragraph,br);
+            // Never replace an unrecognized ProseMirror tree with SetValue.
+            if (Regex.IsMatch(controlClass??"",@"(?:^|\s)ProseMirror(?:\s|$)") || automationId=="prompt-textarea") return false;
+        }
         if (setter==null || setter.CurrentIsReadOnly!=0) return false;
         value=setter.CurrentValue;
         if (value!=null && value.Length>MaxField || browser && EmptyMarker(value)) return false;
@@ -231,25 +302,33 @@ internal sealed class Target {
         if (doc.GetChildren().Length!=0) return false;
         // SetValue replaces the complete plain value. Never flatten a
         // formatted selection or a rich tree into a plain string.
-        foreach (var attr in new [] { TextPattern.FontNameAttribute, TextPattern.FontSizeAttribute,
-                TextPattern.FontWeightAttribute, TextPattern.IsItalicAttribute, TextPattern.UnderlineStyleAttribute,
-                TextPattern.ForegroundColorAttribute, TextPattern.BackgroundColorAttribute }) {
-            if (Object.ReferenceEquals(doc.GetAttributeValue(attr.Id),client.ReservedMixedAttributeValue)) return false;
+        // An omnibox uses multiple colors to distinguish parts of a URL.
+        if (!address) {
+            foreach (var attr in new [] { TextPattern.FontNameAttribute, TextPattern.FontSizeAttribute,
+                    TextPattern.FontWeightAttribute, TextPattern.IsItalicAttribute, TextPattern.UnderlineStyleAttribute,
+                    TextPattern.ForegroundColorAttribute, TextPattern.BackgroundColorAttribute }) {
+                if (Object.ReferenceEquals(doc.GetAttributeValue(attr.Id),client.ReservedMixedAttributeValue)) return false;
+            }
         }
+        return ReadRange(text,doc.GetText(MaxField+1) ?? "",0);
+    }
+    bool ReadRange(UIA.IUIAutomationTextPattern text,string full,int padding) {
         // Use separate document ranges for the prefix and suffix. Mutating
         // their endpoints does not change the application's selection.
         var ranges=text.GetSelection();
         if (ranges.Length!=1) return false;
         var selection=ranges.GetElement(0);
         string selected=selection.GetText(-1) ?? "";
-        string full=text.DocumentRange.GetText(-1) ?? "";
-        if (full!=value) return false;
         var left=text.DocumentRange;
         left.MoveEndpointByRange(Endpoint.TextPatternRangeEndpoint_End,selection,Endpoint.TextPatternRangeEndpoint_Start);
         string prefix=left.GetText(-1) ?? "";
         var right=text.DocumentRange;
         right.MoveEndpointByRange(Endpoint.TextPatternRangeEndpoint_Start,selection,Endpoint.TextPatternRangeEndpoint_End);
         string suffix=right.GetText(-1) ?? "";
+        if (padding==1 && suffix.EndsWith(" ",StringComparison.Ordinal)) {
+            suffix=suffix.Substring(0,suffix.Length-1);
+            full=full.Substring(0,full.Length-1);
+        }
         if (!Partition(value,full,prefix,selected,suffix)) return false;
         start=prefix.Length;
         end=start+selected.Length;
@@ -312,14 +391,17 @@ internal sealed class Target {
         if (t.start>t.end || t.end>t.value.Length) return null;
         return t;
     }
-    bool Unchanged(Target other) {
+    bool SameElement(Target other) {
         return other!=null && window==other.window && field==other.field && pid==other.pid &&
-            address==other.address && framework==other.framework && controlClass==other.controlClass &&
+            unicode==other.unicode && address==other.address && framework==other.framework && controlClass==other.controlClass &&
             className==other.className && help==other.help &&
             (document==null ? other.document==null : other.document!=null && document.SequenceEqual(other.document)) &&
             rich==other.rich && style==other.style && title==other.title && name==other.name && automationId==other.automationId &&
             labelName==other.labelName && labelId==other.labelId &&
-            identity.SequenceEqual(other.identity) && value==other.value && start==other.start && end==other.end;
+            identity.SequenceEqual(other.identity);
+    }
+    bool Unchanged(Target other) {
+        return SameElement(other) && value==other.value && start==other.start && end==other.end;
     }
     static bool AtBoundary(string value, int offset) {
         return offset==0 || offset==value.Length ||
@@ -373,9 +455,78 @@ internal sealed class Target {
         }
         return false;
     }
+    // Contenteditable editors need an actual text input event at the caret.
+    // ValuePattern.SetValue replaces the whole DOM tree without an input event.
+    // Submit one Unicode batch only after checking the saved selection twice.
+    // INPUT contains a union. MOUSEINPUT determines its native size on both
+    // 32- and 64-bit Windows even though we only populate KEYBDINPUT.
+    [StructLayout(LayoutKind.Sequential)] struct KeyboardInput {
+        public ushort key, scan;
+        public uint flags, time;
+        public UIntPtr extra;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct MouseInput {
+        public int x, y;
+        public uint data, flags, time;
+        public UIntPtr extra;
+    }
+    [StructLayout(LayoutKind.Explicit)] struct InputData {
+        [FieldOffset(0)] public KeyboardInput keyboard;
+        [FieldOffset(0)] public MouseInput mouse;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct Input {
+        public uint type;
+        public InputData data;
+    }
+    [DllImport("user32.dll")] static extern uint SendInput(uint count, Input[] batch, int size);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    internal static int InputSize { get { return Marshal.SizeOf(typeof(Input)); } }
+    internal static bool Printable(string text) {
+        return !String.IsNullOrWhiteSpace(text) && text.Length<=16384 &&
+            !Regex.IsMatch(text,@"[\p{Cc}\u2028\u2029]");
+    }
+    static bool ModifiersUp() {
+        foreach (int key in new[]{0x10,0x11,0x12,0x5b,0x5c})
+            if (GetAsyncKeyState(key)<0) return false;
+        return true;
+    }
+    bool InsertUnicode(uint ownPid,string text) {
+        if (!Printable(text)) return false;
+        string expected=Replacement(value,start,end,text,false,MaxField);
+        if (expected==null) return false;
+        var batch=new Input[2*text.Length];
+        for (int i=0;i<batch.Length;i++) {
+            batch[i].type=1; // INPUT_KEYBOARD
+            batch[i].data.keyboard.scan=text[i/2];
+            batch[i].data.keyboard.flags=(i%2==0 ? 4u : 6u); // UNICODE, then UNICODE | KEYUP
+        }
+        // The alternative shortcut or Alt+Shift+Z may still be held.
+        var clock=Stopwatch.StartNew();
+        while (!ModifiersUp() && clock.ElapsedMilliseconds<500) {
+            if (!StillFocused(ownPid)) return false;
+            Thread.Sleep(15);
+        }
+        if (!Unchanged(Read(ownPid)) || !StillFocused(ownPid) || !ModifiersUp()) return false;
+        if (SendInput((uint)batch.Length,batch,InputSize)!=batch.Length) return false;
+        // Allow Chromium's accessibility cache to settle. Never send again
+        // on an unconfirmed or partial edit.
+        clock.Restart();
+        do {
+            Thread.Sleep(35);
+            if (!StillFocused(ownPid)) return false;
+            if (setter!=null) {
+                if (setter.CurrentValue==expected) return true;
+            } else {
+                var result=Read(ownPid);
+                if (SameElement(result) && result.value==expected) return true;
+            }
+        } while (clock.ElapsedMilliseconds<900);
+        return false;
+    }
     bool Insert(uint ownPid, string text) {
         var clock=Stopwatch.StartNew();
         if (!WaitForFocus(()=>FocusState(ownPid),()=>clock.ElapsedMilliseconds,Thread.Sleep)) return false;
+        if (unicode) return InsertUnicode(ownPid,text);
         var current=Read(ownPid);
         if (!Unchanged(current)) return false;
         string expected;
@@ -410,7 +561,7 @@ internal sealed class Target {
 
     bool StillFocused(uint ownPid) {
         if (FocusState(ownPid)!=Restore.Ready) return false;
-        if (setter==null) return true;
+        if (!unicode && setter==null) return true;
         var focused=client.GetFocusedElement();
         return focused.CurrentProcessId==pid && focused.CurrentHasKeyboardFocus!=0 &&
             identity.SequenceEqual(focused.GetRuntimeId().Cast<int>());

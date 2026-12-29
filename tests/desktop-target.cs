@@ -17,6 +17,10 @@ internal static class DesktopTargetTests {
     }
     [STAThread]
     static void Main() {
+        Check(Target.InputSize==(IntPtr.Size==8 ? 40 : 28));
+        Check(Target.Printable("Zo\u00eb \ud83d\udc4b"));
+        foreach(string blocked in new[]{"\r","\n","\t","A\u001b","abc\u2028","a\u2029","A\b","\0"})
+            Check(!Target.Printable(blocked));
         Check(Target.Replacement("ABC",1,2,"Thursday",false,25)=="AThursdayC");
         Check(Target.Replacement("ABC",1,1,"Thursday",false,25)=="AThursdayBC");
         Check(Target.Replacement("ABC",1,1,"Thursday",false,7)==null);
@@ -42,13 +46,19 @@ internal static class DesktopTargetTests {
         Check(Target.BrowserReplacement("Hello!",5,5," Maya")==null);
         Check(Target.BrowserReplacement("Hello",5,5,"\nMaya")==null);
         Check(Target.BrowserReplacement("Hello\nMaya",6,10,"Kai\nFriday")=="Hello\nKai\nFriday");
-        foreach (var app in new [] {"chrome","msedge","Comet"}) {
-            Check(Target.AddressBox(app,"OmniboxViewViews",true,true));
-            Check(!Target.AddressBox(app,"OmniboxViewViews",false,true));
-            Check(!Target.AddressBox(app,"OmniboxViewViews",true,false));
-            Check(!Target.AddressBox(app,"Textfield",true,true));
+        foreach (var app in new [] {"chrome","msedge","Comet","CometBrowser","comet_browser","Perplexity Comet"}) {
+            Check(Target.AddressBox(app,"OmniboxViewViews","LocationBarView",1,2,false));
+            Check(Target.AddressBox(app,"OmniboxView","LocationBarView",3,5,false));
+            Check(!Target.AddressBox(app,"OmniboxViewViews","LocationBarView",1,-1,false));
+            Check(!Target.AddressBox(app,"OmniboxViewViews","LocationBarView",3,2,false));
+            Check(!Target.AddressBox(app,"OmniboxViewViews","LocationBarView",1,2,true));
+            Check(!Target.AddressBox(app,"OmniboxViewViews","SearchView",1,2,false));
+            Check(!Target.AddressBox(app,"Textfield","LocationBarView",1,2,false));
         }
-        Check(!Target.AddressBox("electron","OmniboxViewViews",true,true));
+        Check(Target.AddressBox("comet","CometOmniboxViewViews","CometLocationBarView",2,3,false));
+        Check(!Target.AddressBox("chrome","CometOmniboxViewViews","CometLocationBarView",2,3,false));
+        foreach (var app in new [] {"electron","comet-helper","comet.exe","fake comet","comet\n"})
+            Check(!Target.AddressBox(app,"OmniboxViewViews","LocationBarView",1,2,false));
         Check(Target.AddressReplacement("red fox",4,4,"little ")=="red little fox");
         Check(Target.AddressReplacement("red fox",0,7,"safe search")=="safe search");
         Check(Target.AddressReplacement("",0,0,"one\ntwo")==null);

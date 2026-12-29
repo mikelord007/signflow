@@ -1,3 +1,5 @@
+import {quickCapture} from './quick-capture.ts'
+
 const base='https://api.sign-speak.com/v1'
 const errors:Record<string,string>={
   budget:'You’ve reached your live signing limit.',busy:'Another signing session is active. Try again in two minutes.',
@@ -34,6 +36,19 @@ type Hooks={
   failed:(message:string)=>void, continuation?:(available:boolean)=>void, nextTurn?:(stream:MediaStream)=>void
 }
 const cameraOptions={audio:false,video:{width:640,height:480,frameRate:30}}
+// An initial offer needs a usable relay on each transport. With BUNDLE the
+// first listed mid carries the shared transport, even when video comes later.
+function relayReady(sdp:string){
+  const relay=/^a=candidate:\S+ 1 \S+ \d+ \S+ [1-9]\d* typ relay\b/im
+  if(!relay.test(sdp))return false
+  const [header,...sections]=sdp.split(/^m=/m)
+  const bundle=header.match(/^a=group:BUNDLE ([^\r\n]+)/m)?.[1].trim().split(/\s+/)??[]
+  const media=sections.filter(s=>!/^\S+ 0 /.test(s)).map(s=>({
+    mid:s.match(/^a=mid:(\S+)/m)?.[1],ready:relay.test(s)
+  }))
+  const shared=bundle.length>0&&media.some(m=>m.mid===bundle[0]&&m.ready)
+  return media.length>0&&media.every(m=>m.ready||shared&&m.mid&&bundle.includes(m.mid))
+}
 // Send only candidates discovered after the original offer. Chrome can take
 // tens of seconds to finish probing unreachable TURN transports.
 export function iceFragment(offer:string,candidates:RTCIceCandidate[],complete:boolean){
@@ -54,6 +69,12 @@ export function iceFragment(offer:string,candidates:RTCIceCandidate[],complete:b
 export class Live {
   private hooks:Hooks
   private media?:MediaStream
+  // The Windows shortcut can be recording or even finished locally while
+  // the provider is still in setup. Keep those lifetimes independent.
+  private createCapture:typeof quickCapture
+  private capture?:ReturnType<typeof quickCapture>
+  private captureState:'opening'|'recording'|'draining'|'drained'='opening'
+  private captureTimer?:ReturnType<typeof setTimeout>
   private pc?:RTCPeerConnection
   private channel?:RTCDataChannel
   private location=''
@@ -77,7 +98,10 @@ export class Live {
   private admitted=false
   private queued=false
   private closed=()=>this.abort.signal.aborted
-  constructor(hooks:Hooks){this.hooks=hooks}
+  constructor(hooks:Hooks,createCapture=quickCapture){
+    this.hooks=hooks
+    this.createCapture=createCapture
+  }
   private timeout(ms:number,fn:()=>void){
     clearTimeout(this.timer)
     this.timer=setTimeout(fn,ms)
@@ -111,8 +135,11 @@ export class Live {
     this.state='closed'
     this.abort.abort()
     clearTimeout(this.timer)
+    clearTimeout(this.captureTimer)
     clearTimeout(this.transportTimer)
     clearTimeout(this.continuationTimer)
+    this.capture?.cancel()
+    this.capture=undefined
     this.release()
     this.channel?.close()
     this.pc?.close()
@@ -150,20 +177,61 @@ export class Live {
     if(navigator.onLine===false)return this.offline()
     this.fail(this.state==='setup'?setupFailures.transport:'Connection lost. Start signing again.')
   }
+  private setupStatus=(message:string)=>{
+    if(this.captureState==='opening'&&!this.closed())this.hooks.status(message)
+  }
+  private captureFailed=()=>this.fail('Video capture was interrupted. Try signing again.')
+  private captureReady=()=>{
+    if(this.closed()||this.captureState!=='opening')return
+    this.captureState='recording'
+    this.captureTimer=setTimeout(()=>this.stop(),45000)
+    this.hooks.status('Signing · up to 45 seconds')
+  }
   private begin=()=>{
     if(!this.admitted||this.state!=='setup'||this.channel?.readyState!=='open')return
     this.state='signing'
     try{this.send('slr.start')}catch{return this.connectionLost()}
+    if(this.capture){
+      // Replace the setup deadline with a playback watchdog. Even a full
+      // 45-second take can still be queued when the provider admits us.
+      this.timeout(60000,this.captureFailed)
+      try{this.capture.play()}catch{this.captureFailed()}
+      return
+    }
     this.deadline=performance.now()+45000
     this.hooks.status('Signing · up to 45 seconds')
     this.timeout(45000,()=>this.stop())
   }
   stop(){
+    if(this.capture){
+      if(this.captureState==='recording')void this.drain()
+      return
+    }
+    this.stopProvider()
+  }
+  private async drain(){
+    this.captureState='draining'
+    clearTimeout(this.captureTimer)
+    try{
+      // finish stops intake synchronously. Never hold the camera while
+      // waiting for admission or for the last recorded frames to play.
+      const drained=this.capture!.finish()
+      this.release()
+      if(!this.closed())this.hooks.status('Camera off · finalizing')
+      await drained
+      if(this.closed())return
+      this.captureState='drained'
+      this.stopProvider()
+    }catch{this.captureFailed()}
+  }
+  private stopProvider(){
     if(this.state!=='signing')return
     this.state='finishing'
     try{this.stopEvent=this.send('slr.stop')}catch{return this.connectionLost()}
-    this.release()
-    this.hooks.status('Camera off · finalizing')
+    if(!this.capture){
+      this.release()
+      this.hooks.status('Camera off · finalizing')
+    }
     this.offerContinuation()
     this.timeout(18000,()=>this.fail('Translation timed out. Try signing again.'))
   }
@@ -225,7 +293,7 @@ export class Live {
       }
       const initial=m.type==='session.created'?m.session?.status:undefined
       if(this.state==='setup'&&!this.admitted&&(initial==='waiting'||m.type==='session.waiting')){
-        if(!this.queued)this.hooks.status('Loading…')
+        if(!this.queued)this.setupStatus('Loading…')
         this.queued=true
       }
       if(initial==='active'||m.type==='session.admitted'){this.admitted=true;this.queued=false;this.begin()}
@@ -252,6 +320,10 @@ export class Live {
       else{
         if(!text.trim())return this.fail('No translation received. Keep your hands and face in view and try again.')
         const result={text,itemId:m.item_id,segments:Array.isArray(m.segments)?m.segments:undefined}
+        // A provider may finish before the last buffered frame arrives,
+        // including after the user has already requested an insertion.
+        if(this.capture&&!this.stopEvent)
+          return this.complete([result],'The translation ended early. Check for missing words before inserting.')
         if(!this.first)return this.complete([result])
         if(prior)this.first.final=result
         else{
@@ -291,12 +363,21 @@ export class Live {
       this.fail(setupFailures.session)
     }
   }
+  private async preparePeer(origin:string,code:string,pool=false){
+    const ice=await this.requestSession(origin,code)
+    if(!ice||this.closed())return
+    try{
+      // Own the peer immediately so cancellation or a denied permission
+      // closes pooled routes even while getUserMedia is unresolved.
+      return this.pc=new RTCPeerConnection(pool?{iceServers:ice,iceCandidatePoolSize:1}:{iceServers:ice})
+    }catch{this.fail(setupFailures.ice)}
+  }
   async start(origin:string,code:string,preview?:MediaStream,parallelSession=false){
     if(this.started||this.closed())return
     this.started=true
     this.origin=origin
     const signal=this.abort.signal
-    const status=this.hooks.status
+    const status=this.setupStatus
     window.addEventListener('pagehide',this.cancel)
     window.addEventListener('offline',this.offline)
     let stage:keyof typeof setupFailures='camera'
@@ -309,9 +390,10 @@ export class Live {
       // Only the visible, enabled Windows shortcut opts in after its budget
       // check. Even a failed camera can use one take. The editor, phone and
       // browser still wait for the camera before reserving anything.
-      const earlySession=parallelSession&&origin==='app://signflow'&&!signal.aborted
-        ?this.requestSession(origin,code):undefined
-      if(origin==='app://signflow'&&typeof document!=='undefined'&&!signal.aborted){
+      const desktop=origin==='app://signflow'
+      const earlyPeer=parallelSession&&desktop&&!signal.aborted
+        ?this.preparePeer(origin,code,true):undefined
+      if(desktop&&typeof document!=='undefined'&&!signal.aborted){
         try{
           hint=document.createElement('link')
           hint.rel='preconnect'
@@ -324,12 +406,14 @@ export class Live {
       const stream=await camera
       if(this.closed()){stream.getTracks().forEach(t=>t.stop());return}
       const track=this.attach(stream)
+      if(earlyPeer&&!this.closed()){
+        this.capture=this.createCapture(stream,this.captureReady,this.captureFailed)
+        if(this.closed()){this.capture?.cancel();return}
+      }
       stage='session'
       status('Starting live signing')
-      const ice=await (earlySession??this.requestSession(origin,code))
-      if(!ice||this.closed())return
-      stage='ice'
-      const pc=this.pc=new RTCPeerConnection({iceServers:ice})
+      const pc=await (earlyPeer??this.preparePeer(origin,code))
+      if(!pc||this.closed())return
       stage='offer'
       status('Preparing video')
       const channel=this.channel=pc.createDataChannel('sign-speak-events')
@@ -343,12 +427,15 @@ export class Live {
       const peerFailed=this.connectionLost
       pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')peerFailed()}
       pc.addTransceiver('audio',{direction:'recvonly'})
-      this.sender=pc.addTrack(track,stream)
-      await pc.setLocalDescription(await pc.createOffer())
+      const outgoing=this.capture?.stream??stream
+      this.sender=pc.addTrack(this.capture?outgoing.getVideoTracks()[0]:track,outgoing)
+      const description=await pc.createOffer()
+      signal.throwIfAborted()
+      await pc.setLocalDescription(description)
+      signal.throwIfAborted()
       // Some networks can't deliver later PATCHes. As in 0.5.1, give the
       // desktop offer a bounded chance to include the relay routes itself,
       // even if the browser discovers local or public addresses first.
-      const desktop=origin==='app://signflow'
       if(pc.iceGatheringState!=='complete')await new Promise<void>(resolve=>{
         let hostReady=false
         const finish=()=>{
@@ -361,8 +448,11 @@ export class Live {
         }
         const check=()=>{
           if(signal.aborted||pc.iceGatheringState==='complete')return finish()
-          if(desktop)return
           const sdp=pc.localDescription?.sdp??''
+          if(desktop){
+            if(relayReady(sdp))finish()
+            return
+          }
           if(/^a=candidate:.* typ (?:srflx|relay)\b/m.test(sdp)||
              hostReady&&/^a=candidate:/m.test(sdp))finish()
         }

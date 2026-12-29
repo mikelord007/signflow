@@ -1,8 +1,8 @@
-# SignFlow 0.5.3 · Quick signing on Windows
+# SignFlow 0.5.4 · Quick signing on Windows
 
 Launch **SignFlow** from Start. Double-tap **Caps Lock** or press **Ctrl+Shift+Space**. With local live signing enabled and permitted, the camera starts even if there’s no active text box. To insert directly, put the caret in a field or select text before using the shortcut.
 
-SignFlow can load the bar in advance. It keeps the camera off and uses no recognition credits while idle. Wait for **Sign now**. The bar shows **Loading…** until the connection is ready. Canceling and starting again can use another credit.
+SignFlow can load the bar in advance. It keeps the camera off and uses no recognition credits while idle. Wait for **Sign now**. On the local Windows shortcut, green means the camera is capturing your signing. SignFlow can hold video in memory while it connects to Sign-Speak, then send it in order. If your device lacks this feature, green waits for the live connection. Canceling and starting again can use another credit.
 
 | What you see | What you hear | What to do |
 | --- | --- | --- |
@@ -11,6 +11,8 @@ SignFlow can load the bar in advance. It keeps the camera off and uses no recogn
 | Dark bar with a spiral and **Translating…** | A lower tick when you finish | Wait for insertion or review. You can still cancel before insertion starts. |
 
 If the camera light comes on but the bar says **Couldn’t connect the video call**, SignFlow couldn’t establish the video connection. This can happen while other websites work. The camera turns off. Try again, or try another network if the problem repeats.
+
+Finishing turns the camera off immediately. The spiral stays visible while any remaining frames are sent and translated. A slow connection can add time here. Canceling clears unsent video from memory. Video already sent cannot be recalled. If the connection fails, sign again. SignFlow does not save a video file.
 
 Canceling also plays the lower tick. To mute all three cues, clear **Play sounds for the signing bar** in **Settings & privacy**. The sound setting takes effect the next time the bar opens. Status text remains visible with sounds muted or high contrast enabled. Reduced motion turns off the glow animation and spinner rotation.
 
@@ -27,19 +29,20 @@ Canceling also plays the lower tick. To mute all three cues, clear **Play sounds
 | --- | --- |
 | Windows Edit and Unicode Rich Edit | Supported editable controls with readable text, selection and field identity. Caret insertion and selection replacement use a single native edit. |
 | Edge, Chrome and Comet address bars | Windows must expose the native Chromium address field inside its location toolbar, including the exact value and selection. SignFlow inserts a single line without pressing Enter. The browser may show search suggestions. Verify Comet on your own installation. |
+| ChatGPT-style editors in Chromium and Electron | A single editable paragraph with a verified selection, or a verified empty paragraph with one line break. SignFlow checks the same focused field and sends a single batch of Unicode text. It never sends Enter or Tab. Multiline translations, embedded objects and editors that hide the caret may require Copy. Older Electron builds may accept only an empty paragraph. |
 | Web fields in Chromium browsers, Electron and native WPF or XAML inputs | Requires a plain editable control with a writable UI Automation value, stable identity and exact text range. Empty or unlabeled fields can qualify. The Windows adapter can append or replace up to the end. Before existing text it only replaces a selection with text of equal or shorter length because UI Automation cannot reliably report the length limit. Multiline output needs evidence of existing line breaks. Some browsers, app versions and editors do not expose these properties. |
 | Chrome side panel | Target an ordinary text/search input, textarea or simple editable paragraph. A selection must fit within one text run. Basic emphasis, sibling paragraphs and empty paragraphs with a line break are supported. Use the toolbar action and **Target field**. This adapter is separate from the Windows shortcut. |
 | Other fields | Use a different text box or Copy for complex rich editors, embedded objects, cross-format selections, unavailable accessibility data or unverified destinations. SignFlow refuses recognized sensitive and recipient fields. Field labels and accessibility metadata can be incomplete. Never use the shortcut for secrets. |
 
-SignFlow checks the original application, field, selection and contents again before writing. An observed change of destination invalidates the capture. It never types keystrokes, submits the form, sends the message, changes the clipboard automatically or retries a write. Windows applications can independently reformat, reject or delay updates. If confirmation fails, **check the field before pressing Alt+Shift+Z or choosing Copy text** to avoid duplicates. A successful accessibility read cannot certify the conversation or recipient.
+SignFlow checks the original application, field, selection and contents again before writing. An observed change of destination invalidates the capture. Native controls and plain fields use direct edits. In supported rich editors, Windows delivers Unicode input events to the focused app. Keep focus in place until the edit finishes. An app can change focus or react to individual characters during delivery. SignFlow never invokes Submit or Send, changes the clipboard automatically or retries a write. Windows applications can independently reformat, reject or delay updates. If confirmation fails, **check the field before pressing Alt+Shift+Z or choosing Copy text** to avoid duplicates. A successful accessibility read cannot certify the conversation or recipient.
 
 ## Install or roll back the private build
 
 Use the same installer on Windows 10 or 11 for Intel or AMD x64, ARM64, or 32-bit x86 Windows 10. It includes all three versions and installs only the one for your operating system. You do not need to choose a processor type. Setup requires a Windows account allowed to install unsigned desktop apps. Windows in S mode is unsupported.
 
-1. Keep the previous verified installer, its checksum and your trusted local checkout, launcher and ledger. In the private GitHub Actions run, check the commit and download **SignFlow-0.5.3-Windows**. Extract the ZIP. Compare the digest printed below with the independently reported installer SHA-256 and the adjacent .sha256 file. Stop if either differs.
+1. Keep the previous verified installer, its checksum and your trusted local checkout, launcher and ledger. In the private GitHub Actions run, check the commit and download **SignFlow-0.5.4-Windows**. Extract the ZIP. Compare the digest printed below with the independently reported installer SHA-256 and the adjacent .sha256 file. Stop if either differs.
    ```powershell
-   Get-FileHash .\SignFlow-0.5.3-Setup.exe -Algorithm SHA256
+   Get-FileHash .\SignFlow-0.5.4-Setup.exe -Algorithm SHA256
    ```
 2. Quit SignFlow from the tray. If device policy permits this unsigned preview, run the verified installer in the same Windows account. No uninstall or local rebuild is needed for an existing live installation. Open **SignFlow** from Start after setup. A fresh install starts in practice mode. See [local live setup](onboarding.md) for a new broker.
 3. The per-user install keeps the single existing launcher shortcut, profile and broker paths. Keep Node and the private checkout in place. A missing shortcut-camera preference defaults on. 0.5.0 saved the same **no** for an unchecked remember box and an explicit opt-out. Both stay off, as do **ask** and unreadable or unknown settings. Check **Settings & privacy** once after upgrading.
@@ -53,9 +56,9 @@ The private Windows workflow verifies all three runtime architectures and the po
 
 ## Real ASL camera test
 
-Prefer `npm run test:asl` when developing camera and bar changes outside CI. Use the same prerequisites as above plus curl and FFmpeg with HEVC decoding and libvpx-vp9. This command downloads one public 17 MB clip, verifies its SHA-256, strips audio and metadata, scales to 640 pixels wide at 24 fps and removes the downloaded file after decoding. The silent copy stays in memory for both tests. Run only where that download is permitted. The default offline suite and Windows CI use synthetic inputs.
+Prefer `npm run test:asl` when developing camera and bar changes outside CI. Use the same prerequisites as above plus curl and FFmpeg with HEVC decoding and libvpx-vp9. This command downloads one public 17 MB clip, verifies its SHA-256, strips audio and metadata, scales to 640 pixels wide at 24 fps and removes the downloaded file after decoding. The silent copy stays in memory for the tests. Run only where that download is permitted. The default offline suite and Windows CI use synthetic inputs.
 
-The test plays a complete ASL sentence through the packaged Chrome camera path to a local WebRTC receiver, counts received frames and checks repeated starts, cancellation, stalled video and release. The bar uses the same clip for its motion indicator and interaction tests. Recognition is mocked. The scripted English results are test events and do not translate the clip. No webcam or paid recognition service is used. Do not upload the recording to a provider or include it in a package.
+The test plays a complete ASL sentence through the packaged Chrome camera path to a local WebRTC receiver, counts received frames and checks repeated starts, cancellation, stalled video and release. The bar uses the same clip for its motion indicator and interaction tests. A separate local receiver holds admission until the camera has stopped, then checks the start, middle and end of the buffered clip in sequence. Recognition is mocked. The scripted English results are test events and do not translate the clip. No webcam or paid recognition service is used. Do not upload the recording to a provider or include it in a package.
 
 The clip is [2M-Flores ASL, dev sentence 903](https://huggingface.co/datasets/facebook/2M-Flores-ASL/blob/b450c1a427738e78f06362fc4619674f5d74f774/data/dev/dev_903_0.mov) from Meta, based on FLORES-200. [Dataset and license](https://huggingface.co/datasets/facebook/2M-Flores-ASL) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) · Marta R. Costa-jussà et al., [2M-BELEBELE](https://arxiv.org/abs/2412.08274), 2024.
 
