@@ -1,7 +1,7 @@
 // Use only on an isolated Windows-hosted runner. No local profiles, browser
 // extension, key injection, clipboard, live recognition or external pages.
 import assert from 'node:assert/strict'
-import {spawn} from 'node:child_process'
+import {spawn,execFileSync} from 'node:child_process'
 import {once} from 'node:events'
 import {resolve, basename} from 'node:path'
 import {createInterface} from 'node:readline'
@@ -108,8 +108,17 @@ async function exercise(page,app){
   }
 }
 
-const browser=await chromium.launch({channel:'msedge',headless:false,args})
+const browser=await chromium.launch({channel:'msedge',headless:false,args:args.slice(1)})
 try {
+  const probe=resolve('.work/omnibox.exe')
+  execFileSync(resolve(process.env.WINDIR,'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),
+    ['/nologo','/platform:x64','/link:.work/desktop-test/uia.dll','/out:'+probe,'tests/windows-omnibox.cs'],{stdio:'inherit'})
+  const page=await browser.newPage()
+  await page.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<title>SignFlow Omnibox Fixture</title><p>Local fixture</p>'}))
+  await page.goto('https://signflow.invalid/fixture')
+  await page.bringToFront()
+  await page.waitForTimeout(400)
+  execFileSync(probe,[],{stdio:'inherit',windowsHide:true,timeout:25000})
   await exercise(await browser.newPage(),'msedge')
 } finally {
   await browser.close()
