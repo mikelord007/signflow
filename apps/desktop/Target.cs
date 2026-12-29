@@ -328,6 +328,22 @@ internal sealed class Target {
             if (expected==null || current.setter.CurrentIsReadOnly!=0 || current.setter.CurrentValue!=value ||
                 !StillFocused(ownPid)) return false;
             current.setter.SetValue(expected);
+            // Chromium can update its accessibility cache after SetValue
+            // returns. Only observe the bound element while it still has
+            // focus. Never issue a second write or depend on a new caret.
+            clock.Restart();
+            do {
+                if (!StillFocused(ownPid)) {
+                    GuardLog("post-write focus changed");
+                    return false;
+                }
+                string result=current.setter.CurrentValue;
+                GuardLog("bound value matches="+(result==expected)+" original="+(result==value));
+                if (result==expected) return true;
+                if (result!=value) return false;
+                Thread.Sleep(20);
+            } while (clock.ElapsedMilliseconds<400);
+            return false;
         } else {
             text=Regex.Replace(text, @"\r\n?|\n",rich ? "\r" : "\r\n");
             expected=Replacement(value,start,end,text,(style&MULTILINE)!=0,Message(field,GETLIMITTEXT,null),rich);

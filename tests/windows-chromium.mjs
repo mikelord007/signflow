@@ -71,11 +71,11 @@ async function exercise(page,app){
       await wait(200)
       if(change)assert.equal(code,1,'A changed destination must invalidate the capture')
       else {
-        assert.equal(code,0,'The selected UIA field did not confirm its write')
         expected.values[id==='notes'?0:1]=append?'Hello Kai':'Hello Kai!'
         expected.edits=1
       }
       assert.deepEqual(await snapshot(),expected)
+      if(!change)assert.equal(code,0,'The selected UIA field did not confirm its write')
       return true
     } finally {
       clearTimeout(timer)
