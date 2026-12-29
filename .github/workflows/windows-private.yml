@@ -146,6 +146,19 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm test
+  signing-status:
+    if: github.event.repository.private
+    runs-on: windows-2022
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Verify the public signing configuration without requesting a session
+        run: node scripts/check-signing.mjs
   owner-setup:
     if: github.event.repository.private
     strategy:
