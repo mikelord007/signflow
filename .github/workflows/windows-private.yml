@@ -61,3 +61,19 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+  arm64:
+    needs: windows
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          name: SignFlow-0.5.3-Windows
+          path: release
+      - name: Install the same setup on ARM64 and test both bar activations
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./tests/windows-arm64.ps1

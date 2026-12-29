@@ -101,36 +101,6 @@ foreach ($platform in 'anycpu','x86') {
     if ($LASTEXITCODE -ne 0) { throw 'Desktop guard tests failed.' }
 }
 
-function Invoke-SignFlowSmoke([string]$stage,[string]$appDir) {
-    # Use an isolated Windows runner. The smoke fixture can briefly display a bar.
-    $fixtures = @('desktop-smoke')
-    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
-        $fixtures += 'desktop-live-smoke'
-    }
-    foreach ($fixture in $fixtures) {
-        Copy-Item -LiteralPath "$root\tests\$fixture.cjs" -Destination "$appDir\start.cjs" -Force
-        try {
-            $profile = Join-Path $work ('test-' + [guid]::NewGuid().ToString('N'))
-            $arguments = @('--disable-gpu', '--in-process-gpu', ('--user-data-dir="' + $profile + '"'), '--enable-logging=file', ('--log-file="' + $profile + '\smoke.log"'))
-            if ($fixture -eq 'desktop-live-smoke') {
-                $arguments += @('--use-fake-device-for-media-stream', '--disable-background-networking',
-                    '--disable-features=WebRtcHideLocalIpsWithMdns', '--host-resolver-rules="MAP * ~NOTFOUND"')
-            }
-            New-Item -ItemType Directory -Path $profile | Out-Null
-            $runner = Start-Process -FilePath "$stage\SignFlow.exe" -ArgumentList $arguments -WorkingDirectory $profile -PassThru
-            if (-not $runner.WaitForExit(45000)) {
-                $runner.Kill()
-                throw 'Desktop smoke test timed out.'
-            }
-            if (-not (Test-Path -LiteralPath "$profile\result.txt")) { throw "Renderer failed to start ($($runner.ExitCode))." }
-            $result = Get-Content -Raw -LiteralPath "$profile\result.txt"
-            Write-Output $result
-            if ($runner.ExitCode -ne 0) { throw 'Desktop smoke test failed.' }
-        } finally {
-            Copy-Item -LiteralPath "$src\start.cjs" -Destination $appDir -Force
-        }
-    }
-}
 foreach ($arch in $architectures) {
     $stage = $stages[$arch]
     $appDir = Join-Path $stage 'resources\app'
@@ -158,7 +128,7 @@ foreach ($arch in $architectures) {
         Copy-Item -LiteralPath "$work\$helper" -Destination $appDir
     }
     if ($Smoke -and $arch -in 'x64','ia32') {
-        Invoke-SignFlowSmoke $stage $appDir
+        & "$root\tests\desktop-smoke.ps1" -Stage $stage
     }
 }
 if ($SkipInstaller) { return }

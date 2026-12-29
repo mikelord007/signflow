@@ -80,8 +80,8 @@ async function archiveContents(){
       const length=block&0x7fffffff
       assert(offset+length<=size-4,'Truncated NSIS block')
       if(length){
-        const input=createReadStream(installer,{start:offset,end:offset+length-1})
-        contents.add(await digest(block>>>31?input.pipe(createInflateRaw()):input))
+        const input=createReadStream(installer,{start:offset,end:offset+length-1,highWaterMark:256*1024})
+        contents.add(await digest(block>>>31?input.pipe(createInflateRaw({chunkSize:256*1024})):input))
       }else contents.add(createHash('sha256').digest('hex'))
       offset+=length
     }
@@ -94,7 +94,8 @@ const contents=await archiveContents()
 for(const [i,stage] of stages.entries()){
   const arch=arches[i]
   const files=auditPayload(stage)
-  const required=new Set(['SignFlow.exe','ffmpeg.dll','libEGL.dll','libGLESv2.dll','vk_swiftshader.dll'])
+  const required=new Set(['SignFlow.exe','ffmpeg.dll','libEGL.dll','libGLESv2.dll',
+    'd3dcompiler_47.dll','vk_swiftshader.dll','vulkan-1.dll'])
   for(const file of files){
     const path=join(file.parentPath,file.name)
     const name=relative(stage,path).replaceAll('\\','/')

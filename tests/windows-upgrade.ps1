@@ -20,7 +20,7 @@ if (!$stageName) { throw "Unexpected runner architecture $native" }
 $stage = (Resolve-Path ".work/desktop/$stageName").Path
 $payload = Get-ChildItem -LiteralPath $stage -File -Recurse -Force
 function Assert-NativePayload([switch]$LocalMode) {
-    $reader = [Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead("$dest\SignFlow.exe"))
+    $reader = [Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead((Join-Path $dest 'SignFlow.exe')))
     try {
         if ($reader.PEHeaders.CoffHeader.Machine.ToString() -ne $machine) {
             throw "Installer selected the wrong runtime for $native."
