@@ -34,7 +34,13 @@ jobs:
           }
           ./scripts/desktop.ps1
           ./scripts/install-local.ps1 -CheckOnly
+      - name: Exercise the release helper against synthetic Edge fields
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: node tests/windows-chromium.mjs .work/desktop/stage/resources/app/SignFlowTarget.exe
       - name: Check install and upgrade on a disposable profile
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: ./tests/windows-upgrade.ps1
       - name: Store only the private setup and checksum
         uses: actions/upload-artifact@v4

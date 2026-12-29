@@ -3,8 +3,8 @@ using System.Windows.Forms;
 using System.Windows.Automation;
 
 internal static class DesktopTargetTests {
-    static void Check(bool result) {
-        if (!result) throw new InvalidOperationException("Native guard failed.");
+    static void Check(bool result, [System.Runtime.CompilerServices.CallerLineNumber] int line=0) {
+        if (!result) throw new InvalidOperationException("Native guard failed at line "+line);
     }
     [STAThread]
     static void Main() {
@@ -81,7 +81,11 @@ internal static class DesktopTargetTests {
             Check(!Target.RichEdit(cls));
         Check(Target.Replacement(new string('A',29998),0,0,"B\r",true,32000,true)==null);
         Check(Target.Replacement(new string('A',29997),0,0,"B\r",true,32000,true)!=null);
+        // Parent the edit so WinForms can reflect EN_CHANGE to TextChanged.
+        using (var owner=new Form())
         using (var box=new TextBox {Multiline=true}) {
+            owner.Controls.Add(box);
+            var parent=owner.Handle;
             Check(Target.MultilineText(box.Handle)=="");
             box.Text="Reply\r\nThursday \u2014 \ud83d\udc4b";
             Check(Target.MultilineText(box.Handle)==box.Text);
