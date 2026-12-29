@@ -34,7 +34,7 @@ SignFlow checks the original application, field, selection and contents again be
 
 Use Node 22.14+ and PowerShell 7. In a clean checkout run `npm ci`, `npm run package:chrome`, `npm run check`, `node tests/quick-bar.mjs` and `npm run test:packaged-camera`. Set CHROME_PATH to a testing browser with unpacked extension support and EXTENSION_DIR to the absolute path of .work/verified-extension. Tests use isolated profiles, synthetic video, a local WebRTC peer and mocked recognition. The quick-bar fixture substitutes the camera only in a temporary test bundle.
 
-The private Windows workflow checks the real native helpers, sandbox and bar paints, the launcher, a synthetic Edge form and a silent installation followed by an in-place reinstall with synthetic preferences. An Edge warning means the helper declined the field and direct insertion remains unverified there. The workflow checks the staged allowlist, secret and fixture markers, NSIS checksum, payload digests and installed files. Only the installer and its SHA-256 file go into the private artifact. These checks do not measure signing accuracy or physical webcam behavior.
+The private Windows workflow checks the real native helpers, sandbox and bar paints, the launcher, synthetic Edge and Electron forms and a silent installation followed by an in-place reinstall with synthetic preferences. A browser field warning means the helper declined the field and direct insertion remains unverified there. The workflow checks the staged allowlist, secret and fixture markers, NSIS checksum, payload digests and installed files. Only the installer and its SHA-256 file go into the private artifact. These checks do not measure signing accuracy or physical webcam behavior.
 
 ## Hands-on checks for the owner
 

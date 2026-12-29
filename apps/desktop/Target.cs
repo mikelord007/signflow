@@ -144,6 +144,12 @@ internal sealed class Target {
         return value!=null && value.Length<=MaxField && !value.Contains('\uFFFC') && !value.Contains('\0') &&
             value==full && before!=null && selected!=null && after!=null && before+selected+after==value;
     }
+    // Request the exact text of a pre-bounded Edit range. The Windows
+    // UIA bridge can fault when passed a length larger than the range.
+    static string RangeText(TextPatternRange range) {
+        return range.CompareEndpoints(TextPatternRangeEndpoint.Start,range,TextPatternRangeEndpoint.End)==0
+            ? "" : range.GetText(-1);
+    }
     bool ReadBrowser(AutomationElement e) {
         object writable, readable;
         if (!InDocument(e) || !e.TryGetCurrentPattern(ValuePattern.Pattern,out writable) ||
@@ -170,8 +176,8 @@ internal sealed class Target {
         var right=doc.Clone();
         left.MoveEndpointByRange(TextPatternRangeEndpoint.End,selection,TextPatternRangeEndpoint.Start);
         right.MoveEndpointByRange(TextPatternRangeEndpoint.Start,selection,TextPatternRangeEndpoint.End);
-        string prefix=left.GetText(MaxField+1), selected=selection.GetText(MaxField+1);
-        if (!Partition(value,doc.GetText(MaxField+1),prefix,selected,right.GetText(MaxField+1))) return false;
+        string prefix=RangeText(left), selected=RangeText(selection);
+        if (!Partition(value,RangeText(doc),prefix,selected,RangeText(right))) return false;
         start=prefix.Length;
         end=start+selected.Length;
         return true;

@@ -5,19 +5,16 @@ import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {resolve, basename} from 'node:path'
 import {createInterface} from 'node:readline'
-import {chromium} from 'playwright'
+import {mkdtemp,rm} from 'node:fs/promises'
+import {chromium,_electron} from 'playwright'
 
 assert(process.platform==='win32' && process.env.GITHUB_ACTIONS==='true' &&
   process.env.RUNNER_ENVIRONMENT==='github-hosted','Requires a GitHub-hosted Windows runner')
 const helper=resolve(process.argv[2])
 assert.equal(basename(helper),'SignFlowTarget.exe')
-const browser=await chromium.launch({
-  channel:'msedge', headless:false,
-  args:['--force-renderer-accessibility=complete','--disable-background-networking','--no-first-run']
-})
+const args=['--force-renderer-accessibility=complete','--disable-background-networking','--no-first-run']
 
-try {
-  const page=await browser.newPage()
+async function exercise(page,app){
   await page.route('**/*',r=>r.abort())
   await page.setContent('<title>SignFlow UIA fixture</title><form>'+
     '<input id="notes" aria-label="Message body"><textarea id="reply" aria-label="Reply body"></textarea>'+
@@ -63,7 +60,7 @@ try {
         return false
       }
       assert(!['protected','addressee'].includes(id),'Sensitive field accepted')
-      assert.match(target,/^msedge - text field - replace 4 characters(\t|$)/i)
+      assert.equal(target.split('\t')[0].toLowerCase(),app+' - text field - replace 4 characters')
       if(change)await change()
       const expected=await snapshot()
       if(proc.exitCode===null)proc.stdin.end(Buffer.from('Kai').toString('base64')+'\n')
@@ -89,17 +86,40 @@ try {
       // A noninteractive desktop or a provider without a verifiable range
       // must not be counted as a direct insertion test.
       const focused=await page.evaluate(()=>document.hasFocus())
-      console.warn('::warning::Edge '+id+' declined without a write. '+(focused?
+      console.warn('::warning::'+app+' '+id+' declined without a write. '+(focused?
         'UIA capture unavailable.':'No browser foreground focus.')+' Direct insertion unverified for this field.')
       continue
     }
     for(const mutate of [
       ()=>page.evaluate(()=>document.activeElement.setSelectionRange(1,3)),
       ()=>page.evaluate(()=>{const el=document.activeElement;el.value='Hello Riya!';el.setSelectionRange(6,10)}),
-      async()=>{await page.locator('#other').focus();await wait(400);await page.locator('#'+id).focus()}
+      async()=>{
+        await page.locator('#other').focus()
+        await wait(400)
+        await prepare(id) // Restore exact selection and value after moving away.
+      }
     ])assert(await attempt(id,mutate),'Expected repeat capture')
-    console.log('Edge '+id+' selection, one edit, unchanged suffix, stale value, focus and selection checks passed.')
+    console.log(app+' '+id+' selection, one edit, unchanged suffix, stale value, focus and selection checks passed.')
   }
+}
+
+const browser=await chromium.launch({channel:'msedge',headless:false,args})
+try {
+  await exercise(await browser.newPage(),'msedge')
 } finally {
   await browser.close()
+}
+
+const profile=await mkdtemp(resolve('.work','uia-electron-'))
+try {
+  const electron=await _electron.launch({
+    args:[...args,'--user-data-dir='+profile,resolve('tests/windows-electron.cjs')]
+  })
+  try {
+    await exercise(await electron.firstWindow(),'electron')
+  } finally {
+    await electron.close()
+  }
+} finally {
+  await rm(profile,{recursive:true,force:true,maxRetries:3})
 }

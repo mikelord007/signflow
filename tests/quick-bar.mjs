@@ -55,9 +55,11 @@ function install({label,autoStart,localLive,remaining,accepted,holdStatus,denied
       const canvas=document.createElement('canvas')
       canvas.width=160;canvas.height=120
       const ctx=canvas.getContext('2d')
+      // Hold each shade across several video frames. Toggling faster than
+      // both the camera and the motion sampler can alias to a still image.
       let n=0
       this.timer=setInterval(()=>{
-        ctx.fillStyle=n++%2?'#111':'#eee'
+        ctx.fillStyle=Math.floor(n++/4)%2?'#111':'#eee'
         ctx.fillRect(0,0,160,120)
       },60)
       this.stream=canvas.captureStream(15)
