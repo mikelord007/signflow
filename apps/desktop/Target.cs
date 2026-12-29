@@ -71,9 +71,10 @@ internal sealed class Target {
     bool rich;
     string title, value, name, automationId, labelName, labelId, placement;
     int[] identity, document;
-    string help, className;
+    string help, className, framework, controlClass;
+    bool address;
     static UIA.IUIAutomation client;
-    UIA.IUIAutomationValuePattern setter; // Only for verified plain Chromium Edit elements.
+    UIA.IUIAutomationValuePattern setter; // Only for verified plain UIA edits.
 
     static IntPtr Focus(IntPtr top, out uint pid) {
         var gui = new GuiThread {size=Marshal.SizeOf(typeof(GuiThread))};
@@ -115,47 +116,77 @@ internal sealed class Target {
         string result=buffer.ToString();
         return rich ? result.Replace("\r\n","\r") : result;
     }
-    // A browser widget HWND represents many inputs. Bind the focused UIA
-    // field to a particular document and to the actual foreground HWND.
-    // Reject browser chrome (address bars), recipient pickers and subframes.
-    bool InDocument(UIA.IUIAutomationElement e) {
-        if (e.CurrentFrameworkId!="Chrome" ||
-            (String.IsNullOrWhiteSpace(name) && String.IsNullOrWhiteSpace(automationId))) return false;
+    // A widget HWND can represent many inputs. Bind the focused Edit and
+    // all identifying metadata to its own document or native application.
+    // Only a native browser toolbar may expose an address box. A page
+    // claiming to be one cannot cross this boundary.
+    internal static bool AddressBox(string app,string cls,bool toolbar,bool locationBar) {
+        if (!Regex.IsMatch(app,@"^(?:msedge|chrome|comet)$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant)) return false;
+        return toolbar && locationBar && cls=="OmniboxViewViews";
+    }
+    bool AutomationHost(UIA.IUIAutomationElement e,bool browser) {
+        if (browser ? framework!="Chrome" :
+            framework!="WPF" && framework!="XAML" && framework!="WinUI") return false;
+        bool toolbar=false, picker=false, locationBar=false;
         var walker=client.RawViewWalker;
         for (int depth=0; e!=null && depth<40; depth++) {
             int role=e.CurrentControlType;
-            if (e.CurrentProcessId!=pid || role==ControlType.ComboBox.Id ||
-                role==ControlType.List.Id || role==ControlType.ToolBar.Id) return false;
+            if (e.CurrentProcessId!=pid || role==ControlType.List.Id) return false;
+            if (role==ControlType.ComboBox.Id) picker=true;
+            if (depth==1 && e.CurrentClassName=="LocationBarView") locationBar=true;
+            if (role==ControlType.ToolBar.Id) toolbar=true;
             if (role==ControlType.Document.Id) {
-                if (document!=null) return false;
+                if (document!=null || !browser) return false;
                 document=e.GetRuntimeId().Cast<int>().ToArray();
+                if (document.Length==0) return false;
             }
             var hwnd=(IntPtr)e.CurrentNativeWindowHandle;
             if (hwnd!=IntPtr.Zero) {
                 if (hwnd!=window && !IsChild(window,hwnd)) return false;
-                if (hwnd==window) return document!=null && document.Length>0;
+                if (hwnd==window) {
+                    if (!browser || document!=null) return !toolbar && !picker;
+                    if (picker || !toolbar || !locationBar) return false;
+                    using (var app=Process.GetProcessById((int)pid))
+                        address=AddressBox(app.ProcessName,controlClass,toolbar,locationBar);
+                    return address;
+                }
             }
             e=walker.GetParentElement(e);
         }
         return false;
     }
-
     // TextPattern offsets can include embedded objects or normalized
     // line breaks. Only accept an exact partition of the writable value.
     internal static bool Partition(string value,string full,string before,string selected,string after) {
         return value!=null && value.Length<=MaxField && !value.Contains('\uFFFC') && !value.Contains('\0') &&
             value==full && before!=null && selected!=null && after!=null && before+selected+after==value;
     }
-    bool ReadBrowser(bool locate) {
+    bool ReadAutomation(bool browser,bool locate) {
         // Use one native UIA client throughout. The managed bridge can
         // report a different focused object for a Chromium accessibility tree.
         if (client==null) client=(UIA.IUIAutomation)new UIA.CUIAutomation();
         var edit=client.GetFocusedElement();
+        // Chromium builds its accessibility tree lazily. Wait for the first
+        // focused Edit only during initial capture, never when restoring a
+        // captured destination. A window or widget change cancels the wait.
+        if (browser && locate) {
+            var clock=Stopwatch.StartNew();
+            while (clock.ElapsedMilliseconds<900 && edit.CurrentProcessId==pid &&
+                (edit.CurrentControlType==ControlType.Pane.Id || edit.CurrentControlType==ControlType.Document.Id ||
+                 edit.CurrentControlType==ControlType.Window.Id)) {
+                Thread.Sleep(50);
+                uint current;
+                if (Focus(window,out current)!=field || current!=pid) return false;
+                edit=client.GetFocusedElement();
+            }
+        }
         if (edit.CurrentProcessId!=pid || edit.CurrentHasKeyboardFocus==0 ||
             edit.CurrentIsPassword!=0 || edit.CurrentIsEnabled==0 || edit.CurrentIsOffscreen!=0 ||
             edit.CurrentControlType!=ControlType.Edit.Id) return false;
         identity=edit.GetRuntimeId().Cast<int>().ToArray();
         if (identity.Length==0) return false;
+        framework=edit.CurrentFrameworkId;
+        controlClass=edit.CurrentClassName;
         help=edit.CurrentHelpText;
         name=edit.CurrentName;
         automationId=edit.CurrentAutomationId;
@@ -165,7 +196,8 @@ internal sealed class Target {
             labelId=label.CurrentAutomationId;
         }
         if (ProtectedField(title,name,automationId,labelName,labelId) ||
-            Sensitive(help ?? "") || Recipient(help) || !InDocument(edit)) return false;
+            Sensitive(help ?? "") || Recipient(help) ||
+            Sensitive(controlClass ?? "") || Recipient(controlClass,true) || !AutomationHost(edit,browser)) return false;
         if (locate) {
             try {
                 var bounds=edit.GetCurrentPropertyValue(AutomationElement.BoundingRectangleProperty.Id) as double[];
@@ -180,6 +212,11 @@ internal sealed class Target {
         if (value==null || value.Length>MaxField) return false;
         var doc=text.DocumentRange;
         if (doc.GetChildren().Length!=0) return false;
+        // In a genuinely empty editable there is exactly one possible
+        // caret. Some providers omit GetSelection until the first character.
+        if (value.Length==0 && String.IsNullOrEmpty(doc.GetText(-1)) &&
+            doc.CompareEndpoints(Endpoint.TextPatternRangeEndpoint_Start,doc,Endpoint.TextPatternRangeEndpoint_End)==0)
+            return true;
         // SetValue replaces the complete plain value. Never flatten a
         // formatted selection or a rich tree into a plain string.
         foreach (var attr in new [] { TextPattern.FontNameAttribute, TextPattern.FontSizeAttribute,
@@ -217,16 +254,16 @@ internal sealed class Target {
         t.className=className.ToString();
         t.rich=RichEdit(t.className);
         bool browser=t.className=="Chrome_RenderWidgetHostHWND" || Regex.IsMatch(t.className,@"^Chrome_WidgetWin_\d+$");
-        if (!browser) {
-            if (t.field==t.window || (!t.rich && !Regex.IsMatch(t.className,
-                @"^(?:Edit|WindowsForms10\.EDIT\..+)$", RegexOptions.IgnoreCase))) return null;
+        bool native=t.field!=t.window && (t.rich || Regex.IsMatch(t.className,
+            @"^(?:Edit|WindowsForms10\.EDIT\..+)$", RegexOptions.IgnoreCase));
+        if (native) {
             t.style = GetWindowLong(t.field,-16);
             if (t.style==0 || (t.style & (PASSWORD|READONLY))!=0 || Message(t.field,GETPASSWORDCHAR,null)!=0) return null;
         }
         var title = new StringBuilder(1024);
         if (GetWindowText(t.window,title,title.Capacity)>=title.Capacity-1) return null;
         t.title = title.ToString();
-        if (browser) return t.ReadBrowser(locate) ? t : null;
+        if (!native) return t.ReadAutomation(browser,locate) ? t : null;
         var e = AutomationElement.FromHandle(t.field);
         if (e.Current.IsPassword || !e.Current.HasKeyboardFocus || e.Current.ProcessId!=t.pid ||
             !e.Current.IsEnabled || e.Current.IsOffscreen || !SupportedRole(e.Current.ControlType,t.style)) return null;
@@ -265,6 +302,7 @@ internal sealed class Target {
     }
     bool Unchanged(Target other) {
         return other!=null && window==other.window && field==other.field && pid==other.pid &&
+            address==other.address && framework==other.framework && controlClass==other.controlClass &&
             className==other.className && help==other.help &&
             (document==null ? other.document==null : other.document!=null && document.SequenceEqual(other.document)) &&
             rich==other.rich && style==other.style && title==other.title && name==other.name && automationId==other.automationId &&
@@ -284,6 +322,12 @@ internal sealed class Target {
         // The post-write WM_GETTEXT verification must fit the same bound.
         int size=expected.Length+(rich ? expected.Count(c=>c=='\r') : 0);
         return size<=MaxField && (ulong)expected.Length<=limit ? expected : null;
+    }
+    internal static string AddressReplacement(string value,int start,int end,string text) {
+        if (String.IsNullOrWhiteSpace(text) || Regex.IsMatch(text,@"[\p{Cc}\u2028\u2029]")) return null;
+        // A native omnibox has no page-controlled maxlength. Preserve the
+        // exact prefix and suffix and never synthesize a key or navigation.
+        return Replacement(value,start,end,text,false,MaxField);
     }
     internal static string BrowserReplacement(string value,int start,int end,string text) {
         // UIA does not reliably expose maxlength. Never risk clipping an
@@ -325,7 +369,7 @@ internal sealed class Target {
         string expected;
         if (setter!=null) {
             text=Regex.Replace(text,@"\r\n?|\n",value.Contains("\r\n") ? "\r\n" : "\n");
-            expected=BrowserReplacement(value,start,end,text);
+            expected=address ? AddressReplacement(value,start,end,text) : BrowserReplacement(value,start,end,text);
             if (expected==null || current.setter.CurrentIsReadOnly!=0 || current.setter.CurrentValue!=value ||
                 !StillFocused(ownPid)) return false;
             current.setter.SetValue(expected);
@@ -375,7 +419,7 @@ internal sealed class Target {
             Target t=Read(ownPid,true);
             if (t==null || !t.StillFocused(ownPid)) return 1;
             string app=Regex.Replace(Process.GetProcessById((int)t.pid).ProcessName,@"[^\w .-]","");
-            Console.WriteLine(app+" - text field"+(t.end>t.start?" - replace "+(t.end-t.start)+" characters":"")+t.placement);
+            Console.WriteLine(app+(t.address?" - address bar":" - text field")+(t.end>t.start?" - replace "+(t.end-t.start)+" characters":"")+t.placement);
             var input=Task.Factory.StartNew(()=>Console.ReadLine());
             while (!input.Wait(100)) {
                 if (!PreserveFocus(t.FocusState(ownPid),()=>t.StillFocused(ownPid))) return 1;

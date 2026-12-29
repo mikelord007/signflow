@@ -12,7 +12,7 @@ assert(process.platform==='win32' && process.env.GITHUB_ACTIONS==='true' &&
   process.env.RUNNER_ENVIRONMENT==='github-hosted','Requires a GitHub-hosted Windows runner')
 const helper=resolve(process.argv[2])
 assert.equal(basename(helper),'SignFlowTarget.exe')
-const args=['--force-renderer-accessibility=complete','--disable-background-networking','--no-first-run']
+const args=['--disable-background-networking','--no-first-run','--host-resolver-rules=MAP * ~NOTFOUND']
 
 let verified=0
 async function exercise(page,app){
@@ -20,7 +20,9 @@ async function exercise(page,app){
   await page.setContent('<title>SignFlow UIA fixture</title><form>'+
     '<input id="notes" aria-label="Message body"><textarea id="reply" aria-label="Reply body"></textarea>'+
     '<input id="other" aria-label="Other notes"><input id="addressee" aria-label="To">'+
-    '<input id="protected" type="password"></form>')
+    '<input id="protected" type="password"><input id="locked" readonly>'+
+    '<input data-case="unnamed"><textarea data-case="empty" placeholder="Message body"></textarea>'+
+    '<div role="textbox" aria-label="Draft body" data-case="composer" contenteditable="true"><br></div></form>')
   await page.evaluate(()=>{
     window.counts={submits:0,keys:0,edits:0}
     document.addEventListener('submit',e=>{e.preventDefault();counts.submits++})
@@ -30,14 +32,19 @@ async function exercise(page,app){
   await page.bringToFront()
   const wait=ms=>new Promise(done=>setTimeout(done,ms))
   const snapshot=()=>page.evaluate(()=>({
-    values:[...document.querySelectorAll('input,textarea')].map(el=>el.value), ...counts
+    values:Object.fromEntries([...document.querySelectorAll('input,textarea,[contenteditable]')]
+      .map(el=>[el.id||el.dataset.case,el.isContentEditable?el.textContent:el.value])), ...counts
   }))
   async function prepare(id,append=false){
     await page.evaluate(({id,append})=>{
-      const field=document.getElementById(id)
-      field.value=append?'Hello ':'Hello Maya!'
+      const field=document.getElementById(id)||document.querySelector('[data-case="'+id+'"]')
       field.focus()
-      field.setSelectionRange(6,append?6:10)
+      if(field.isContentEditable){
+        getSelection().collapse(field,0)
+      }else{
+        field.value=append==='empty'?'':append?'Hello ':'Hello Maya!'
+        field.setSelectionRange(append==='empty'?0:6,append==='empty'?0:append?6:10)
+      }
       counts.edits=0
     },{id,append})
     await wait(200)
@@ -62,7 +69,7 @@ async function exercise(page,app){
         assert.deepEqual(await snapshot(),initial)
         return false
       }
-      assert(!['protected','addressee'].includes(id),'Sensitive field accepted')
+      assert(!['protected','addressee','locked'].includes(id),'Sensitive field accepted')
       assert.equal(target.split('\t')[0].toLowerCase(),app+' - text field'+(append?'':' - replace 4 characters'))
       if(change)await change()
       const expected=await snapshot()
@@ -71,7 +78,7 @@ async function exercise(page,app){
       await wait(200)
       if(change)assert.equal(code,1,'A changed destination must invalidate the capture')
       else {
-        expected.values[id==='notes'?0:1]=append?'Hello Kai':'Hello Kai!'
+        expected.values[id]=append==='empty'?'Kai':append?'Hello Kai':'Hello Kai!'
         expected.edits=1
       }
       assert.deepEqual(await snapshot(),expected)
@@ -83,7 +90,11 @@ async function exercise(page,app){
       if(proc.exitCode===null)proc.kill()
     }
   }
-  for(const id of ['protected','addressee'])assert.equal(await attempt(id),false)
+  for(const id of ['protected','addressee','locked'])assert.equal(await attempt(id),false)
+  for(const id of ['unnamed','empty','composer']){
+    if(await attempt(id,null,'empty'))console.log(app+' empty '+id+' insertion verified.')
+    else console.warn('::warning::'+app+' '+id+' not writable by UIA. No edit.')
+  }
   for(const id of ['notes','reply']){
     if(!await attempt(id)){
       // A noninteractive desktop or a provider without a verifiable range
@@ -108,7 +119,7 @@ async function exercise(page,app){
   }
 }
 
-const browser=await chromium.launch({channel:'msedge',headless:false,args:args.slice(1)})
+const browser=await chromium.launch({channel:'msedge',headless:false,args})
 try {
   const probe=resolve('.work/omnibox.exe')
   execFileSync(resolve(process.env.WINDIR,'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),
@@ -118,7 +129,27 @@ try {
   await page.goto('https://signflow.invalid/fixture')
   await page.bringToFront()
   await page.waitForTimeout(400)
-  execFileSync(probe,[],{stdio:'inherit',windowsHide:true,timeout:25000})
+  const fixture=(mode)=>execFileSync(probe,[mode],{stdio:'inherit',windowsHide:true,timeout:25000})
+  fixture('focus')
+  const target=spawn(helper,[String(process.pid)],{windowsHide:true,stdio:['pipe','pipe','inherit']})
+  const closed=once(target,'close')
+  const lines=createInterface({input:target.stdout})
+  const deadline=setTimeout(()=>target.kill(),10000)
+  try {
+    const label=await Promise.race([once(lines,'line').then(([s])=>s),closed.then(()=>null)])
+    assert(label&&/^msedge - address bar - replace [1-9][0-9]* characters/i.test(label),'Expected an Edge address bar capture')
+    target.stdin.end(Buffer.from('signflow fixture text').toString('base64')+'\n')
+    const [code]=await closed
+    assert.equal(code,0,'Edge address insertion not confirmed')
+    await page.waitForTimeout(350)
+    fixture('verify')
+    assert.equal(page.url(),'https://signflow.invalid/fixture')
+    console.log('Replaced selected address bar text on default Edge, no navigation.')
+  }finally{
+    clearTimeout(deadline)
+    lines.close()
+    if(target.exitCode===null)target.kill()
+  }
   await exercise(await browser.newPage(),'msedge')
 } finally {
   await browser.close()
@@ -127,7 +158,7 @@ try {
 const profile=await mkdtemp(resolve('.work','uia-electron-'))
 try {
   const electron=await _electron.launch({
-    args:[...args,'--enable-features=UiaProvider','--user-data-dir='+profile,resolve('tests/windows-electron.cjs')]
+    args:[...args,'--force-renderer-accessibility=complete','--enable-features=UiaProvider','--user-data-dir='+profile,resolve('tests/windows-electron.cjs')]
   })
   try {
     await exercise(await electron.firstWindow(),'electron')

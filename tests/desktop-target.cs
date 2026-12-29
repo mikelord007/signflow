@@ -40,6 +40,17 @@ internal static class DesktopTargetTests {
         Check(Target.BrowserReplacement("Hello!",5,5," Maya")==null);
         Check(Target.BrowserReplacement("Hello",5,5,"\nMaya")==null);
         Check(Target.BrowserReplacement("Hello\nMaya",6,10,"Kai\nFriday")=="Hello\nKai\nFriday");
+        foreach (var app in new [] {"chrome","msedge","Comet"}) {
+            Check(Target.AddressBox(app,"OmniboxViewViews",true,true));
+            Check(!Target.AddressBox(app,"OmniboxViewViews",false,true));
+            Check(!Target.AddressBox(app,"OmniboxViewViews",true,false));
+            Check(!Target.AddressBox(app,"Textfield",true,true));
+        }
+        Check(!Target.AddressBox("electron","OmniboxViewViews",true,true));
+        Check(Target.AddressReplacement("red fox",4,4,"little ")=="red little fox");
+        Check(Target.AddressReplacement("red fox",0,7,"safe search")=="safe search");
+        Check(Target.AddressReplacement("",0,0,"one\ntwo")==null);
+        Check(Target.AddressReplacement("",0,0,"one\ttwo")==null);
         Check(Target.PreserveFocus(Target.Restore.Waiting,()=>false));
         Check(!Target.PreserveFocus(Target.Restore.Changed,()=>true));
         Check(!Target.PreserveFocus(Target.Restore.Ready,()=>false));
