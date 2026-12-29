@@ -8,7 +8,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Automation;
-using System.Windows.Automation.Text;
+using Endpoint=UIA.TextPatternRangeEndpoint;
 using System.Threading.Tasks;
 
 internal sealed class Target {
@@ -72,7 +72,7 @@ internal sealed class Target {
     string title, value, name, automationId, labelName, labelId, placement;
     int[] identity, document;
     string help, className;
-    ValuePattern setter; // Only for verified plain Chromium Edit elements.
+    UIA.IUIAutomationValuePattern setter; // Only for verified plain Chromium Edit elements.
 
     static IntPtr Focus(IntPtr top, out uint pid) {
         var gui = new GuiThread {size=Marshal.SizeOf(typeof(GuiThread))};
@@ -148,15 +148,21 @@ internal sealed class Target {
     static void GuardLog(string milestone) { Console.Error.WriteLine("Guard: "+milestone); }
     bool ReadBrowser(AutomationElement e) {
         GuardLog("browser: chrome="+(e.Current.FrameworkId=="Chrome")+" edit="+(e.Current.ControlType==ControlType.Edit));
-        object writable, readable;
-        if (!InDocument(e) || !e.TryGetCurrentPattern(ValuePattern.Pattern,out writable) ||
-            !e.TryGetCurrentPattern(TextPattern.Pattern,out readable)) return false;
-        GuardLog("doc, patterns found");
-        setter=(ValuePattern)writable;
-        if (setter.Current.IsReadOnly) return false;
-        value=setter.Current.Value;
+        if (!InDocument(e)) return false;
+        // Use native UIA for range and value operations. Framework text
+        // selection handles can become invalid on Chromium-backed edits.
+        // Confirm this second client still sees the *same* Edit element.
+        var client=(UIA.IUIAutomation)new UIA.CUIAutomation();
+        var edit=client.GetFocusedElement();
+        if (edit.CurrentProcessId!=pid || edit.CurrentHasKeyboardFocus==0 ||
+            edit.CurrentIsPassword!=0 || edit.CurrentIsEnabled==0 || edit.CurrentIsOffscreen!=0 ||
+            edit.CurrentControlType!=ControlType.Edit.Id || !identity.SequenceEqual(edit.GetRuntimeId().Cast<int>())) return false;
+        GuardLog("matched COM focus");
+        setter=(UIA.IUIAutomationValuePattern)edit.GetCurrentPattern(ValuePattern.Pattern.Id);
+        var text=(UIA.IUIAutomationTextPattern)edit.GetCurrentPattern(TextPattern.Pattern.Id);
+        if (setter==null || setter.CurrentIsReadOnly!=0 || text==null) return false;
+        value=setter.CurrentValue;
         if (value==null || value.Length>MaxField) return false;
-        var text=(TextPattern)readable;
         var doc=text.DocumentRange;
         if (doc.GetChildren().Length!=0) return false;
         // SetValue replaces the complete plain value. Never flatten a
@@ -164,25 +170,25 @@ internal sealed class Target {
         foreach (var attr in new [] { TextPattern.FontNameAttribute, TextPattern.FontSizeAttribute,
                 TextPattern.FontWeightAttribute, TextPattern.IsItalicAttribute, TextPattern.UnderlineStyleAttribute,
                 TextPattern.ForegroundColorAttribute, TextPattern.BackgroundColorAttribute }) {
-            if (doc.GetAttributeValue(attr)==TextPattern.MixedAttributeValue) return false;
+            if (Object.ReferenceEquals(doc.GetAttributeValue(attr.Id),client.ReservedMixedAttributeValue)) return false;
         }
         GuardLog("uniform");
         // Use separate document ranges for the prefix and suffix. Mutating
         // their endpoints does not change the application's selection.
         var ranges=text.GetSelection();
         if (ranges.Length!=1) return false;
-        var selection=ranges[0];
+        var selection=ranges.GetElement(0);
         string selected=selection.GetText(-1) ?? "";
         GuardLog("selected="+selected.Length);
         string full=text.DocumentRange.GetText(-1) ?? "";
         GuardLog("doc="+full.Length+" value="+value.Length);
         if (full!=value) return false;
         var left=text.DocumentRange;
-        left.MoveEndpointByRange(TextPatternRangeEndpoint.End,selection,TextPatternRangeEndpoint.Start);
+        left.MoveEndpointByRange(Endpoint.TextPatternRangeEndpoint_End,selection,Endpoint.TextPatternRangeEndpoint_Start);
         string prefix=left.GetText(-1) ?? "";
         GuardLog("prefix="+prefix.Length);
         var right=text.DocumentRange;
-        right.MoveEndpointByRange(TextPatternRangeEndpoint.Start,selection,TextPatternRangeEndpoint.End);
+        right.MoveEndpointByRange(Endpoint.TextPatternRangeEndpoint_Start,selection,Endpoint.TextPatternRangeEndpoint_End);
         string suffix=right.GetText(-1) ?? "";
         GuardLog("suffix="+suffix.Length);
         if (!Partition(value,full,prefix,selected,suffix)) return false;
@@ -312,7 +318,7 @@ internal sealed class Target {
         if (setter!=null) {
             text=Regex.Replace(text,@"\r\n?|\n",value.Contains("\r\n") ? "\r\n" : "\n");
             expected=BrowserReplacement(value,start,end,text);
-            if (expected==null || current.setter.Current.IsReadOnly || current.setter.Current.Value!=value ||
+            if (expected==null || current.setter.CurrentIsReadOnly!=0 || current.setter.CurrentValue!=value ||
                 !StillFocused(ownPid)) return false;
             current.setter.SetValue(expected);
         } else {

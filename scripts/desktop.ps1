@@ -53,7 +53,18 @@ foreach ($file in 'guard.cjs','shortcuts.cjs','local-proxy.cjs','main.cjs','prel
 }
 $common = @('/nologo','/platform:x64','/target:exe','/optimize+',"/r:$fw\WPF\WindowsBase.dll",
             "/r:$fw\WPF\UIAutomationClient.dll","/r:$fw\WPF\UIAutomationTypes.dll")
-$targetOptions = @()
+# Embed the OS-provided native UI Automation interfaces. No interop assembly
+# or SDK is needed on the install machine.
+$importer = Get-Command tlbimp.exe -CommandType Application -ErrorAction SilentlyContinue
+if (!$importer) {
+    $importer = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft SDKs\Windows" -Filter tlbimp.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -Last 1
+}
+if (!$importer) { throw 'Install the Windows SDK .NET Framework tools (Tlbimp.exe) to build the Windows adapter.' }
+$tool = if ($importer.Source) { $importer.Source } else { $importer.FullName }
+$interop = Join-Path $work 'uia.dll'
+& $tool "$env:WINDIR\System32\UIAutomationCore.dll" /namespace:UIA "/out:$interop" /silent
+if ($LASTEXITCODE -ne 0) { throw 'Could not import Windows UI Automation interfaces.' }
+$targetOptions = @("/link:$interop")
 if ($Smoke -and $SkipInstaller) { $targetOptions += '/define:TARGET_TEST' }
 & "$fw\csc.exe" @common @targetOptions "/out:$appDir\SignFlowTarget.exe" "$src\Target.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile native field adapter.' }
@@ -63,7 +74,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not compile Caps Lock shortcut.' }
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile Caps Lock tests.' }
 & "$work\CapsTest.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Caps Lock shortcut tests failed.' }
-& "$fw\csc.exe" @common /r:System.Windows.Forms.dll "/out:$work\DesktopTest.exe" /main:DesktopTargetTests "$src\Target.cs" "$root\tests\desktop-target.cs"
+& "$fw\csc.exe" @common "/link:$interop" /r:System.Windows.Forms.dll "/out:$work\DesktopTest.exe" /main:DesktopTargetTests "$src\Target.cs" "$root\tests\desktop-target.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile native tests.' }
 & "$work\DesktopTest.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Desktop guard tests failed.' }
