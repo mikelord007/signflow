@@ -18,6 +18,15 @@ class FormsFixture {
         Check(GetForegroundWindow()==form.Handle && GetFocus()==field.Handle && field.Focused,
             "Expected the fixture control to retain keyboard focus.");
     }
+    // Count the native write itself. A multiline control can send several
+    // change notifications while handling a single replacement.
+    sealed class WriteCounter : NativeWindow {
+        public int Writes;
+        protected override void WndProc(ref Message m) {
+            if(m.Msg==0xC2)Writes++; // EM_REPLACESEL
+            base.WndProc(ref m);
+        }
+    }
     static async Task Exercise(Form form,TextBoxBase field,string[] args) {
         const string initial="Hello Maya!";
         field.Text=initial;
@@ -26,8 +35,9 @@ class FormsFixture {
         await Task.Delay(200);
         Focused(form,field);
         Check(field.SelectedText=="Maya","Incorrect initial selection.");
-        int changes=0,keys=0;
-        field.TextChanged+=(s,e)=>changes++;
+        var counter=new WriteCounter();
+        counter.AssignHandle(field.Handle);
+        int keys=0;
         field.KeyDown+=(s,e)=>keys++;
         using(var helper=Process.Start(new ProcessStartInfo(args[0],args[1]) {
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true
@@ -39,7 +49,7 @@ class FormsFixture {
                 Check(label!=null && label.Split('\t')[0]=="SignFlowFormsFixture - text field - replace 4 characters",
                     "The helper did not identify the fixture selection.");
                 Focused(form,field);
-                Check(field.Text==initial && field.SelectedText=="Maya" && changes==0,"Selection changed before insertion.");
+                Check(field.Text==initial && field.SelectedText=="Maya" && counter.Writes==0,"Selection changed before insertion.");
                 string draft=field.Multiline ? "Kai\nFriday" : "Kai";
                 helper.StandardInput.WriteLine(Convert.ToBase64String(Encoding.UTF8.GetBytes(draft)));
                 helper.StandardInput.Close();
@@ -47,12 +57,13 @@ class FormsFixture {
                 Focused(form,field);
                 string newline=field is RichTextBox ? "\n" : "\r\n";
                 Check(field.Text=="Hello "+draft.Replace("\n",newline)+"!","Unexpected replacement or surrounding text.");
-                Check(changes==1 && keys==0,"Expected exactly one text change and no keyboard events.");
+                Check(counter.Writes==1 && keys==0,"Expected exactly one native replacement and no keyboard events.");
                 Check(field.CanUndo,"Expected an undoable replacement.");
                 field.Undo();
                 Check(field.Text==initial,"Undo did not restore the original text.");
                 Console.WriteLine("Verified one focused replacement and Undo in "+field.Name+".");
             } finally {
+                counter.ReleaseHandle();
                 if(!helper.HasExited)helper.Kill();
             }
         }

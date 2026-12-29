@@ -25,7 +25,7 @@ function Motion({stream,live,video}:{stream?:MediaStream,live?:Live,video:React.
     canvas.height=12
     const ctx=canvas.getContext('2d',{willReadFrequently:true})
     let previous:Uint8ClampedArray|undefined
-    let frames=-1,last=performance.now()
+    let frames=-1,last=performance.now(),amount=0
     const timer=setInterval(()=>{
       const n=el.getVideoPlaybackQuality?.().totalVideoFrames
       if(n!==frames){frames=n;last=performance.now()}
@@ -42,7 +42,10 @@ function Motion({stream,live,video}:{stream?:MediaStream,live?:Live,video:React.
         // brightness variations. This is feedback, never a signing gate.
         let moved=0
         for(let i=1;i<data.length;i+=4)if(Math.abs(previous[i]-data[i])>12)moved++
-        const amount=Math.min(1,moved/(count*12*.18))
+        // Fast attack and gentle decay keep short movements visible even
+        // when the preview is hidden or the compositor misses a frame.
+        amount=Math.max(amount*.62,Math.min(1,moved/(count*12*.18)))
+        if(amount<.025)amount=0
         hand.current.style.setProperty('--movement',String(amount))
       }
       previous=data

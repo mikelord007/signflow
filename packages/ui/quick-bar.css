@@ -78,7 +78,7 @@ button.quickHide svg.lucide{width:13px;height:13px}
   @keyframes processingSpin{to{transform:rotate(1turn)}}
   .quickSpiral{animation:processingSpin .85s linear infinite}
   .quickHand .quickMarks{
-    opacity:var(--movement,0);transition:opacity .18s ease-out,transform .2s ease-out;
+    opacity:var(--movement,0);transition:transform .2s ease-out;
     transform:scale(calc(.86 + .14 * var(--movement,0)))
   }
   .quickHand svg.lucide{
