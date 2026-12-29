@@ -1,3 +1,5 @@
+import {startFraming,full,type Crop} from './framing.ts'
+
 // The caller owns the camera. This borrows only its video track and keeps
 // an ordered VP8 queue in memory until the admitted call can consume it.
 export interface QuickCapture {
@@ -16,7 +18,7 @@ const maxBytes=32*1024*1024
 const fps=30
 const seconds=45
 
-export function quickCapture(stream:MediaStream,ready:()=>void,fail:()=>void):QuickCapture|undefined {
+export function quickCapture(stream:MediaStream,ready:()=>void,fail:()=>void,showCrop?:(crop:Crop)=>void):QuickCapture|undefined {
   const Processor=(globalThis as {MediaStreamTrackProcessor?:Processor}).MediaStreamTrackProcessor
   if(!Processor||typeof VideoEncoder==='undefined'||typeof VideoDecoder==='undefined'||
     typeof document==='undefined')return
@@ -28,6 +30,8 @@ export function quickCapture(stream:MediaStream,ready:()=>void,fail:()=>void):Qu
   let output:CanvasCaptureMediaStreamTrack|undefined
   const canvas=document.createElement('canvas')
   let ctx:CanvasRenderingContext2D
+  let framing:ReturnType<typeof startFraming>
+  let scaled:CanvasRenderingContext2D|null=null
   const chunks:EncodedVideoChunk[]=[]
   const pending:number[]=[]
   let bytes=0,frames=0,first=0,next=0
@@ -40,6 +44,10 @@ export function quickCapture(stream:MediaStream,ready:()=>void,fail:()=>void):Qu
 
   function stopInput(){
     clearTimeout(inputTimer)
+    framing?.close()
+    framing=undefined
+    if(scaled)scaled.canvas.width=0
+    scaled=null
     void reader?.cancel().catch(()=>{})
     reader=undefined
   }
@@ -128,6 +136,27 @@ export function quickCapture(stream:MediaStream,ready:()=>void,fail:()=>void):Qu
     if(chunk.timestamp===first)ready()
     pump()
   }
+  // Reframe the camera pixels before the 640 x 480 buffer. The queued
+  // frames then retain the signing space as it was at capture time.
+  function encode(value:VideoFrame){
+    let cropped:VideoFrame|undefined
+    if(framing&&scaled){
+      try{
+        const {x,y,span}=framing.measure(value)
+        if(span<1){
+          const {displayWidth:w,displayHeight:h}=value
+          scaled.drawImage(value,x*w,y*h,span*w,span*h,0,0,canvas.width,canvas.height)
+          cropped=new VideoFrame(scaled.canvas,{timestamp:value.timestamp})
+        }
+      }catch{
+        framing.close()
+        framing=undefined
+        showCrop?.(full)
+      }
+    }
+    try{encoder!.encode(cropped??value,{keyFrame:frames%60===0})}
+    finally{cropped?.close()}
+  }
   async function intake(){
     while(!stopped&&!finishing){
       const {value,done}=await reader!.read()
@@ -145,7 +174,7 @@ export function quickCapture(stream:MediaStream,ready:()=>void,fail:()=>void):Qu
         next=Math.max(next+1e6/fps,elapsed+25000)
         if(pending.length>=12)return failed()
         pending.push(value.timestamp)
-        encoder!.encode(value,{keyFrame:frames%60===0})
+        encode(value)
         frames++
         clearTimeout(inputTimer)
         inputTimer=window.setTimeout(failed,8000)
@@ -169,6 +198,14 @@ export function quickCapture(stream:MediaStream,ready:()=>void,fail:()=>void):Qu
       framerate:fps,bitrate:3500000,latencyMode:'realtime'})
     decoder=new VideoDecoder({output:decoded,error:failed})
     decoder.configure({codec:'vp8',optimizeForLatency:true})
+    if(showCrop){
+      try{
+        const surface=document.createElement('canvas')
+        surface.width=canvas.width;surface.height=canvas.height
+        scaled=surface.getContext('2d',{alpha:false})
+        if(scaled)framing=startFraming(canvas.width,canvas.height,showCrop)
+      }catch{ /* Keep using the original frame when a worker is unavailable. */ }
+    }
     reader=new Processor({track:camera,maxBufferSize:4}).readable.getReader()
     inputTimer=window.setTimeout(failed,8000)
     void intake().catch(failed)

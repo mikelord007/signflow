@@ -81,6 +81,36 @@ test('the server fixes model settings and exposes only one-use material', async 
   assert.deepEqual(data,{secret:'temporary',ice,lease:data.lease})
 })
 
+test('only an authenticated local start accepts the desktop model header, before reserving a take',async t=>{
+  const local='app://signflow'
+  const {post,calls}=await setup(t,{SIGNFLOW_ORIGIN:local,SIGNFLOW_LOCAL_ONLY:'yes',SIGNFLOW_TAKES:5})
+  const start=(model,token=access,path='/api/session')=>post(token,path,{headers:{
+    Origin:local,...(model===undefined?{}:{'X-SignFlow-Model':model})
+  }})
+  const gaze='iris.5.gaze'
+  for(const bad of ['', 'gaze','iris.5.GAZE','iris.5.view,iris.5.gaze','slr.4.md','{"fps":60}'])
+    await expectError(start(bad),400,'invalid_request')
+  for(const token of [judge,'wrong'])await expectError(start(gaze,token),401,'access')
+  await expectError(start(gaze,access,'/api/local/status'),400,'invalid_request')
+  assert.equal(calls.length,0)
+  for(const model of ['iris.5.glimpse','iris.5.glance','iris.5.view',gaze,undefined]){
+    const response=await start(model)
+    assert.equal(response.status,200)
+    const body=await response.json()
+    assert.deepEqual(body,{secret:'temporary',ice,lease:body.lease,...(model?{model}:{})})
+    assert.deepEqual(JSON.parse(calls.at(-1).body),{session:{modalities:['slr'],
+      slr:{model:model??'iris.5.view',fps:30,interim:{model:'iris.5.glimpse',rate_hz:3}}}})
+    await expectError(start(gaze,body.lease,'/api/session/release'),400,'invalid_request')
+    assert.equal((await start(undefined,body.lease,'/api/session/release')).status,204)
+  }
+  await expectError(start(gaze),429,'budget')
+  assert.equal(calls.length,5)
+  const web=await setup(t)
+  for(const token of [access,judge])
+    await expectError(web.post(token,undefined,{headers:{'X-SignFlow-Model':gaze}}),400,'invalid_request')
+  assert.equal(web.calls.length,0)
+})
+
 test('missing key, unconfirmed provider cap, or invalid allowance never contacts provider', async t => {
   for (const config of [{SIGN_SPEAK_API_KEY:''},{SIGNFLOW_PROVIDER_CAP_CONFIRMED:'no'}]) {
     const {post,calls} = await setup(t,config)

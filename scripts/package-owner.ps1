@@ -4,7 +4,7 @@ $root = (Resolve-Path "$PSScriptRoot/..").Path
 $version = (Get-Content "$root/package.json" -Raw | ConvertFrom-Json).version
 $dest = Join-Path $root "release/SignFlow-$version-Owner-Setup.zip"
 New-Item -Type Directory -Path "$root/release" -Force | Out-Null
-$files = @('apps/signing/Start Setup.cmd','apps/api/mint.mjs','apps/signing/wrangler.jsonc',
+$files = @('apps/signing/Start Setup.cmd','apps/signing/Update Models.cmd','apps/api/mint.mjs','apps/signing/wrangler.jsonc',
   'apps/signing/package.json','apps/signing/package-lock.json','apps/signing/worker.mjs',
   'apps/signing/owner.mjs','docs/shared-signing.md')
 $stream = [IO.File]::Create($dest)
@@ -16,7 +16,7 @@ try {
         if ($body -match 's8k_(sk|ak)_|-----BEGIN [A-Z ]*PRIVATE KEY|Bearer [a-zA-Z0-9_-]{16,}|SIGN_SPEAK_API_KEY\s*[:=]\s*[''"]') {
             throw "Unexpected secret marker in $name"
         }
-        $path = if ($name.EndsWith('.cmd')) { 'Start Setup.cmd' } else { $name }
+        $path = if ($name.EndsWith('.cmd')) { [IO.Path]::GetFileName($name) } else { $name }
         $entry = $zip.CreateEntry($path)
         $output = $entry.Open()
         try {

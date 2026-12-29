@@ -109,6 +109,7 @@ test('anonymous status and starts require confirmed provider limits, a key and a
   }
   const status=await f.post('status')
   assert.equal(status.status,200)
+  assert.equal(status.headers.get('X-SignFlow-Models'),'iris.5.glimpse,iris.5.glance,iris.5.view,iris.5.gaze')
   assert.deepEqual(await status.json(),{remaining:null})
   assert.equal(f.outbound.length,0)
   assert.equal(f.db.prepare('SELECT used FROM account').get().used,0)
@@ -126,6 +127,31 @@ test('rejects invalid desktop requests before reaching shared storage or the pro
   ])await failure(f.post(path,options),403,'access')
   assert.equal(f.internal.length,0)
   assert.equal(f.outbound.length,0)
+})
+
+test('only session starts can select an exact desktop model and bad choices never reserve capacity',async t=>{
+  const f=fixture(t,{SIGNFLOW_TAKES:'5'})
+  const select=model=>({'X-SignFlow-Model':model})
+  for(const bad of ['', 'glance','iris.5.View','iris.5.gaze, iris.5.view','slr.4.md','{"fps":60}'])
+    await failure(f.post('session',{headers:select(bad)}),400,'invalid_request')
+  await failure(f.post('status',{headers:select('iris.5.view')}),400,'invalid_request')
+  await failure(f.post('session/release',{headers:{Authorization:'Bearer '+randomUUID(),...select('iris.5.glance')}}),400,'invalid_request')
+  assert.equal(f.internal.length,0)
+  assert.equal(f.outbound.length,0)
+  const models=['iris.5.glimpse','iris.5.glance','iris.5.view','iris.5.gaze']
+  await Promise.all(models.map(async model=>{
+    const response=await f.post('session',{headers:select(model)})
+    assert.equal(response.status,200)
+    const body=await response.json()
+    assert.deepEqual(body,{secret:body.secret,lease:body.lease,ice:[relay],model})
+    const index=Number(body.secret.slice('one-use-'.length))-1
+    assert.deepEqual(JSON.parse(f.outbound[index].body),{session:{modalities:['slr'],
+      slr:{model,fps:30,interim:{model:'iris.5.glimpse',rate_hz:3}}}})
+  }))
+  await take(f.post())
+  assert.equal(JSON.parse(f.outbound.at(-1).body).session.slr.model,'iris.5.view')
+  await failure(f.post(),429,'budget')
+  assert.equal(f.outbound.length,5)
 })
 
 test('two app instances share capacity without login and release only their own current leases',async t=>{
@@ -165,7 +191,7 @@ test('two app instances share capacity without login and release only their own 
     assert.equal(call.redirect,'error')
     assert.deepEqual(call.headers,{Authorization:'Bearer '+key,'Content-Type':'application/json'})
     assert.deepEqual(JSON.parse(call.body),{session:{modalities:['slr'],
-      slr:{model:'iris.5.glance',interim:{model:'iris.5.glimpse',rate_hz:3},fps:30}}})
+      slr:{model:'iris.5.view',interim:{model:'iris.5.glimpse',rate_hz:3},fps:30}}})
   }
 })
 

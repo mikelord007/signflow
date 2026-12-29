@@ -1,4 +1,6 @@
 export const session={modalities:['slr'],slr:{model:'iris.5.glance',interim:{model:'iris.5.glimpse',rate_hz:3},fps:30}}
+export const desktopModels=Object.freeze(['iris.5.glimpse','iris.5.glance','iris.5.view','iris.5.gaze'])
+export const desktopDefault='iris.5.view'
 
 // Do not forward the provider's full payload to the client.
 function sessionMaterial(data){
@@ -16,15 +18,17 @@ function sessionMaterial(data){
   return {secret,ice}
 }
 
-// Both the private broker and the anonymous desktop service issue only a
-// fixed recognition session. Never accept upstream settings from the caller.
-export async function mint(key,request=fetch){
+// Only the final recognition model can vary. Build a separate payload for
+// each call so concurrent desktop sessions cannot change another selection.
+export async function mint(key,request=fetch,model=session.slr.model){
+  if(!desktopModels.includes(model))return {status:400,error:'invalid_request'}
+  const settings={...session,slr:{...session.slr,model}}
   const failure=(status,{error})=>({status,error})
   try{
     const upstream=await request('https://api.sign-speak.com/v1/realtime/client_secrets',{
       method:'POST',signal:AbortSignal.timeout(12000),redirect:'error',
       headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
-      body:JSON.stringify({session})
+      body:JSON.stringify({session:settings})
     })
     const data=await upstream.json().catch(()=>null)
     if(!upstream.ok){

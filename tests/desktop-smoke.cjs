@@ -30,7 +30,7 @@ app.whenReady().then(async () => {
   const wc = panel.webContents
   let issue
   wc.on('render-process-gone', (event, details) => { issue = details })
-  for (const file of ['index.html','style.css','app.js','inter.woff2']) {
+  for (const file of ['index.html','style.css','app.js','framing.js','inter.woff2']) {
     const response = await wc.session.fetch(new URL(file, page).href)
     assert(response.ok && (await response.arrayBuffer()).byteLength, 'Asset missing ' + file)
   }
@@ -62,6 +62,22 @@ app.whenReady().then(async () => {
       css: document.styleSheets.length
     }
   } + ")()")
+  const detected=await wc.executeJavaScript(`new Promise((done,fail)=>{
+    const worker=new Worker('./framing.js')
+    worker.onerror=()=>fail(new Error('Framing worker failed to start'))
+    worker.onmessage=event=>{worker.terminate();done(event.data.length)}
+    worker.postMessage({pixels:new Uint8Array(192*144),width:192,height:144})
+  })`)
+  assert.equal(detected,0)
+  assert.equal(await wc.executeJavaScript('window.platform.signingModel()'),'iris.5.view')
+  assert.equal(await wc.executeJavaScript('window.platform.effectiveModel()'),'')
+  for(const model of ['iris.5.gaze','iris.5.glimpse','iris.5.glance','iris.5.view']){
+    assert.equal(await wc.executeJavaScript('window.platform.signingModel("'+model+'")'),model)
+    assert.equal(await wc.executeJavaScript('window.platform.signingModel()'),model)
+  }
+  assert.equal(await wc.executeJavaScript('window.platform.autoFrame()'),true)
+  assert.equal(await wc.executeJavaScript('window.platform.autoFrame(false)'),false)
+  assert.equal(await wc.executeJavaScript('window.platform.autoFrame(true)'),true)
   assert.equal(result.origin, 'app://signflow')
   assert.equal(result.platform, 'Windows')
   assert(result.noNode && !result.target && !result.insert && result.controls > 0 && result.css > 0, JSON.stringify(result))

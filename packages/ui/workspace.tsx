@@ -85,10 +85,67 @@ function LiveSetup({app,pending,saved}:{app:Platform}&SetupNotice){
   </section>
 }
 
+const signingModels=[
+  {id:'iris.5.glimpse',name:'Glimpse',benefit:'fastest'},
+  {id:'iris.5.glance',name:'Glance',benefit:'balanced'},
+  {id:'iris.5.view',name:'View',benefit:'short messages (default)'},
+  {id:'iris.5.gaze',name:'Gaze',benefit:'long clips'}
+]
+function SigningModel({app}:{app:Platform}){
+  const [saved,setSaved]=useState('')
+  const [last,setLast]=useState('')
+  const [pending,setPending]=useState('')
+  const [error,setError]=useState('')
+  const requested=useRef('')
+  useEffect(()=>{
+    let active=true
+    void app.signingModel!().then(id=>{
+      if(!signingModels.some(model=>model.id===id))throw Error()
+      if(active)setSaved(id)
+    }).catch(()=>{if(active)setError('Couldn’t load your signing model. Reopen Settings to try again.')})
+    void app.effectiveModel?.().then(id=>{if(active)setLast(id)}).catch(()=>{})
+    return ()=>{active=false}
+  },[app])
+  async function choose(id:string){
+    setError('')
+    setPending(id)
+    // Keep keyboard navigation responsive while a preference is being saved.
+    // Only the most recent choice needs to follow an in-flight write.
+    if(requested.current){requested.current=id;return}
+    requested.current=id
+    while(requested.current){
+      const choice=requested.current
+      try{
+        if(await app.signingModel!(choice)!==choice)throw Error()
+        setSaved(choice)
+      }catch{
+        if(choice===requested.current)setError('Couldn’t save this model. Try again.')
+      }
+      if(choice===requested.current)requested.current=''
+    }
+    setPending('')
+  }
+  const previous=signingModels.find(model=>model.id===last)
+  return <section className="signingModel" aria-labelledby="modelTitle">
+    <h3 id="modelTitle">Signing model</h3>
+    {saved&&<>
+      <select aria-labelledby="modelTitle" aria-describedby="modelHint modelStatus" value={pending||saved}
+        onChange={e=>void choose(e.target.value)}>
+        {signingModels.map(model=><option key={model.id} value={model.id}>{model.name} · {model.benefit}</option>)}
+      </select>
+      <p id="modelHint">In tests, View scored best on short messages and Gaze on long clips.
+        Your choice applies to the next session in the editor or signing bar.</p>
+    </>}
+    <p id="modelStatus" role="status">{error||(!saved?'Loading models…':pending?'Saving…':
+      last&&last!==saved?'Last session used '+(previous?.name||'a different model')+'.':'')}</p>
+  </section>
+}
+
 function Settings({app,current,update,close,pending,saved}:{app:Platform,current:string,update:(v:string)=>void,close:()=>void}&SetupNotice){
   const [keys,setKeys]=useState('')
   const [automatic,setAuto]=useState<boolean>()
   const [preview,setPreview]=useState<boolean>()
+  const [autoFrame,setAutoFrame]=useState<boolean>()
   const [sounds,setSounds]=useState<boolean>()
   const [dismissSeconds,setDismissSeconds]=useState<number>()
   const [usage,setUsage]=useState('')
@@ -99,6 +156,10 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
     if(app.preview){
       setPreview(undefined)
       void app.preview().then(setPreview).catch(()=>notify('Couldn’t read your preview setting.'))
+    }
+    if(app.autoFrame){
+      setAutoFrame(undefined)
+      void app.autoFrame().then(setAutoFrame).catch(()=>notify('Couldn’t read your framing setting.'))
     }
     if(app.dismissSeconds){
       setDismissSeconds(undefined)
@@ -133,6 +194,7 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
       <div className="sectionTitle"><h2 id="settingsTitle">Settings &amp; privacy</h2>
         <IconButton label="Close settings" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
       {app.liveSetup&&<LiveSetup app={app} pending={pending} saved={saved}/>}
+      {app.name==='Windows'&&app.signingModel&&!pending&&<SigningModel app={app}/>}
       {app.shortcut&&<section><h3>Quick signing</h3>
         <p>{current==='Double Caps Lock'?'Tap Caps Lock twice or press Ctrl + Shift + Space':current?'Press '+current:'Use your shortcut'} to open the signing bar. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Repeating while you wait cancels. You can also cancel with × or Escape.</p>
         <p>Sign when the bar turns green. While connecting, SignFlow holds video in memory and sends it in order once connected.</p>
@@ -148,6 +210,15 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
                 catch{notify('Couldn’t save your preview setting.')}
               }}/>Show my camera preview while signing</label>
           <p id="previewHint">The preview stays on until you choose Hide. Turn it back on here.</p>
+        </>}
+        {app.autoFrame&&<>
+          <label className="autoChoice">
+            <input type="checkbox" aria-describedby="framingHint" disabled={autoFrame===undefined} checked={!!autoFrame}
+              onChange={async e=>{
+                try{setAutoFrame(await app.autoFrame!(e.target.checked))}
+                catch{notify('Couldn’t save your framing setting.')}
+              }}/>Automatically frame me while signing</label>
+          <p id="framingHint">When SignFlow detects a signer, it adjusts the view to keep their face and hands in frame.</p>
         </>}
         {app.sounds&&<label className="autoChoice">
           <input type="checkbox" disabled={sounds===undefined} checked={!!sounds} onChange={async e=>{

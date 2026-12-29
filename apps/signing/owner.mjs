@@ -38,6 +38,7 @@ export function workerAddress(lines){
 function wrangler(args,options={}){
   const result=spawnSync(process.execPath,[cli,...args],{cwd,env,stdio:'inherit',...options})
   if(result.status!==0)throw Error()
+  return result.stdout
 }
 function findSettings(){
   if(process.platform!=='win32'||!process.env.LOCALAPPDATA)return
@@ -48,10 +49,81 @@ function findSettings(){
   const file=join(result.stdout.trim(),'.env')
   if(existsSync(file))return file
 }
-export async function ready(url,request=fetch){
+export async function ready(url,request=fetch,models=false){
   const result=await request(url+'/desktop/status',{method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
     headers:{Origin:'app://signflow','X-SignFlow-Client':randomUUID()}})
-  return result.status===200&&(await result.json()).remaining===null
+  if(result.status!==200||(await result.json()).remaining!==null)return false
+  if(!models)return true
+  const names=result.headers.get('X-SignFlow-Models')?.split(',').map(value=>value.trim())
+  return names?.length===4&&['glimpse','glance','view','gaze'].every(name=>names.includes('iris.5.'+name))
+}
+
+const existing='https://signflow-signing.signflow.workers.dev'
+class UpdateError extends Error{}
+
+// Only the existing owner's account may receive this update. The public
+// health check alone cannot prove that Wrangler controls that subdomain.
+export async function updateModels({run=wrangler,request=fetch,sleep=delay}={}){
+  let failure='Sign in to Cloudflare with the account that owns '+existing+'.'
+  const read=(args,settings=env)=>JSON.parse(run(args,{env:settings,encoding:'utf8',
+    stdio:['ignore','pipe','ignore'],timeout:30000}))
+  try{
+    let user
+    try{user=read(['whoami','--json'])}catch{}
+    if(!user?.loggedIn){
+      run(['login'])
+      user=read(['whoami','--json'])
+    }
+    if(!user?.loggedIn)throw Error()
+    // Pipe Wrangler's short-lived login privately. Only Cloudflare's fixed
+    // management API receives it, never the Worker or a redirected host.
+    const auth=read(['auth','token','--json'])
+    if(auth.type!=='oauth'||!auth.token)throw Error()
+    async function inspect(id,path){
+      const response=await request('https://api.cloudflare.com/client/v4/accounts/'+id+'/workers/'+path,{
+        method:'GET',redirect:'error',signal:AbortSignal.timeout(10000),
+        headers:{Authorization:'Bearer '+auth.token}
+      })
+      if(!response.ok)throw Error()
+      const body=await response.json()
+      if(!body.success)throw Error()
+      return body.result
+    }
+    failure='Cannot verify ownership of '+existing+'. Check the Cloudflare login and Worker permissions. Nothing was deployed.'
+    let account
+    for(const {id} of user.accounts){
+      if(!/^[0-9a-f]{32}$/.test(id))continue
+      const domain=await inspect(id,'subdomain').catch(()=>null)
+      if(domain?.subdomain==='signflow'){account=id;break}
+    }
+    if(!account||!(await inspect(account,'scripts/signflow-signing/subdomain')).enabled)throw Error()
+    const settings={...env,CLOUDFLARE_ACCOUNT_ID:account}
+    const target=['--config','wrangler.jsonc','--name','signflow-signing']
+    failure='The existing signing secrets could not be verified. Check Cloudflare Workers settings. Nothing was deployed.'
+    const list=read(['secret','list','--format','json',...target],settings)
+    if(!['SIGN_SPEAK_API_KEY','SIGNFLOW_PROVIDER_CAP_CONFIRMED','SIGNFLOW_TAKES']
+      .every(name=>list.some(item=>item.name===name)))throw Error()
+    failure='The existing ledger or bindings do not match this update. Nothing was deployed.'
+    const bindings=await inspect(account,'scripts/signflow-signing/bindings')
+    const ledger=bindings.find(b=>b.name==='LEDGER')
+    if(ledger?.type!=='durable_object_namespace'||ledger.class_name!=='SigningLedger'||
+      (ledger.script_name&&ledger.script_name!=='signflow-signing')||
+      bindings.some(b=>b!==ledger&&!['secret_text','secret_key','plain_text','json'].includes(b.type)))throw Error()
+    failure='The existing signing service is not ready. No deployment was attempted.'
+    if(!await ready(existing,request))throw Error()
+    failure='Cloudflare deployment could not be confirmed. Check the deployment history for '+existing+'.'
+    const report=join(cwd,'deploy-'+randomUUID()+'.log')
+    try{
+      run(['deploy',...target,'--keep-vars'],{env:{...settings,WRANGLER_OUTPUT_FILE_PATH:report}})
+      if(workerAddress(readFileSync(report,'utf8'))!==existing)throw Error()
+    }finally{rmSync(report,{force:true})}
+    failure='Cloudflare accepted the deployment but the four models could not be verified. Check '+existing+' in Workers & Pages.'
+    for(let i=0;i<12;i++){
+      if(await ready(existing,request,true).catch(()=>false))return existing
+      if(i<11)await sleep(3000)
+    }
+  }catch{ /* Keep private command output and API responses out of errors. */ }
+  throw new UpdateError(failure)
 }
 
 // Cloudflare maps Windows ARM64 to the x64 workerd executable via Windows 11
@@ -81,6 +153,12 @@ function prepareWindows(){
 
 async function main(){
   prepareWindows()
+  if(process.argv[2]==='--update-models'){
+    console.log('Checking access to '+existing+' and updating its models...')
+    await updateModels()
+    console.log('Update verified. Glimpse, Glance, View and Gaze are available. No signing sessions were started.')
+    return
+  }
   if(process.argv[2]==='--check')return wrangler(['deploy','--config','wrangler.jsonc','--dry-run'])
   console.log('SignFlow owner setup\nThis publishes an anonymous signing service named signflow-signing.')
   console.log('Anyone who discovers its address can use your Sign-Speak credits.')
@@ -135,8 +213,9 @@ async function main(){
   process.exitCode=1
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
-  main().catch(()=>{
-    console.error('Setup stopped. Check Cloudflare access and the last successful step before trying again. Do not share your key or settings file.')
+  main().catch(error=>{
+    console.error(error instanceof UpdateError?error.message:
+      'Setup stopped. Check Cloudflare access and the last successful step before trying again. Do not share your key or settings file.')
     process.exitCode=1
   })
 }

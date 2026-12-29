@@ -18,7 +18,7 @@ $fw = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $version = (Get-Content -Raw -LiteralPath "$src\package.json" | ConvertFrom-Json).version
 $out = Join-Path $work "SignFlow-$version-Setup.exe"
 $electron = Join-Path $root 'node_modules\electron'
-foreach ($asset in 'index.html','icon.ico','app.js','style.css','inter.woff2','licenses.txt') {
+foreach ($asset in 'index.html','icon.ico','app.js','framing.js','style.css','inter.woff2','licenses.txt') {
     if (-not (Test-Path -LiteralPath "$built\$asset")) { throw "Missing $asset. Run npm run build first." }
 }
 if ($version -ne (Get-Content -Raw -LiteralPath "$root\package.json" | ConvertFrom-Json).version) {
@@ -129,7 +129,7 @@ foreach ($arch in $architectures) {
     if (Test-Path -LiteralPath "$stage\electron.d.ts") { Remove-Item -LiteralPath "$stage\electron.d.ts" }
     New-Item -ItemType Directory -Path $appDir | Out-Null
     Copy-Item -LiteralPath "$work\signing-origin.txt" -Destination $appDir
-    foreach ($asset in 'index.html','icon.ico','app.js','style.css','inter.woff2','licenses.txt') {
+    foreach ($asset in 'index.html','icon.ico','app.js','framing.js','style.css','inter.woff2','licenses.txt') {
         Copy-Item -LiteralPath "$built\$asset" -Destination $appDir
     }
     foreach ($file in 'guard.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','main.cjs','preload.cjs','start.cjs','package.json') {

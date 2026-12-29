@@ -105,7 +105,7 @@ test('shortcut waits for first paint, keeps 150% display caret focus, commits on
   assert(!win.visible&&panel.visible&&!win.focusable)
   assert.equal(await permit(win,'video'),false)
   win.emit('ready-to-show')
-  assert.deepEqual(await ready,{label,autoStart:true,dismissSeconds:5,preview:'always'})
+  assert.deepEqual(await ready,{label,autoStart:true,dismissSeconds:5,preview:'always',autoFrame:true})
   assert.deepEqual(events,['showInactive','hide','invalidate'])
   assert(!win.isFocused()&&!panel.visible)
   assert.equal(await permit(win,'video'),true)
@@ -195,7 +195,7 @@ test('camera may start after paint while field discovery still gates insertion',
   assert(win.loading)
   const ready=invoke(win,'bar-ready')
   win.emit('ready-to-show')
-  assert.deepEqual(await ready,{label:'',autoStart:true,dismissSeconds:5,preview:'always'})
+  assert.deepEqual(await ready,{label:'',autoStart:true,dismissSeconds:5,preview:'always',autoFrame:true})
   assert(win.isVisible())
   assert.equal(await permit(win,'video'),true)
   const destination=invoke(win,'bar-destination')
@@ -395,6 +395,7 @@ test('repeat and cancellation subscriptions isolate IPC and detach stale callbac
     assert.deepEqual(bridge.quickBar.destination('finish'),['signflow:bar-destination','finish'])
     assert.deepEqual(bridge.quickBar.preview('hide'),['signflow:bar-preview','hide'])
     assert.equal(bridge.quickBar.dismissSeconds,undefined)
+    assert.equal(bridge.quickBar.autoFrame,undefined)
     const seen=[]
     const offRepeat=bridge.quickBar.onRepeat((...args)=>seen.push(['repeat',...args]))
     const offCancel=bridge.quickBar.onCancel((...args)=>seen.push(['cancel',...args]))
@@ -424,13 +425,45 @@ async function review(t){
   const win=f.windows.at(-1)
   const ready=f.invoke(win,'bar-ready')
   win.emit('ready-to-show')
-  assert.deepEqual(await ready,{label:'',autoStart:true,dismissSeconds:5,preview:'always'})
+  assert.deepEqual(await ready,{label:'',autoStart:true,dismissSeconds:5,preview:'always',autoFrame:true})
   f.helpers[0].emit('exit',1)
   assert.equal(await f.invoke(win,'bar-destination'),'')
   assert.equal(await f.invoke(win,'bar-pending',true),false)
   await f.invoke(win,'bar-resize',{width:356,height:200})
   return {...f,win}
 }
+
+test('automatic framing defaults on for upgrades and stays independent of camera preview',async t=>{
+  const {panel,open,close,invoke,profile}=fixture(t,undefined,'yes')
+  const file=resolve(profile,'quick-frame.txt')
+  await invoke(panel,'preview',false)
+  assert.equal(await invoke(panel,'auto-frame'),true)
+  assert.equal(await invoke(panel,'auto-frame','no'),true)
+  assert(!existsSync(file))
+  for(const enabled of [false,true]){
+    assert.equal(await invoke(panel,'auto-frame',enabled),enabled)
+    assert.equal(readFileSync(file,'utf8'),enabled?'yes':'no')
+    const {win,ready}=open()
+    win.emit('ready-to-show')
+    const prefs=await ready
+    assert.equal(prefs.autoFrame,enabled)
+    assert.equal(prefs.preview,'off')
+    await assert.rejects(invoke(win,'auto-frame',!enabled),/Unavailable/)
+    assert.equal(await invoke(panel,'auto-frame'),enabled)
+    close(win)
+  }
+})
+
+test('a standby bar picks up a framing opt-out at activation',async t=>{
+  const {panel,windows,invoke,pickTarget,close}=fixture(t,()=>{})
+  const warm=windows.at(-1)
+  const ready=invoke(warm,'bar-ready')
+  warm.emit('ready-to-show')
+  await invoke(panel,'auto-frame',false)
+  pickTarget()
+  assert.equal((await ready).autoFrame,false)
+  close(warm)
+})
 
 test('the compact camera preview stays on across shortcuts until Hide is clicked',async t=>{
   const {panel,profile,open,close,invoke}=fixture(t,undefined,'yes')
@@ -734,7 +767,7 @@ test('a shortcut from the editor cannot target the field revealed after hiding i
   const win=windows.at(-1)
   const ready=invoke(win,'bar-ready')
   win.emit('ready-to-show')
-  assert.deepEqual(await ready,{label:'',autoStart:true,dismissSeconds:5,preview:'always'})
+  assert.deepEqual(await ready,{label:'',autoStart:true,dismissSeconds:5,preview:'always',autoFrame:true})
   assert.equal(await invoke(win,'bar-destination'),'')
   assert(!panel.isVisible()&&win.isVisible()&&!helpers.length)
   close(win)
@@ -770,7 +803,7 @@ test('live standby has no camera, broker, shortcut or target authority and is us
   await assert.rejects(invoke(warm,'bar-insert','unrequested'),/Unavailable/)
   await assert.rejects(invoke(warm,'bar-ready'),/Unavailable/)
   pickTarget()
-  assert.deepEqual(await ready,{autoStart:true,label:'',dismissSeconds:5,preview:'always'})
+  assert.deepEqual(await ready,{autoStart:true,label:'',dismissSeconds:5,preview:'always',autoFrame:true})
   assert.equal(windows.length,2)
   assert(warm.isVisible()&&!warm.isFocused())
   assert.equal(warm.x,877)
@@ -837,4 +870,34 @@ test('a preloaded bar reads the sound preference at activation',async t=>{
   await ready
   assert.equal(await invoke(warm,'bar-sounds'),false)
   close(warm)
+})
+
+test('a parked shortcut picks up the next saved model and the panel reports the issued model',async t=>{
+  const requests=[]
+  const proxy=async(req,visible,signal,model,report)=>{
+    assert(visible)
+    requests.push(model)
+    report('iris.5.glance')
+    return new Response(null,{status:200})
+  }
+  const {open,panel,invoke,profile,sessions}=fixture(t,proxy)
+  assert.equal(await invoke(panel,'signing-model'),'iris.5.view')
+  assert.equal(await invoke(panel,'effective-model'),'')
+  const file=resolve(profile,'signing-model.txt')
+  writeFileSync(file,'other')
+  assert.equal(await invoke(panel,'signing-model'),'iris.5.view')
+  await assert.rejects(invoke(panel,'signing-model','other'),/Unsupported/)
+  assert.equal(await invoke(panel,'signing-model','iris.5.gaze'),'iris.5.gaze')
+  assert.equal(readFileSync(file,'utf8'),'iris.5.gaze')
+  panel.visible=true
+  const session={url:'app://signflow/api/session',method:'POST'}
+  await sessions.get('persist:signflow').protocol.request(session)
+  assert.equal(await invoke(panel,'effective-model'),'iris.5.glance')
+  await invoke(panel,'signing-model','iris.5.glimpse')
+  const {win,ready}=open()
+  win.emit('ready-to-show')
+  await ready
+  await assert.rejects(invoke(win,'signing-model','iris.5.glance'),/Unavailable/)
+  await sessions.get('signflow-bar').protocol.request(session)
+  assert.deepEqual(requests,['iris.5.gaze','iris.5.glimpse'])
 })

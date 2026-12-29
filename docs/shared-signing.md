@@ -1,5 +1,11 @@
 # Shared Windows signing
 
+## Enable model selection on the existing SignFlow service
+
+Only the owner needs to do this once for the existing signflow-signing.signflow.workers.dev deployment. Extract the owner ZIP into a new folder and double-click **Update Models.cmd** on the Windows PC used for Cloudflare setup. Sign in to Cloudflare if prompted. The updater checks the existing service, keeps the provider key, usage counter and session limit, then checks model support without spending recognition credits. Do not run Start Setup for this update.
+
+Updating allows any installation using this public service to select Glimpse, Glance, View or Gaze. The default is View. At [developer rates](https://client.sign-speak.com/portal/pricing), a minute of Gaze costs 2.4 times a minute of Glance. The shared counter limits requests, not dollars. Keep the provider spending limit enabled.
+
 ## Set up your Cloudflare account once
 
 Only the SignFlow owner runs this setup. Do not distribute the owner utility to people installing SignFlow.

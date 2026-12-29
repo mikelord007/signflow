@@ -1,4 +1,4 @@
-import {mint} from '../api/mint.mjs'
+import {mint,desktopDefault,desktopModels} from '../api/mint.mjs'
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
@@ -27,11 +27,13 @@ export default {
         return fail(403,'access')
       const ip=req.headers.get('CF-Connecting-IP')
       if(!ip)return fail(403,'access')
+      const model=req.headers.get('X-SignFlow-Model')
+      if(model!==null&&(url.pathname!=='/desktop/session'||!desktopModels.includes(model)))return fail(400,'invalid_request')
       // Forward only validated fields over the internal binding. No camera,
       // caller-controlled API parameters, or provider key ever enter a URL.
       const stub=env.LEDGER.get(env.LEDGER.idFromName('desktop-v1'))
       return await stub.fetch('https://internal'+url.pathname,{
-        method:'POST',headers:{client,ip,...(release?{lease:auth.slice(7)}:{})}
+        method:'POST',headers:{client,ip,...(release?{lease:auth.slice(7)}:{}),...(model?{model}:{})}
       })
     }catch{return unavailable()}
   }
@@ -75,8 +77,12 @@ export class SigningLedger {
       }
       const {SIGN_SPEAK_API_KEY:key,SIGNFLOW_TAKES:takes,SIGNFLOW_PROVIDER_CAP_CONFIRMED:cap}=this.env
       if(!/^[!-~]{10,512}$/.test(key||'')||cap!=='yes'||!(/^[1-9][0-9]{0,8}$/.test(takes)))return fail(503,'configuration')
-      if(path==='/desktop/status')return Response.json({remaining:null},{headers})
+      if(path==='/desktop/status')return Response.json({remaining:null},{
+        headers:{...headers,'X-SignFlow-Models':desktopModels.join(',')}
+      })
       if(path!=='/desktop/session')return fail(403,'access')
+      const model=req.headers.get('model')??undefined
+      if(model!==undefined&&!desktopModels.includes(model))return fail(400,'invalid_request')
       const lease=crypto.randomUUID()
       const {salt}=this.exec('SELECT salt FROM account WHERE id=1')[0]
       const [network,slot]=await Promise.all([digest(salt+req.headers.get('ip')),digest(lease)])
@@ -86,9 +92,9 @@ export class SigningLedger {
       try{
         // Ensure the reservation is durable before starting a billable request.
         await this.storage.sync()
-        const {material,error,status}=await mint(key)
+        const {material,error,status}=await mint(key,fetch,model??desktopDefault)
         if(error)return fail(status,error)
-        const response=Response.json({...material,lease},{headers})
+        const response=Response.json({...material,lease,model},{headers})
         issued=true
         return response
       }finally{

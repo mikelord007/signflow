@@ -22,3 +22,10 @@ export async function bundle(web,origin){
     define:{API_ORIGIN:JSON.stringify(origin),'process.env.NODE_ENV':'"production"'},target:'chrome116',legalComments:'none'})
   return output.outputFiles[0].contents
 }
+
+export async function framingWorker(){
+  const weights=readFileSync('packages/media/pico/facefinder','base64')
+  const output=await build({entryPoints:['packages/media/face-worker.ts'],plugins:[localModules],
+    write:false,bundle:true,minify:true,target:'chrome116',define:{SIGNFLOW_FACE_MODEL:JSON.stringify(weights)}})
+  return output.outputFiles[0].contents
+}

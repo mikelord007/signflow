@@ -9,6 +9,7 @@ const { createShortcuts, helperLines } = require('./shortcuts.cjs')
 const page = 'app://signflow/index.html'
 const localLive = process.argv.includes('--signflow-local-live')
 let localProxy
+const {signingModels}=require('./local-proxy.cjs')
 const {liveProfile,launchService}=require('./service-client.cjs')
 let service,setupFailed=false,restartPending=false
 const icon = path.join(__dirname, 'icon.ico')
@@ -116,6 +117,21 @@ const autoSign=value=>preference('quick-sign.txt',value)
 const sounds=value=>preference('quick-sounds.txt',value)
 // Preview stays on until explicitly hidden. Preserve all prior opt-outs.
 const preview=value=>preference('quick-preview.txt',value)
+const autoFrame=value=>preference('quick-frame.txt',value)
+let effectiveModel=''
+function signingModel(value){
+  const file=path.join(app.getPath('userData'),'signing-model.txt')
+  if(value!==undefined){
+    if(!signingModels.includes(value))throw Error('Unsupported signing model')
+    writeFileSync(file,value)
+    return value
+  }
+  try{
+    const saved=readFileSync(file,'utf8').trim()
+    if(signingModels.includes(saved))return saved
+  }catch{ /* First launch or unreadable preference. */ }
+  return 'iris.5.view'
+}
 function dismissSeconds(value) {
   const allowed=[0,3,5,10,15,30,60]
   const file=path.join(app.getPath('userData'),'quick-dismiss.txt')
@@ -406,7 +422,7 @@ function configureBar(){
     item.win.webContents.invalidate()
     item.dismissSeconds=dismissSeconds()
     item.preview=preview()?'always':'off'
-    return {label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview}
+    return {label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
   })
   handle('sounds',()=>sounds())
   handle('preview',(item,action)=>{
@@ -530,7 +546,7 @@ async function insert(text,owner=panel,recovery=false) {
 function configureSession(ses,window,allowVideo=()=>true) {
   const assets = new Map([
     ['/index.html','text/html; charset=utf-8'], ['/app.js','text/javascript; charset=utf-8'],
-    ['/style.css','text/css'], ['/inter.woff2','font/woff2'], ['/icon.ico','image/x-icon']
+    ['/framing.js','text/javascript; charset=utf-8'], ['/style.css','text/css'], ['/inter.woff2','font/woff2'], ['/icon.ico','image/x-icon']
   ])
   ses.protocol.handle('app', request => {
     const url = new URL(request.url)
@@ -541,6 +557,9 @@ function configureSession(ses,window,allowVideo=()=>true) {
       // authority to check status or obtain a session.
       if((!win||restartPending)&&url.pathname!=='/api/session/release')return new Response('',{status:403})
       const lifetime=win&&win===bar?.win ? bar.lifetime.signal : undefined
+      if(url.pathname==='/api/session'){
+        return localProxy(request,!!visible,lifetime,signingModel(),model=>{effectiveModel=model})
+      }
       return localProxy(request,!!visible,lifetime)
     }
     if (request.method !== 'GET' || url.host !== 'signflow' || !assets.has(url.pathname)) {
@@ -606,6 +625,9 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
   handle('sounds',sounds)
   handle('dismiss-seconds',dismissSeconds)
   handle('preview',preview)
+  handle('auto-frame',autoFrame)
+  handle('signing-model',signingModel)
+  handle('effective-model',()=>effectiveModel)
   handle('auto-sign',value=>{
     const enabled=autoSign(value)
     if(!enabled)discardStandby()

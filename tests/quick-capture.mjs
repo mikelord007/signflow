@@ -1,11 +1,13 @@
 // Exercise the real desktop capture code and a loopback-only peer. Hold
 // admission until the complete licensed clip has been signed and stopped.
 import {aslSample} from './asl-sample.mjs'
+import {framingWorker} from '../scripts/bundle.mjs'
 import {build} from 'esbuild'
 import {chromium} from 'playwright'
 import assert from 'node:assert/strict'
 assert(aslSample)
 const script=(await build({entryPoints:['packages/media/live.ts'],bundle:true,write:false,format:'iife',globalName:'S'})).outputFiles[0].text
+const worker=await framingWorker()
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--disable-background-networking','--disable-gpu','--host-resolver-rules=MAP api.sign-speak.com ~NOTFOUND','--use-fake-device-for-media-stream','--disable-features=WebRtcHideLocalIpsWithMdns']})
 try {
   const p=await browser.newPage()
@@ -13,6 +15,7 @@ try {
   p.on('pageerror',e=>unexpected.push(e.name))
   await p.route('**/*',r=>{
     if(r.request().url()==='https://signflow.invalid/')return r.fulfill({contentType:'text/html',body:'<!doctype html><title>Isolated local peer</title>'})
+    if(r.request().url()==='https://signflow.invalid/framing.js')return r.fulfill({contentType:'text/javascript',body:Buffer.from(worker)})
     unexpected.push('network');return r.abort()
   })
   await p.goto('https://signflow.invalid/')
@@ -27,12 +30,12 @@ try {
     const log=[],status=[],sent=[]
     const peer=new RTCPeerConnection({iceServers:[]})
     const sink=document.createElement('video')
-    let frames=0,patches=0,stream
+    let frames=0,patches=0,stream,peak=1
     const markers=[]
     const pixels=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
     const frame=()=>{
       frames++
-      pixels.drawImage(sink,0,0,32,32,0,0,32,32)
+      pixels.drawImage(sink,304,224,32,32,0,0,32,32)
       const [r,g,b]=pixels.getImageData(16,16,1,1).data
       const color=r>160&&g<80&&b<80?'start':b>160&&r<80&&g<80?'end':g>160&&r<80&&b<80?'middle':null
       if(color&&markers.at(-1)!==color)markers.push(color)
@@ -79,10 +82,10 @@ try {
       const timer=setInterval(()=>{
         if(!stream.active)return clearInterval(timer)
         ctx.drawImage(video,0,0,640,480)
-        // Mark a corner so we can verify the beginning and end survived
+        // Mark the center so we can verify the beginning and end survived
         // reconnect, compression and transmission without storing frames.
         ctx.fillStyle=video.currentTime<1.3?'#f00':video.currentTime>4.3?'#00f':'#0f0'
-        ctx.fillRect(0,0,32,32)
+        ctx.fillRect(304,224,32,32)
       },41)
       log.push('camera opened')
       return stream
@@ -115,7 +118,7 @@ try {
       else reject(Error('unexpected operation'))
       return new Response(null,{status:204})
     }
-    const live=new S.Live({preview(){},status:m=>{
+    const live=new S.Live({framing:crop=>{peak=Math.max(peak,1/crop.span)},preview(){},status:m=>{
       status.push(m)
       if(m.startsWith('Signing')){
         video.currentTime=0
@@ -130,16 +133,17 @@ try {
       }
     },final:finish,failed:m=>reject(Error(m)),delta(){}})
     const timeout=setTimeout(()=>reject(Error(JSON.stringify({log,status,sent,frames,patches,state:peer.connectionState}))),35000)
-    await live.start('app://signflow','local',undefined,true)
+    await live.start('app://signflow','local',undefined,true,true)
     await ready
     clearTimeout(timeout)
     peer.close();video.pause();URL.revokeObjectURL(video.src)
-    return {log,status,sent,frames,patches,markers,camera:stream.active}
+    return {peak,log,status,sent,frames,patches,markers,camera:stream.active}
   },aslSample)
   assert.deepEqual(unexpected,[])
   assert.deepEqual(result.log,['camera requested','mint','hint','camera opened','ready','offer','stopped','admit','slr.start','slr.stop','delete','release'])
   assert.deepEqual(result.markers,['start','middle','end'])
   assert.equal(result.status.filter(s=>s.startsWith('Signing')).length,1)
+  assert(result.peak>1.1&&result.peak<=1.48,JSON.stringify(result))
   assert(result.frames>40&&!result.camera)
-  console.log('Windows shortcut · licensed ASL captured before admission · '+result.frames+' frames received in order after camera shutdown · simulated recognition')
+  console.log('Windows shortcut · licensed ASL captured before admission · '+result.frames+' frames received, peak zoom '+result.peak.toFixed(2)+'x, in order after camera shutdown · simulated recognition')
 }finally{await browser.close()}

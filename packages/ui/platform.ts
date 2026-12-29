@@ -8,10 +8,13 @@ export type Platform={
   }
   autoSign?:(value?:boolean)=>Promise<boolean>,
   preview?:(enabled?:boolean)=>Promise<boolean>,
+  autoFrame?:(enabled?:boolean)=>Promise<boolean>,
   sounds?:(enabled?:boolean)=>Promise<boolean>,
   dismissSeconds?:(value?:number)=>Promise<number>,
   setCapturing?:(active:boolean)=>void,
   localLive?:boolean,
+  signingModel?:(value?:string)=>Promise<string>,
+  effectiveModel?:()=>Promise<string>,
   liveSetup?:(mode?:'shared'|'legacy'|null)=>
     Promise<'practice'|'shared'|'shared-disabled'|'legacy'|'legacy-disabled'|'configured'|'unavailable'|'saved'|'failed'>,
   restart?:()=>Promise<void>,
@@ -26,7 +29,7 @@ declare global {interface Window {platform?:Platform,quickBar?:QuickBarBridge}}
 
 type QuickBarBridge={
   localLive:boolean
-  ready:()=>Promise<{label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off'}>
+  ready:()=>Promise<{label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off',autoFrame?:boolean}>
   preview:(action:'hide')=>Promise<boolean>
   dismiss:()=>Promise<boolean>
   sounds:()=>Promise<boolean>

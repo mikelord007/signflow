@@ -6,7 +6,7 @@ import {serviceBundle} from './desktop-service.mjs'
 import {sharedOrigin} from '../apps/desktop/local-proxy.cjs'
 
 const appFiles = [
-  'index.html','icon.ico','app.js','style.css','inter.woff2','licenses.txt',
+  'index.html','icon.ico','app.js','framing.js','style.css','inter.woff2','licenses.txt',
   'guard.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','main.cjs','preload.cjs','start.cjs',
   'package.json','signing-origin.txt','SignFlowTarget.exe','SignFlowCaps.exe','LegacyConfig.exe'
 ]

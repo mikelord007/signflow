@@ -1,7 +1,7 @@
 {
   "name": "signflow",
   "productName": "SignFlow",
-  "version": "0.5.8",
+  "version": "0.5.9",
   "private": true,
   "main": "start.cjs"
 }

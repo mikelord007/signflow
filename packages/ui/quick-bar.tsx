@@ -322,17 +322,17 @@ export function QuickBar(){
     setText(value)
     setPhase('review')
   }
-  function start(){
+  function start(autoFrame:boolean){
     // Live normally reports setup failures through its hooks. Also handle a
     // rejected startup promise without exposing exception or session data.
-    void begin().catch(()=>{
+    void begin(autoFrame).catch(()=>{
       if(closed.current||current.current!=='starting')return
       const active=take.current
       failed('Live signing couldn’t start. Reopen the bar to try again.')
       active?.cancel()
     })
   }
-  async function begin(){
+  async function begin(autoFrame:boolean){
     if(started.current||closed.current)return
     started.current=true
     setPhase('starting')
@@ -355,6 +355,17 @@ export function QuickBar(){
         }else setMessage(s)
       },
       preview:s=>{if(!closed.current)setStream(s||undefined)},
+      framing:({x,y,span})=>{
+        const el=video.current
+        if(!el||closed.current)return
+        // Mirror only the local view. Account for letterboxing inside
+        // the fixed preview, with the same crop as the outgoing video.
+        const ratio=(el.videoWidth||4)/(el.videoHeight||3)
+        const dx=(x+span/2-.5)*Math.min(1,ratio*.75)/span
+        const dy=(.5-y-span/2)*Math.min(1,4/3/ratio)/span
+        el.style.transform=span===1?'':`translate(${dx*100}%,${dy*100}%) scale(${-1/span},${1/span})`
+        el.dataset.zoom=(1/span).toFixed(3)
+      },
       delta:(value,id)=>review.delta(value,id,elapsed()),
       final:async(value,id,_segments,_turns,notice)=>{
         if(closed.current||take.current!==live)return
@@ -376,7 +387,7 @@ export function QuickBar(){
       failed:reason=>{if(take.current===live)failed(desktopLiveError(reason))}
     })
     take.current=live
-    await live.start('app://signflow','local',undefined,true)
+    await live.start('app://signflow','local',undefined,true,autoFrame)
   }
   useEffect(()=>{
     const key=(e:KeyboardEvent)=>{if(e.key==='Escape')cancel()}
@@ -389,7 +400,7 @@ export function QuickBar(){
     })
     window.addEventListener('keydown',key)
     document.addEventListener('visibilitychange',hide)
-    void bar.ready().then(({autoStart,dismissSeconds=5,preview='always'})=>{
+    void bar.ready().then(({autoStart,dismissSeconds=5,preview='always',autoFrame=true})=>{
       if(closed.current)return
       // Standby windows can wait offscreen for hours. Open only on activation.
       if(animateBar())root.current?.animate([
@@ -402,7 +413,7 @@ export function QuickBar(){
       if(!bar.localLive)return failed('Live signing is off. Open Settings & privacy to check availability.')
       if(!autoStart)return failed('The shortcut won’t start your camera. You can turn it on in Settings & privacy.')
       destination.current=bar.destination().catch(()=>'')
-      start()
+      start(autoFrame)
     }).catch(()=>failed('Couldn’t connect to SignFlow. Reopen the bar to try again.'))
     return ()=>{
       off()

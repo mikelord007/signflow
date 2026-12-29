@@ -4,6 +4,7 @@
 // It never reaches a URL, command line, renderer, local preference or page.
 const {randomUUID} = require('node:crypto')
 const origin = 'app://signflow'
+const signingModels=Object.freeze(['iris.5.glimpse','iris.5.glance','iris.5.view','iris.5.gaze'])
 const leaseFormat = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
 const failure = (status,error) => Response.json({error},{status,headers:{'Cache-Control':'no-store'}})
 const denied = () => failure(403,'access')
@@ -80,8 +81,9 @@ function iceServers(servers) {
 function sessionProxy(connection,request) {
   const {client}=connection
   let lease=''
-  function post(path,token) {
+  function post(path,token,model) {
     const headers={Origin:origin}
+    if(model)headers['X-SignFlow-Model']=model
     if(client)headers['X-SignFlow-Client']=client
     if(token)headers.Authorization='Bearer '+token
     else if(!client)headers.Authorization='Bearer '+connection.capability
@@ -109,7 +111,9 @@ function sessionProxy(connection,request) {
     const expires=client?Date.now()+86400000:connection.expires
     return Response.json({remaining,expires,...wait},{headers:{'Cache-Control':'no-store'}})
   }
-  return async function handle(req,visible,lifetime){
+  return async function handle(req,visible,lifetime,model,onModel){
+    // Only accept a main-process preference. Never forward renderer headers.
+    if(model!==undefined&&!signingModels.includes(model))return denied()
     const release=req.url===origin+'/api/session/release'
     const status=req.url===origin+'/api/local/status'
     if(!connection.endpoint||(!client&&Date.now()>=connection.expires))return unavailable()
@@ -126,7 +130,7 @@ function sessionProxy(connection,request) {
     try{
       // Never abort the upstream mint with the renderer: the broker may
       // already have reserved a lease that only its response can identify.
-      const upstream=await post(status?'/local/status':'/session')
+      const upstream=await post(status?'/local/status':'/session',undefined,status?undefined:model)
       const data=await upstream.json()
       if(!upstream.ok){
         const reason=['budget','busy','rate_limited','quota_exceeded','insufficient_credits',
@@ -147,6 +151,9 @@ function sessionProxy(connection,request) {
         await releaseToBroker(data.lease)
         return unavailable()
       }
+      // Until the owner updates the shared service, a legacy session
+      // without model metadata always uses Glance. Avoid a second mint.
+      if(onModel)onModel(signingModels.includes(data.model)?data.model:'iris.5.glance')
       lease=data.lease
       // This signal belongs to the original window, even if a second
       // shortcut has already opened a different bar by the time we return.
@@ -168,4 +175,4 @@ async function connectLauncher(env) {
   try{return await connectLocal(socket)}
   catch(error){socket.destroy();throw error}
 }
-module.exports={connectLocal,pipeName,connectLauncher,connectShared,sharedOrigin}
+module.exports={signingModels,connectLocal,pipeName,connectLauncher,connectShared,sharedOrigin}

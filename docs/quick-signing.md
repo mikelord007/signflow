@@ -1,8 +1,14 @@
-# SignFlow 0.5.8 · Quick signing on Windows
+# SignFlow 0.5.9 · Quick signing on Windows
 
 Launch **SignFlow** from Start. Double-tap **Caps Lock** or press **Ctrl+Shift+Space**. With live signing enabled and permitted, the camera starts even if there’s no active text box. To insert directly, put the caret in a field or select text before finishing. You can switch tabs or move to another app while signing.
 
 SignFlow can load the bar in advance. It keeps the camera off and uses no recognition credits while idle. Wait for **Sign now**. On the local Windows shortcut, green means the camera is capturing your signing. SignFlow can hold video in memory while it connects to Sign-Speak, then send it in order. If your device lacks this feature, green waits for the live connection. Canceling and starting again can use another credit.
+
+**Settings & privacy → Signing model** changes the final translation model for the next Windows editor or shortcut session. View is the default. Glimpse prioritizes speed, Glance balances speed and quality, and Gaze scores highest on longer clips in [Sign-Speak’s tests](https://docs.sign-speak.com/#choosing-a-recognition-model). All use Glimpse for provisional text. Your choice is stored on this PC. If the last session used a different model, Settings shows its name. Older shared services continue using Glance until the owner updates them.
+
+**Automatic framing** is on by default for the Windows signing bar. Start signing as soon as the bar turns green. The preview follows the crop, mirrored like a webcam. Hiding the preview keeps framing active. To use the full camera view instead, clear **Automatically frame me while signing** under **Settings & privacy**. The change applies on the next shortcut.
+
+SignFlow looks for one face on your device, leaving space for your upper body and hands. It checks for movement near the edges and widens the view if it loses track or sees multiple faces. It cannot recover hands outside the original camera view. If it crops too closely, turn framing off. The detector runs only during capture, keeps no face profiles and makes no network requests. Framing can be unavailable on devices without buffered capture. The shortcut favors smooth motion on a slow connection.
 
 | What you see | What you hear | What to do |
 | --- | --- | --- |
@@ -50,9 +56,9 @@ Double-tapping Caps Lock again or clicking ✓ captures the currently focused de
 
 Use the same installer on Windows 10 or 11 for Intel or AMD x64, ARM64, or 32-bit x86 Windows 10. It includes all three versions and installs only the one for your operating system. You do not need to choose a processor type. Setup requires a Windows account allowed to install unsigned desktop apps. Windows in S mode is unsupported.
 
-1. Download the private **SignFlow-0.5.8-Windows** artifact and extract it. Compare the checksum against both the independent release digest and the included checksum file.
+1. Download the private **SignFlow-0.5.9-Windows** artifact and extract it. Compare the checksum against both the independent release digest and the included checksum file.
    ```powershell
-   Get-FileHash .\SignFlow-0.5.8-Setup.exe -Algorithm SHA256
+   Get-FileHash .\SignFlow-0.5.9-Setup.exe -Algorithm SHA256
    ```
 2. Quit SignFlow from the tray if it is running. Install in the same Windows account and open **SignFlow** from Start. The installer updates both the client and signing service. Do not uninstall first.
 3. On a new PC, a connected installer needs no login or key. Only the owner configures the [shared service](shared-signing.md). See [first installation](onboarding.md#private-windows-live-preview). The installer includes its own Node runtime. No system Node installation or project directory is needed.

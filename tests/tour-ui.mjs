@@ -258,7 +258,7 @@ try{
     const mode=location.hash.slice(1)||'shared'
     if(mode==='shared'||mode==='practice')localStorage.removeItem('signflow:tour:1')
     else localStorage.setItem('signflow:tour:1','done')
-    let automatic=true,dismissSeconds=5,preview=true
+    let automatic=true,dismissSeconds=5,preview=true,autoFrame=true
     window.platform={name:'Windows',localLive:true,currentShortcut:async()=> 'Double Caps Lock',
       shortcut:async()=>true,autoSign:async value=>{
         if(value!==undefined)automatic=value
@@ -269,6 +269,12 @@ try{
           preview=value
         }
         return preview
+      },autoFrame:async value=>{
+        if(value!==undefined){
+          if(typeof value!=='boolean')throw Error('Expected a boolean framing setting')
+          autoFrame=value
+        }
+        return autoFrame
       },dismissSeconds:async value=>{
         if(value!==undefined){
           if(typeof value!=='number')throw Error('Expected a numeric delay')
@@ -276,6 +282,18 @@ try{
         }
         return dismissSeconds
       }}
+    let model='iris.5.view'
+    window.modelWrites=[]
+    window.platform.signingModel=async id=>{
+      if(window.rejectModel)throw Error('private fixture response')
+      if(id!==undefined){
+        window.modelWrites.push(id)
+        if(window.holdModel)await new Promise(done=>{window.continueModel=done})
+        model=id
+      }
+      return model
+    }
+    if(mode!=='legacy')window.platform.effectiveModel=async()=>window.lastModel||''
     window.platform.localLive=['shared','configured','legacy'].includes(mode)
     window.setupCalls=[]
     window.platform.liveSetup=async input=>{
@@ -358,6 +376,33 @@ try{
   await tour.getByText(/SignFlow connects automatically/).waitFor()
   await noCredentials()
   assert.doesNotMatch(await tour.innerText(),/sessions remaining|session limit|usage limit/)
+  const model=tour.getByRole('combobox',{name:'Signing model',exact:true})
+  const modelStatus=tour.locator('#modelStatus')
+  assert.equal(await model.inputValue(),'iris.5.view')
+  assert.deepEqual(await model.locator('option').evaluateAll(options=>options.map(o=>o.value)),
+    ['iris.5.glimpse','iris.5.glance','iris.5.view','iris.5.gaze'])
+  assert.match(await tour.innerText(),/next session in the editor or signing bar/)
+  assert.equal(await modelStatus.textContent(),'')
+  assert.deepEqual(await p.evaluate(()=>window.modelWrites),[])
+  // An in-flight write must not drop a keyboard change or move focus.
+  await p.evaluate(()=>{window.holdModel=true})
+  await model.press('Home')
+  await tour.getByText('Saving…',{exact:true}).waitFor()
+  assert.equal(await model.inputValue(),'iris.5.glimpse')
+  await p.keyboard.press('ArrowDown')
+  assert.equal(await model.inputValue(),'iris.5.glance')
+  await p.evaluate(()=>{window.holdModel=false;window.continueModel()})
+  await modelStatus.waitFor({state:'hidden'})
+  assert.deepEqual(await p.evaluate(()=>window.modelWrites),['iris.5.glimpse','iris.5.glance'])
+  assert.equal(await p.evaluate(()=>window.platform.signingModel()),'iris.5.glance')
+  await p.evaluate(()=>{window.rejectModel=true})
+  await model.selectOption('iris.5.gaze')
+  await tour.getByText(/Couldn’t save this model/).waitFor()
+  assert.equal(await model.inputValue(),'iris.5.glance')
+  assert.doesNotMatch(await tour.innerText(),/private fixture response/)
+  await p.evaluate(()=>{window.rejectModel=false;window.lastModel='iris.5.glance'})
+  await model.selectOption('iris.5.gaze')
+  assert.equal(await p.evaluate(()=>window.platform.signingModel()),'iris.5.gaze')
   const option=p.getByRole('checkbox',{name:'Start live signing with the shortcut when connected'})
   assert(await option.isChecked())
   const showPreview=p.getByRole('checkbox',{name:'Show my camera preview while signing',exact:true})
@@ -365,6 +410,11 @@ try{
   assert.match(await tour.innerText(),/preview stays on until you choose Hide/)
   await showPreview.uncheck()
   assert.equal(await p.evaluate(()=>window.platform.preview()),false)
+  const frame=p.getByRole('checkbox',{name:'Automatically frame me while signing',exact:true})
+  assert(await frame.isChecked())
+  assert.match(await tour.innerText(),/When SignFlow detects a signer/)
+  await frame.uncheck()
+  assert.equal(await p.evaluate(()=>window.platform.autoFrame()),false)
   const delay=p.getByRole('combobox',{name:'Hide idle prompts and errors after'})
   assert.equal(await delay.inputValue(),'5')
   assert.deepEqual(await delay.locator('option').allTextContents(),
@@ -378,9 +428,18 @@ try{
   await p.getByRole('button',{name:'Close settings'}).click()
   await settings.click()
   assert.equal(await option.isChecked(),false)
+  assert.equal(await model.inputValue(),'iris.5.gaze')
+  await tour.getByText('Last session used Glance.').waitFor()
+  await model.selectOption('iris.5.glance')
+  assert.equal(await modelStatus.textContent(),'')
+  await model.selectOption('iris.5.view')
+  assert.equal(await p.evaluate(()=>window.platform.signingModel()),'iris.5.view')
   assert.equal(await showPreview.isChecked(),false)
   await showPreview.check()
   assert.equal(await p.evaluate(()=>window.platform.preview()),true)
+  assert.equal(await frame.isChecked(),false)
+  await frame.check()
+  assert.equal(await p.evaluate(()=>window.platform.autoFrame()),true)
   assert.equal(await delay.inputValue(),'0')
   await delay.selectOption('30')
   assert.equal(await p.evaluate(()=>window.platform.dismissSeconds()),30)
@@ -390,6 +449,15 @@ try{
   assert.equal(await p.evaluate(()=>fixture.tracks.length),0)
   await click('Close settings')
   await closed()
+
+  await p.evaluate(()=>{window.rejectModel=true})
+  await settings.click()
+  await tour.getByText(/Couldn’t load your signing model/).waitFor()
+  assert.equal(await model.count(),0)
+  assert.doesNotMatch(await tour.innerText(),/private fixture response/)
+  await click('Close settings')
+  await closed()
+  await p.evaluate(()=>{window.rejectModel=false})
 
   // No session request before consent. The editor receives only an ephemeral
   // credential through the local bridge. Server errors do not send people to
@@ -467,7 +535,11 @@ try{
     await p.getByLabel('Your draft').fill('Keep this draft.')
     if(disabled)await openLive.click()
     else await settings.click()
-    if(mode==='legacy')await tour.getByText(/4 live sessions remaining/).waitFor()
+    if(mode==='legacy'){
+      await tour.getByText(/4 live sessions remaining/).waitFor()
+      assert.equal(await model.inputValue(),'iris.5.view')
+      assert.equal(await modelStatus.textContent(),'')
+    }
     await noCredentials()
     if(disabled){
       if(mode==='shared-disabled'){

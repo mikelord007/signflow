@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite'
 import {createHash, randomUUID, timingSafeEqual} from 'node:crypto'
 import {readSelection,renderAvatar} from './avatar.mjs'
 
-import {mint} from './mint.mjs'
+import {mint,desktopDefault,desktopModels} from './mint.mjs'
 export {session} from './mint.mjs'
 function matches(value,expected){
   if(!expected||expected.length<16)return false
@@ -64,6 +64,8 @@ export function server(env,request=fetch){
     const reply=(status,data)=>res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(data))
     try{
       const path=new URL(req.url,'http://internal').pathname
+      const model=req.headers['x-signflow-model']
+      if(model!==undefined&&(!localOnly||path!=='/api/session'))return reply(400,{error:'invalid_request'})
       if(localOnly){
         if(req.headers.host!=='127.0.0.1:'+req.socket.localPort||req.socket.remoteAddress!=='127.0.0.1'||
           req.headers.origin!=='app://signflow'||req.method!=='POST'||
@@ -112,6 +114,10 @@ export function server(env,request=fetch){
           release(token.slice(7))
           return res.writeHead(204).end()
         }
+        if(model!==undefined){
+          if(!localStart)return reply(401,{error:'access'})
+          if(!desktopModels.includes(model))return reply(400,{error:'invalid_request'})
+        }
         const pool=localStart?'general':access(token)??(path==='/api/session'?phone.consume(token,origin):null)
         if(!pool)return reply(401,{error:'access'})
         // Only the provider can enforce a dollar limit on direct WebRTC calls.
@@ -136,17 +142,17 @@ export function server(env,request=fetch){
         if(error)return reply(429,{error})
         let issued=false
         try{
-          const {material,status,error}=await mint(env.SIGN_SPEAK_API_KEY,request)
+          const {material,status,error}=await mint(env.SIGN_SPEAK_API_KEY,request,localStart?model??desktopDefault:undefined)
           if(error)return reply(status,{error})
           if(res.destroyed)return
           issued=true
-          return reply(200,{...material,lease})
+          return reply(200,{...material,lease,model})
         }finally{
           if(!issued)release(lease)
         }
       }
       if(req.method!=='GET')return reply(405,{error:'method'})
-      const name=['/','/try','/try/','/v0.1.0/try','/v0.2.0/try','/v0.3.0/try','/v0.4.0/try','/v0.5.0/try','/v0.5.1/try','/v0.5.2/try','/v0.5.3/try','/v0.5.4/try','/v0.5.5/try','/v0.5.6/try','/v0.5.7/try','/v0.5.8/try','/phone','/support','/privacy'].includes(path)?'index.html':path.slice(1)
+      const name=['/','/try','/try/','/v0.1.0/try','/v0.2.0/try','/v0.3.0/try','/v0.4.0/try','/v0.5.0/try','/v0.5.1/try','/v0.5.2/try','/v0.5.3/try','/v0.5.4/try','/v0.5.5/try','/v0.5.6/try','/v0.5.7/try','/v0.5.8/try','/v0.5.9/try','/phone','/support','/privacy'].includes(path)?'index.html':path.slice(1)
       if(!/^[\w.-]+\.(html|js|css|woff2|png|svg|txt)$/.test(name)||!existsSync('dist/web/'+name))return reply(404,{error:'missing'})
       const type={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.woff2':'font/woff2','.png':'image/png','.svg':'image/svg+xml','.txt':'text/plain'}
       res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.sign-speak.com "+(env.SIGNFLOW_ORIGIN||'')+"; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")

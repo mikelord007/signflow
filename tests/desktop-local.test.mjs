@@ -225,3 +225,25 @@ test('shared signing sanitizes malformed sessions and hosted errors',async()=>{
     assert.deepEqual(await (await send(req('/api/session'),true)).json(),{error})
   }
 })
+
+test('model preference comes from the host, never from page headers, and only accompanies a mint',async()=>{
+  for(const selected of proxy.signingModels){
+    for(const older of [true,false]){
+      const requests=[]
+      const send=proxy.connectShared(endpoint,(url,{headers})=>{
+        requests.push(headers)
+        return url.endsWith('release')?new Response(null,{status:204}):
+          Response.json({...sharedReply,...older?{}:{model:selected}})
+      })
+      const request=req('/api/session')
+      request.headers.set('X-SignFlow-Model','not-a-model')
+      assert.equal((await send(request,true,undefined,'bad')).status,403)
+      let actual
+      const reply=await send(request,true,undefined,selected,id=>{actual=id})
+      assert.deepEqual(await reply.json(),sharedReply)
+      assert.equal(actual,older?'iris.5.glance':selected)
+      await send(req('/api/session/release',sharedLease),false)
+      assert.deepEqual(requests.map(x=>x['X-SignFlow-Model']),[selected,undefined])
+    }
+  }
+})

@@ -34,11 +34,11 @@ async function fixture(){
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-function install({preview,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
+function install({preview,autoFrame,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
   if(panel)window.platform={localLive}
   window.focusedField=label
   let captured=''
-  const calls=window.calls={lookups:[],fields:[],preview:[],parks:0,checks:0,starts:0,stops:0,cues:[],insert:[],recover:[],pending:[],copy:[],close:0,editor:0,unexpected:[]}
+  const calls=window.calls={framing:[],lookups:[],fields:[],preview:[],parks:0,checks:0,starts:0,stops:0,cues:[],insert:[],recover:[],pending:[],copy:[],close:0,editor:0,unexpected:[]}
   Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{
     calls.copy.push(text)
     if(holdCopy)await new Promise(resolve=>{window.finishCopy=resolve})
@@ -71,7 +71,7 @@ function install({preview,savePreview=true,holdFrames,dismissSeconds,park=true,h
     }
   }
   window.quickBar={
-    localLive,sounds:async()=>sounds,ready:async()=>({label:holdTarget?'':label,autoStart,dismissSeconds,preview}),resize:window.fit,
+    localLive,sounds:async()=>sounds,ready:async()=>({label:holdTarget?'':label,autoStart,dismissSeconds,preview,autoFrame}),resize:window.fit,
     preview:async action=>{calls.preview.push(action);return savePreview},
     dismiss:async()=>{calls.parks++;return park},
     destination:async when=>{
@@ -106,7 +106,8 @@ function install({preview,savePreview=true,holdFrames,dismissSeconds,park=true,h
   }
   window.SyntheticCamera=class{
     constructor(hooks){this.hooks=hooks;window.camera=this}
-    async start(origin,code,preview,parallelSession){
+    async start(origin,code,preview,parallelSession,frame){
+      calls.framing.push(frame)
       if(origin!=='app://signflow'||code!=='local'||preview||!parallelSession)calls.unexpected.push('configuration')
       calls.starts++
       if(denied)return this.hooks.failed('Camera access denied. Check camera permissions.')
@@ -263,6 +264,7 @@ try{
   await open({preview:undefined,holdFrames:true,holdAdmission:true})
   await button(hidePreview).waitFor()
   await page.waitForFunction(()=>innerHeight===170)
+  assert.deepEqual((await calls()).framing,[true])
   assert.deepEqual((await calls()).preview,[])
   await page.evaluate(()=>window.startFrames())
   await page.waitForFunction(()=>document.querySelector('.quickPreview video').readyState>=2)
@@ -299,8 +301,9 @@ try{
   await cameraOff()
 
   for(const hide of [true,false]){
-    await open({preview:'always',scale:1.5,dismissSeconds:0})
+    await open({preview:'always',autoFrame:false,scale:1.5,dismissSeconds:0})
     await button(hidePreview).waitFor()
+    assert.deepEqual((await calls()).framing,[false])
     await page.waitForFunction(()=>innerHeight===170)
     assert.deepEqual(await page.locator('.quickPreview').boundingBox(),{x:2,y:2,width:160,height:120})
     assert.equal(await page.locator('.quickPreview p,.quickPreviewNote').count(),0)
@@ -321,8 +324,9 @@ try{
     await click('Cancel')
     await cameraOff()
   }
-  await open({preview:'off'})
+  await open({preview:'off',autoFrame:true})
   await compact()
+  assert.deepEqual((await calls()).framing,[true])
   assert.equal(await page.locator('.quickPreview,.quickPreviewNote').count(),0)
   assert.deepEqual((await calls()).preview,[])
   await click('Cancel')

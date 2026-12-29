@@ -1,3 +1,4 @@
+import type {Crop} from './framing.ts'
 import {quickCapture} from './quick-capture.ts'
 
 const base='https://api.sign-speak.com/v1'
@@ -30,6 +31,7 @@ const setupFailures={
 export type Segment={start:number,end:number,text:string}
 export type Turn={text:string,itemId:string,segments?:Segment[]}
 type Hooks={
+  framing?:(crop:Crop)=>void,
   status:(status:string)=>void, preview:(stream:MediaStream|null)=>void,
   delta:(text:string,item:string)=>void,
   final:(text:string,item:string,segments?:Segment[],turns?:Turn[],notice?:string)=>void,
@@ -372,7 +374,7 @@ export class Live {
       return this.pc=new RTCPeerConnection(pool?{iceServers:ice,iceCandidatePoolSize:1}:{iceServers:ice})
     }catch{this.fail(setupFailures.ice)}
   }
-  async start(origin:string,code:string,preview?:MediaStream,parallelSession=false){
+  async start(origin:string,code:string,preview?:MediaStream,parallelSession=false,autoFrame=false){
     if(this.started||this.closed())return
     this.started=true
     this.origin=origin
@@ -386,11 +388,13 @@ export class Live {
     const removeHint=()=>{hint?.remove();hint=undefined}
     try{
       status('Waiting for camera permission')
-      const camera=preview??navigator.mediaDevices.getUserMedia(cameraOptions)
+      const desktop=origin==='app://signflow'
+      const frame=autoFrame&&desktop&&parallelSession
+      const camera=preview??navigator.mediaDevices.getUserMedia(frame?
+        {audio:false,video:{width:{ideal:960},height:{ideal:720},frameRate:{ideal:30}}}:cameraOptions)
       // Only the visible, enabled Windows shortcut opts in after its budget
       // check. Even a failed camera can use one take. The editor, phone and
       // browser still wait for the camera before reserving anything.
-      const desktop=origin==='app://signflow'
       const earlyPeer=parallelSession&&desktop&&!signal.aborted
         ?this.preparePeer(origin,code,true):undefined
       if(desktop&&typeof document!=='undefined'&&!signal.aborted){
@@ -407,7 +411,7 @@ export class Live {
       if(this.closed()){stream.getTracks().forEach(t=>t.stop());return}
       const track=this.attach(stream)
       if(earlyPeer&&!this.closed()){
-        this.capture=this.createCapture(stream,this.captureReady,this.captureFailed)
+        this.capture=this.createCapture(stream,this.captureReady,this.captureFailed,frame?this.hooks.framing:undefined)
         if(this.closed()){this.capture?.cancel();return}
       }
       stage='session'
@@ -511,6 +515,15 @@ export class Live {
       const sdp=await response.text()
       signal.throwIfAborted()
       await pc.setRemoteDescription({type:'answer',sdp})
+      // Favor hand motion over spatial resolution when bandwidth drops.
+      // The encoder can still adapt on browsers without this preference.
+      if(this.capture&&!this.closed()){
+        try{
+          const params=this.sender.getParameters()
+          params.degradationPreference='maintain-framerate'
+          void this.sender.setParameters(params).catch(()=>{})
+        }catch{ /* use negotiated defaults */ }
+      }
       stage='admission'
     }catch(e){
       const name=(e as Error)?.name

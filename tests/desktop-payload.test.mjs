@@ -14,7 +14,7 @@ function fixture(t){
   mkdirSync(app,{recursive:true})
   mkdirSync(service,{recursive:true})
   const write=(name,data)=>writeFileSync(resolve(app,name),data)
-  for(const file of ['index.html','icon.ico','app.js','style.css','inter.woff2','licenses.txt',
+  for(const file of ['index.html','icon.ico','app.js','framing.js','style.css','inter.woff2','licenses.txt',
     'guard.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','main.cjs','preload.cjs','package.json',
     'SignFlowTarget.exe','SignFlowCaps.exe','LegacyConfig.exe','../service/node.exe','../service/LICENSE'])write(file,'example')
   const entry="require('./main.cjs').start()"
@@ -22,7 +22,7 @@ function fixture(t){
   write('signing-origin.txt','')
   const bundle=serviceBundle()
   write('../service/service.mjs',bundle)
-  assert.equal(auditPayload(stage).length,21)
+  assert.equal(auditPayload(stage).length,22)
   return {stage,write,entry,bundle}
 }
 
