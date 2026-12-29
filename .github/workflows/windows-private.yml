@@ -172,4 +172,4 @@ jobs:
           if ($LASTEXITCODE) { throw 'Owner tools failed to install.' }
           node --check owner.mjs
           if ($LASTEXITCODE) { throw 'Invalid owner script.' }
-          node node_modules/wrangler/bin/wrangler.js deploy --config wrangler.jsonc --dry-run
+          node owner.mjs --check

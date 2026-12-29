@@ -1,7 +1,7 @@
 // Run only on the owner's PC. Never include this utility in a desktop build.
 import {spawnSync} from 'node:child_process'
-import {existsSync,readFileSync,rmSync,statSync} from 'node:fs'
-import {join,resolve} from 'node:path'
+import {cpSync,existsSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileSync} from 'node:fs'
+import {join,resolve,dirname} from 'node:path'
 import {createInterface} from 'node:readline/promises'
 import {setTimeout as delay} from 'node:timers/promises'
 import {fileURLToPath,pathToFileURL} from 'node:url'
@@ -54,7 +54,34 @@ export async function ready(url,request=fetch){
   return result.status===200&&(await result.json()).remaining===null
 }
 
+// Cloudflare maps Windows ARM64 to the x64 workerd executable via Windows 11
+// emulation. npm skips that optional package on ARM. Install just that pinned
+// binary in isolation, preserving native ARM builds of esbuild and sharp.
+function prepareWindows(){
+  if(process.platform!=='win32'||process.arch!=='arm64')return
+  const name='@cloudflare/workerd-windows-64'
+  const path='node_modules/'+name
+  const dest=join(cwd,path)
+  if(existsSync(join(dest,'bin','workerd.exe')))return
+  const pin=JSON.parse(readFileSync(join(cwd,'package-lock.json'),'utf8')).packages[path]
+  const project=mkdtempSync(join(cwd,'runtime-'))
+  try{
+    const pkg={name:'signflow-windows-runtime',dependencies:{[name]:pin.version}}
+    writeFileSync(join(project,'package.json'),JSON.stringify(pkg))
+    writeFileSync(join(project,'package-lock.json'),JSON.stringify({
+      name:pkg.name,lockfileVersion:3,requires:true,packages:{'':pkg,[path]:{...pin,optional:false}}
+    }))
+    const npm=join(dirname(process.execPath),'node_modules/npm/bin/npm-cli.js')
+    const result=spawnSync(process.execPath,[npm,'ci','--cpu=x64','--force','--loglevel=error','--ignore-scripts','--no-audit','--no-fund'],
+      {cwd:project,stdio:'inherit',env})
+    if(result.status!==0)throw Error()
+    cpSync(join(project,path),dest,{recursive:true})
+  }finally{rmSync(project,{recursive:true,force:true})}
+}
+
 async function main(){
+  prepareWindows()
+  if(process.argv[2]==='--check')return wrangler(['deploy','--config','wrangler.jsonc','--dry-run'])
   console.log('SignFlow owner setup\nThis publishes an anonymous signing service named signflow-signing.')
   console.log('Anyone who discovers its address can use your Sign-Speak credits.')
   console.log('Set a spending limit with Sign-Speak and disable automatic top-ups first.')
