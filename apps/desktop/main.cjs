@@ -1,5 +1,5 @@
 'use strict'
-const { app, BrowserWindow, globalShortcut, ipcMain, Menu, protocol, session, Tray } = require('electron')
+const { app, safeStorage, BrowserWindow, globalShortcut, ipcMain, Menu, protocol, session, Tray } = require('electron')
 const { spawn } = require('node:child_process')
 const { readFileSync, writeFileSync } = require('node:fs')
 const path = require('node:path')
@@ -9,6 +9,8 @@ const { createShortcuts, helperLines } = require('./shortcuts.cjs')
 const page = 'app://signflow/index.html'
 const localLive = process.argv.includes('--signflow-local-live')
 let localProxy
+const {liveProfile,launchService}=require('./service-client.cjs')
+let service,setupFailed=false,restartPending=false
 const icon = path.join(__dirname, 'icon.ico')
 const pref = path.join(app.getPath('userData'), 'shortcut.txt')
 let panel, tray, capture, shortcuts, quitting = false, inserting = false
@@ -24,11 +26,27 @@ function start() {
   app.on('second-instance', () => panel && show())
   app.on('before-quit', () => shortcuts?.close())
   app.on('before-quit', () => { quitting = true; bar?.lifetime.abort(); discardStandby(); reset(); globalShortcut.unregisterAll() })
-  const broker = localLive ? require('./local-proxy.cjs').connectLauncher(process.env) : null
-  Promise.all([app.whenReady(), broker]).then(([, proxy]) => {
-    configure(proxy)
+  const profile=liveProfile(app.getPath('userData'),safeStorage)
+  app.once('before-quit',()=>service?.stop())
+  app.whenReady().then(async()=>{
+    let proxy
+    try {
+      if (localLive) proxy=await require('./local-proxy.cjs').connectLauncher(process.env)
+      else {
+        const packet=profile.read()
+        if (packet) {
+          service=await launchService(packet)
+          if (quitting) return service.stop()
+          proxy=service.proxy
+        }
+      }
+    } catch {
+      // Invalid local settings must not prevent practice or access to setup.
+      setupFailed=true
+    }
+    configure(proxy,profile)
     activate()
-    if (localLive) {
+    if (proxy) {
       panel.on('page-title-updated', e => e.preventDefault())
       panel.setTitle('SignFlow')
     }
@@ -503,7 +521,7 @@ function configureSession(ses,window,allowVideo=()=>true) {
       const visible=win&&!win.isDestroyed()&&win.webContents.getURL()===page&&win.isVisible()
       // A closed renderer may still release its lease. Standby has no
       // authority to check status or obtain a session.
-      if(!win&&url.pathname!=='/api/session/release')return new Response('',{status:403})
+      if((!win||restartPending)&&url.pathname!=='/api/session/release')return new Response('',{status:403})
       const lifetime=win&&win===bar?.win ? bar.lifetime.signal : undefined
       return localProxy(request,!!visible,lifetime)
     }
@@ -523,7 +541,7 @@ function configureSession(ses,window,allowVideo=()=>true) {
       (permission === 'clipboard-sanitized-write' || permission === 'media' &&
        info.mediaTypes?.length === 1 && info.mediaTypes[0] === 'video' && allowVideo())))
 }
-function configure(proxy){
+function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage)){
   localProxy=proxy
   const ses=session.fromPartition('persist:signflow',{cache:false})
   configureSession(ses,()=>panel)
@@ -548,6 +566,24 @@ function configure(proxy){
   const handle = (method, fn) => ipcMain.handle('signflow:' + method, (event, value) => {
     if (!trusted(panel,event.sender) || event.senderFrame !== wc.mainFrame) throw Error('Unavailable')
     return fn(value)
+  })
+  handle('live-setup',input=>{
+    if(input===undefined)return setupFailed?'unavailable':profile.setup()
+    if(bar||editorCapturing||inserting||quitting)return 'failed'
+    const result=profile.setup(input)
+    if(result==='saved'){
+      restartPending=true
+      setupFailed=false
+      // Stop accepting new starts immediately, including if restart is deferred.
+      service?.stop()
+    }
+    return result
+  })
+  handle('restart',()=>{
+    if(!restartPending||bar||editorCapturing||inserting||quitting)throw Error('Unavailable')
+    restartPending=false
+    app.relaunch({args:[]})
+    app.quit()
   })
   handle('sounds',sounds)
   handle('dismiss-seconds',dismissSeconds)

@@ -5,6 +5,7 @@ import {basename,join,relative} from 'node:path'
 import {crc32,createInflateRaw} from 'node:zlib'
 import assert from 'node:assert/strict'
 import {auditPayload} from '../scripts/desktop-payload.mjs'
+import nodePins from '../scripts/desktop-node.json' with {type:'json'}
 
 const [installer,...stages]=process.argv.slice(2)
 assert(stages.length===1||stages.length===3,'Expected installer stage [stage-ia32 stage-arm64]')
@@ -31,8 +32,6 @@ function checkPE(path,arch,helper){
       assert.equal(machine,machines[arch],'Expected '+arch+' runtime: '+path)
       return
     }
-    // Older single-architecture releases shipped native x64 .NET helpers.
-    if(stages.length===1&&arch==='x64'&&machine===machines.x64)return
     // An AnyCPU executable is PE32 with an IL-only CLR header, without
     // either 32BITREQUIRED or 32BITPREFERRED. A native x86 PE is insufficient.
     assert.equal(machine,machines.ia32,'Expected AnyCPU helper: '+path)
@@ -95,13 +94,16 @@ for(const [i,stage] of stages.entries()){
   const arch=arches[i]
   const files=auditPayload(stage)
   const required=new Set(['SignFlow.exe','ffmpeg.dll','libEGL.dll','libGLESv2.dll',
-    'd3dcompiler_47.dll','vk_swiftshader.dll','vulkan-1.dll'])
+    'd3dcompiler_47.dll','vk_swiftshader.dll','vulkan-1.dll','resources/service/node.exe'])
   for(const file of files){
     const path=join(file.parentPath,file.name)
     const name=relative(stage,path).replaceAll('\\','/')
     if(required.delete(name))checkPE(path,arch,false)
     if(name.endsWith('.exe')&&name.startsWith('resources/app/'))checkPE(path,arch,true)
-    assert(contents.has(await digest(createReadStream(path))),'Installer missing '+arch+' payload: '+name)
+    const hash=await digest(createReadStream(path))
+    if(name==='resources/service/node.exe')assert.equal(hash,nodePins[arch].exe,'Unverified Node.js binary')
+    if(name==='resources/service/LICENSE')assert.equal(hash,nodePins.license,'Incorrect Node.js license')
+    assert(contents.has(hash),'Installer missing '+arch+' payload: '+name)
   }
   assert.deepEqual([...required],[],'Missing '+arch+' runtime files')
   console.log('NSIS checksum and '+files.length+' '+arch+' payload files verified.')

@@ -7,12 +7,12 @@ OutFile "${OUT}"
 !define ROOT "$LOCALAPPDATA\Programs\SignFlow"
 !define ENTRY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SignFlow"
 InstallDir "${ROOT}"
-VIProductVersion "0.5.6.0"
+VIProductVersion "0.5.7.0"
 VIAddVersionKey /LANG=1033 "ProductName" "SignFlow"
 VIAddVersionKey /LANG=1033 "FileDescription" "SignFlow per-user installer"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "SignFlow contributors"
-VIAddVersionKey /LANG=1033 "FileVersion" "0.5.6"
-VIAddVersionKey /LANG=1033 "ProductVersion" "0.5.6"
+VIAddVersionKey /LANG=1033 "FileVersion" "0.5.7"
+VIAddVersionKey /LANG=1033 "ProductVersion" "0.5.7"
 !include "MUI2.nsh"
 !include "WinVer.nsh"
 !include "x64.nsh"
@@ -21,10 +21,10 @@ VIAddVersionKey /LANG=1033 "ProductVersion" "0.5.6"
 !endif
 !define MUI_ICON "${STAGE}\resources\app\icon.ico"
 !define MUI_UNICON "${STAGE}\resources\app\icon.ico"
-!define MUI_WELCOMEPAGE_TEXT "SignFlow 0.5.6 is an unsigned Windows preview.$\r$\n$\r$\nIt installs for this user. If SignFlow is running, quit it from the notification area before continuing."
+!define MUI_WELCOMEPAGE_TEXT "SignFlow 0.5.7 is an unsigned Windows preview.$\r$\n$\r$\nIt installs for this user. If SignFlow is running, quit it from the notification area before continuing."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
-; Start always uses the existing shortcut, including the private local launcher.
+; The application starts its private service itself when configured.
 !define MUI_FINISHPAGE_TEXT "Open SignFlow from the Start menu."
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -84,14 +84,17 @@ Section "SignFlow"
     File /r "${STAGE_IA32}\*"
   ${EndIf}
   WriteUninstaller "${ROOT}\Uninstall.exe"
-  ; Preserve an existing local broker shortcut when upgrading in place.
-  IfFileExists "${ROOT}\SignFlowLauncher.exe" 0 createLink
-  IfFileExists "$SMPROGRAMS\SignFlow.lnk" linkReady
-  createLink:
+  ; The old launcher is retained for configuration metadata and rollback.
+  ; Always replace its link so upgrades use the new built-in service.
+  ClearErrors
   CreateShortCut "$SMPROGRAMS\SignFlow.lnk" "${ROOT}\SignFlow.exe" "" "${ROOT}\resources\app\icon.ico"
+  IfErrors 0 linkReady
+  MessageBox MB_ICONSTOP|MB_OK "Could not update the Start menu shortcut. Quit SignFlow and try again." /SD IDOK
+  SetErrorLevel 1
+  Abort
   linkReady:
   WriteRegStr HKCU "${ENTRY}" "DisplayName" "SignFlow"
-  WriteRegStr HKCU "${ENTRY}" "DisplayVersion" "0.5.6"
+  WriteRegStr HKCU "${ENTRY}" "DisplayVersion" "0.5.7"
   WriteRegStr HKCU "${ENTRY}" "Publisher" "SignFlow"
   WriteRegStr HKCU "${ENTRY}" "InstallLocation" "${ROOT}"
   WriteRegStr HKCU "${ENTRY}" "DisplayIcon" "${ROOT}\resources\app\icon.ico"
@@ -117,6 +120,11 @@ Section "Uninstall"
   Delete "${ROOT}\resources\app\package.json"
   Delete "${ROOT}\resources\app\SignFlowTarget.exe"
   Delete "${ROOT}\resources\app\SignFlowCaps.exe"
+  Delete "${ROOT}\resources\app\LegacyConfig.exe"
+  Delete "${ROOT}\resources\service\node.exe"
+  Delete "${ROOT}\resources\service\LICENSE"
+  Delete "${ROOT}\resources\service\service.mjs"
+  RMDir "${ROOT}\resources\service"
   Delete "${ROOT}\resources\app\icon.ico"
   RMDir "${ROOT}\resources\app"
   RMDir "${ROOT}\resources"

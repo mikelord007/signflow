@@ -21,7 +21,7 @@ $stageName = switch ([System.Runtime.InteropServices.RuntimeInformation]::OSArch
     default { throw 'Unsupported Windows architecture.' }
 }
 $root = (Resolve-Path -LiteralPath "$PSScriptRoot\..").Path
-$version = '0.5.6'
+$version = '0.5.7'
 $local = [Environment]::GetFolderPath('LocalApplicationData')
 $menu = [Environment]::GetFolderPath('Programs')
 $dest = Join-Path $local 'Programs\SignFlow'
@@ -87,7 +87,7 @@ $broker = Join-Path $root 'apps\desktop\local-live.mjs'
 $node = Get-Command node.exe -CommandType Application | Select-Object -First 1 -ExpandProperty Source
 foreach ($path in "$root\.work","$root\.work\desktop",$stage,$archive,$broker,$node) { Assert-SignFlowPath $path }
 $manifest = Get-Content -LiteralPath "$stage\resources\app\package.json" -Raw | ConvertFrom-Json
-if ($manifest.name -ne 'signflow' -or $manifest.version -ne $version) { throw 'Build version 0.5.6 first.' }
+if ($manifest.name -ne 'signflow' -or $manifest.version -ne $version) { throw 'Build version 0.5.7 first.' }
 & $node "$root\tests\desktop-archive.mjs" $archive $stage
 if ($LASTEXITCODE -ne 0) { throw 'The desktop stage does not match the release installer.' }
 if ($Install) {
@@ -102,7 +102,7 @@ if ($Install) {
     }
 }
 
-# Compile the local launcher with absolute paths. No credentials or server code are copied.
+# Keep existing configuration metadata for upgrades and older builds. The current client reads only the configuration path.
 $temp = Join-Path $root ('.work\launcher-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
 $launcher = Join-Path $temp 'SignFlowLauncher.exe'
@@ -116,9 +116,9 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $launcher)) { throw 'Could not compile the local launcher.' }
     $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($launcher)
     if ($info.ProductName -ne 'SignFlow' -or $info.OriginalFilename -ne 'SignFlowLauncher.exe') { throw 'Wrong launcher identity.' }
-    if ($CheckOnly) { Write-Output 'Validated the 0.5.6 package and compiled the launcher. No installation changes.'; return }
+    if ($CheckOnly) { Write-Output 'Validated the 0.5.7 package and compiled the launcher. No installation changes.'; return }
     Copy-Item -LiteralPath $launcher -Destination $gui -Force
-    Set-SignFlowTarget $gui
+    Set-SignFlowTarget $client
     Write-Output "Local recognition enabled on the existing SignFlow shortcut at $link"
 } finally {
     foreach ($file in $paths,$launcher) {

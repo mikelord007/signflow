@@ -52,7 +52,9 @@ foreach ($path in "$root\.work",$work,$release) {
         throw "Refusing to build through a linked directory: $path"
     }
 }
-# Compile one platform-neutral pair for all payloads. The OS selects the
+& node "$PSScriptRoot\desktop-service.mjs" "$work\service.mjs"
+if ($LASTEXITCODE) { throw 'Could not bundle the local desktop service.' }
+# Compile platform-neutral helpers for all payloads. The OS selects the
 # native CLR, independently of the architecture of the launching Electron.
 $common = @('/nologo','/target:exe','/optimize+',"/r:$fw\WPF\WindowsBase.dll",
             "/r:$fw\WPF\UIAutomationClient.dll","/r:$fw\WPF\UIAutomationTypes.dll")
@@ -72,6 +74,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not compile native field adapter.' }
 & "$fw\csc.exe" @common /platform:anycpu "/out:$work\SignFlowCaps.exe" "$src\Caps.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile Caps Lock shortcut.' }
 
+& "$fw\csc.exe" /nologo /target:exe /optimize+ /platform:anycpu "/out:$work\LegacyConfig.exe" "$src\LegacyConfig.cs"
+if ($LASTEXITCODE) { throw 'Could not compile the settings migration helper.' }
+$helpers = @('SignFlowTarget.exe','SignFlowCaps.exe','LegacyConfig.exe')
+
 function Test-SignFlowMachine([string]$Path,[string]$Architecture) {
     $machine = @{x64=0x8664; ia32=0x014c; arm64=0xaa64; anycpu=0x014c}
     $reader = [System.Reflection.PortableExecutable.PEReader]::new([IO.File]::OpenRead($Path))
@@ -86,7 +92,7 @@ function Test-SignFlowMachine([string]$Path,[string]$Architecture) {
         }
     } finally { $reader.Dispose() }
 }
-foreach ($helper in 'SignFlowTarget.exe','SignFlowCaps.exe') {
+foreach ($helper in $helpers) {
     Test-SignFlowMachine "$work\$helper" 'anycpu'
 }
 foreach ($platform in 'anycpu','x86') {
@@ -121,11 +127,19 @@ foreach ($arch in $architectures) {
     foreach ($asset in 'index.html','icon.ico','app.js','style.css','inter.woff2','licenses.txt') {
         Copy-Item -LiteralPath "$built\$asset" -Destination $appDir
     }
-    foreach ($file in 'guard.cjs','shortcuts.cjs','local-proxy.cjs','main.cjs','preload.cjs','start.cjs','package.json') {
+    foreach ($file in 'guard.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','main.cjs','preload.cjs','start.cjs','package.json') {
         Copy-Item -LiteralPath "$src\$file" -Destination $appDir
     }
-    foreach ($helper in 'SignFlowTarget.exe','SignFlowCaps.exe') {
+    foreach ($helper in $helpers) {
         Copy-Item -LiteralPath "$work\$helper" -Destination $appDir
+    }
+    $service = Join-Path $stage 'resources\service'
+    & "$PSScriptRoot\desktop-node.ps1" -Architecture $arch -Destination $service
+    Test-SignFlowMachine "$service\node.exe" $arch
+    Copy-Item -LiteralPath "$work\service.mjs" -Destination $service
+    if ($arch -in 'x64','ia32') {
+        & "$service\node.exe" --check "$service\service.mjs"
+        if ($LASTEXITCODE) { throw "Node.js $arch failed to parse the local service." }
     }
     if ($Smoke -and $arch -in 'x64','ia32') {
         & "$root\tests\desktop-smoke.ps1" -Stage $stage

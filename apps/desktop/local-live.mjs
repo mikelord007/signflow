@@ -8,25 +8,12 @@ import {once} from 'node:events'
 import {dirname,join,resolve} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {parseEnv} from 'node:util'
+import {settingsForRoot} from './local-settings.mjs'
 import {server} from '../api/server.mjs'
 
 const root=fileURLToPath(new URL('../../',import.meta.url))
 const duration=60*60*1000
-export function localSettings(env){
-  const count=env.SIGNFLOW_TAKES==='unlimited'?'unlimited':Number(env.SIGNFLOW_TAKES)
-  if(!env.SIGN_SPEAK_API_KEY?.trim())throw Error('missing_key')
-  if(env.SIGNFLOW_PROVIDER_CAP_CONFIRMED!=='yes')throw Error('provider_cap')
-  if(count!=='unlimited'&&(!Number.isSafeInteger(count)||count<=0))throw Error('allowance')
-  const ledger=env.SIGNFLOW_LEDGER?.trim()||'.work/usage.sqlite'
-  if(/^(:memory:|file:)/i.test(ledger))throw Error('ledger')
-  return {
-    SIGNFLOW_LOCAL_ONLY:'yes',SIGNFLOW_ORIGIN:'app://signflow',
-    SIGN_SPEAK_API_KEY:env.SIGN_SPEAK_API_KEY,
-    SIGNFLOW_PROVIDER_CAP_CONFIRMED:'yes',
-    SIGNFLOW_ACCESS_CODE:randomBytes(32).toString('base64url'),
-    SIGNFLOW_TAKES:String(count),SIGNFLOW_LEDGER:resolve(root,ledger)
-  }
-}
+export const localSettings=env=>settingsForRoot(env,root)
 
 // Never inherit environment credentials, debug switches or Node preload flags.
 export function clientEnvironment(env){

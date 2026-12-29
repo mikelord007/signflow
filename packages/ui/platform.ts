@@ -12,6 +12,9 @@ export type Platform={
   dismissSeconds?:(value?:number)=>Promise<number>,
   setCapturing?:(active:boolean)=>void,
   localLive?:boolean,
+  liveSetup?:(config?:{key:string,takes:string,confirmed:boolean}|null|'legacy')=>
+    Promise<'practice'|'legacy'|'legacy-disabled'|'configured'|'unavailable'|'saved'|'failed'>,
+  restart?:()=>Promise<void>,
   name:'Chrome'|'Windows', version:string, target:()=>Promise<string>,insert:(text:string)=>Promise<boolean>,
   scope?:()=>string,selection?:()=>Promise<{source:string,quote:string,identity?:string,
     verify?:()=>Promise<boolean>,verifySource?:()=>Promise<boolean>}>,

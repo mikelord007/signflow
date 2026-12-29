@@ -1,5 +1,5 @@
 'use strict'
-const {app, BrowserWindow} = require('electron')
+const {app, BrowserWindow,safeStorage} = require('electron')
 const {once} = require('node:events')
 const {performance} = require('node:perf_hooks')
 const {writeFileSync} = require('node:fs')
@@ -10,7 +10,7 @@ function finish(code, text) {
   writeFileSync(path.join(app.getPath('userData'), 'result.txt'), text)
   app.exit(code)
 }
-const timeout = setTimeout(() => finish(1, 'Renderer timeout'), 14000)
+const timeout = setTimeout(() => finish(1, 'Renderer timeout'), 24000)
 app.whenReady().then(async () => {
   const {panel, page, openBar, prepareBar} = configure()
   const wc = panel.webContents
@@ -60,6 +60,21 @@ app.whenReady().then(async () => {
   assert.equal(await wc.executeJavaScript('window.platform.dismissSeconds()'),5)
   assert.equal(await wc.executeJavaScript('window.platform.dismissSeconds(3)'),3)
   assert.equal(await wc.executeJavaScript('window.platform.dismissSeconds()'),3)
+  // Drive the real encrypted settings bridge in a disposable profile. The
+  // companion is queried only for local status, never a recognition session.
+  assert.equal(await wc.executeJavaScript('window.platform.liveSetup()'),'practice')
+  assert.equal(await wc.executeJavaScript("window.platform.liveSetup({key:'fixture-offline-only',confirmed:true,takes:'6'})"),'saved')
+  const {liveProfile,launchService}=require('./service-client.cjs')
+  const profile=liveProfile(app.getPath('userData'),safeStorage)
+  assert.equal(profile.setup(),'configured')
+  const installed=await launchService(profile.read())
+  try{
+    const status=await installed.proxy(new Request('app://signflow/api/local/status',{method:'POST'}),false)
+    assert.equal(status.status,200)
+    assert.equal((await status.json()).remaining,6)
+  }finally{installed.stop()}
+  assert.equal(await wc.executeJavaScript('window.platform.liveSetup(null)'),'saved')
+  assert.equal(profile.setup(),'practice')
   const timings=[]
   for (let attempt=0; attempt<2; attempt++) {
     // Exercise the exact hidden-to-active handoff with the offline renderer.
@@ -104,5 +119,5 @@ app.whenReady().then(async () => {
     if(attempt===1)assert(performance.now()-started>=2900,'Prompt dismissed prematurely')
   }
   clearTimeout(timeout)
-  finish(0, 'Electron sandbox, preload, destination guards and preloaded and cold offline bar paints passed. Open to show (one sample each): '+timings.join(', '))
+  finish(0, 'Encrypted first-run setup, installed service status, Electron sandbox, preload, destination guards and preloaded and cold offline bar paints passed. Open to show (one sample each): '+timings.join(', '))
 }).catch(e => finish(1, e.stack))

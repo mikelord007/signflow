@@ -26,6 +26,8 @@ if (process.argv.includes('--signflow-bar')) {
     onRepeat: callback => subscribe('signflow:repeat',callback)
   })
 } else contextBridge.exposeInMainWorld('platform', {
+  liveSetup: input => invoke('live-setup',input),
+  restart: () => invoke('restart'),
   autoSign: value => invoke('auto-sign',value),
   preview: enabled => invoke('preview',enabled),
   dismissSeconds: value => invoke('dismiss-seconds',value),
@@ -33,7 +35,7 @@ if (process.argv.includes('--signflow-bar')) {
   setCapturing: active => ipcRenderer.send('signflow:capturing',active),
   name: 'Windows',
   localLive: process.argv.includes('--signflow-local-mode'),
-  version: '0.5.6',
+  version: '0.5.7',
   target: () => invoke('target'),
   insert: text => invoke('insert', text),
   reset: () => { void invoke('reset') },

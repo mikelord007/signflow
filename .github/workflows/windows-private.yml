@@ -54,10 +54,10 @@ jobs:
       - name: Store only the private setup and checksum
         uses: actions/upload-artifact@v6
         with:
-          name: SignFlow-0.5.6-Windows
+          name: SignFlow-0.5.7-Windows
           path: |
-            release/SignFlow-0.5.6-Setup.exe
-            release/SignFlow-0.5.6-Setup.exe.sha256
+            release/SignFlow-0.5.7-Setup.exe
+            release/SignFlow-0.5.7-Setup.exe.sha256
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -71,7 +71,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v6
         with:
-          name: SignFlow-0.5.6-Windows
+          name: SignFlow-0.5.7-Windows
           path: release
       - name: Install the same setup on ARM64 and test both bar activations
         env:

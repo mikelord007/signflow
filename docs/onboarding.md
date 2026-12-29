@@ -1,4 +1,4 @@
-# SignFlow 0.5.6 · First run
+# SignFlow 0.5.7 · First run
 
 Open SignFlow on Windows, the Chrome panel, or the practice inbox at `/try`. The greeting appears on the first visit. **Skip tour** and **Open editor** remember completion for this client. **Quick tour** reopens it. The homepage stays accessible without a modal. Tour examples never read your screen or insert text into another app.
 
@@ -21,23 +21,21 @@ Use your preferred hand. For an easy first phrase, try **Yes, thank you**. Pause
 
 ## Private Windows live preview
 
-For an existing live installation, follow the [private upgrade and rollback guide](quick-signing.md#install-or-roll-back-the-private-build). A fresh installation starts in practice mode. To enable live translation on the same Start menu shortcut, configure a local broker with Node 22.14+, this trusted checkout, a private provider key, a confirmed provider spending ceiling without additional allocations and a durable local ledger. Set SIGNFLOW_TAKES to a positive number or choose `unlimited` for local takes without a lifetime count. Provider charges and limits still apply. The updated local service allows one active session at a time without a per-minute limit on owner starts. The editor and shortcut share the configured allowance. An early cancellation or failed connection can still count. Keep the checkout and Node at their original paths. Do not share the local launcher or credentials.
+Run the private installer and open **SignFlow** from Start. The installer includes the signing service and a private copy of its runtime. A new PC needs no prior version, source checkout, Node.js installation or command line.
 
-The installer selects the native Windows runtime automatically. Only the optional developer setup for a new local broker requires a checkout and matching build files. Build on x64 Windows with PowerShell 7 and the tools in the README. For another architecture, copy the trusted checkout, release installer and matching build stage to the target PC before running the local setup steps there. Use a compatible Node.js installation on that PC and configure the private environment there.
+**First installation**
 
-```powershell
-npm run check
-npm run package:win
+1. Practice or complete the tour without an account. To translate your own signing, choose **Set up live signing** or go to **Settings & privacy → Live signing**.
+2. Enter your own Sign-Speak API key. Choose a positive total session limit or explicitly enable unlimited local sessions. Confirm that you have set an enforced spending cap with Sign-Speak and disabled extra allocations.
+3. Choose **Save live signing**, then **Restart SignFlow**. Save your draft before restarting. The first live session requires internet and camera permission and can use credits.
 
-# On the target Windows PC
-./scripts/install-local.ps1 -CheckOnly
-Start-Process ./release/SignFlow-0.5.6-Setup.exe -Wait
-./scripts/install-local.ps1 -Install
-```
+Windows encrypts the new key for the current user. The app stores the encrypted configuration in its profile alongside a separate usage ledger. Disabling live signing removes the saved key and keeps the ledger. Replacing the key, changing the limit or restarting does not reset usage. The installer contains no provider credentials.
 
-Open **SignFlow** from Start. Live and practice modes use the same installation and profile. The key stays in the checkout-side Node process. The app receives a short-lived local capability over a private pipe. It can check the remaining general allowance, mint a one-use credential and release its reservation. No avatar or phone routing is available in local mode. Access lasts up to one hour. Quit the live app through its tray menu and reopen it from Start to renew. Restarting does not refill the allowance.
+**Existing live installation**
 
-To disable local recognition, quit SignFlow through the tray and run `./scripts/install-local.ps1 -Uninstall`. SignFlow, preferences and the usage ledger are retained.
+Quit from the tray, run the same installer and open **SignFlow** from Start. The new shortcut runs the installed app. The app reads the existing launcher's project path as metadata. The bundled service uses the original private `.env` and usage ledger, including any custom ledger path. Keep those files in place. No project patch, Git pull or runtime update is needed. Disabling this setup leaves its private files untouched. See the [upgrade and rollback guide](quick-signing.md#install-or-roll-back-the-private-build).
+
+The editor and shortcut share one active session and the same usage history. There is no local per-minute start limit. Canceled and failed starts can still count. Provider charges and limits apply. The service supplies one-use credentials over a restricted local connection. Phone pairing and avatars are unavailable in local mode. Quit from the tray and reopen from Start to renew the one-hour local session.
 
 ## Verification
 

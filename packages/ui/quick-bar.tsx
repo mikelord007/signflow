@@ -382,7 +382,7 @@ export function QuickBar(){
       setPreview(preview)
       setDismissSeconds(dismissSeconds)
       setTarget(label)
-      if(!bar.localLive&&!API_ORIGIN)return failed('Live signing isn’t connected. Open the editor to type your reply.')
+      if(!bar.localLive&&!API_ORIGIN)return failed('To set up live signing, open the editor and choose Settings & privacy.')
       if(!autoStart)return failed('The shortcut won’t start your camera. You can turn it on in Settings & privacy.')
       destination.current=bar.destination().catch(()=>'')
       void destination.current.then(value=>{if(!closed.current)setTarget(value)})

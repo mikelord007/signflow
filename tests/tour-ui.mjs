@@ -252,7 +252,9 @@ try{
   // signing bar must not start a camera or request a real field insertion.
   script=Buffer.from(await bundle(false,''))
   await p.addInitScript(()=>{
-    localStorage.removeItem('signflow:tour:1')
+    const mode=location.hash.slice(1)
+    if(!mode||mode==='practice')localStorage.removeItem('signflow:tour:1')
+    else localStorage.setItem('signflow:tour:1','done')
     let automatic=true,dismissSeconds=5,preview=false
     window.platform={name:'Windows',localLive:true,currentShortcut:async()=> 'Double Caps Lock',
       shortcut:async()=>true,autoSign:async value=>{
@@ -271,6 +273,21 @@ try{
         }
         return dismissSeconds
       }}
+    if(mode){
+      window.platform.localLive=['configured','legacy'].includes(mode)
+      window.setupCalls=[]
+      window.platform.liveSetup=async input=>{
+        if(input===undefined)return mode
+        if(input===null||input==='legacy')setupCalls.push(input)
+        else{
+          // Deliberately record only validation results, never the supplied key.
+          setupCalls.push([input.key==='test-only-value',input.takes,input.confirmed])
+          if(window.rejectSetup)throw Error('private fixture response')
+        }
+        return 'saved'
+      }
+      window.platform.restart=async()=>{setupCalls.push('restart')}
+    }
     window.fetch=async url=>{
       if(url!=='app://signflow/api/local/status')throw Error('Unexpected request')
       return Response.json({remaining:null,expires:Date.now()+60000})
@@ -338,6 +355,104 @@ try{
   await p.getByRole('button',{name:/Disable camera shortcuts/}).click()
   assert.equal(await option.isChecked(),false)
   assert.equal(await p.evaluate(()=>fixture.tracks.length),0)
+  await click('Close settings')
+  await closed()
+
+  // A fresh Windows profile remains usable in practice. Setup never replaces
+  // the normal first visit or opens a camera or live session.
+  const profile=async mode=>{
+    await p.evaluate(value=>{location.hash=value},mode)
+    await p.reload()
+    await ready()
+  }
+  const setup=p.getByRole('button',{name:'Set up live signing',exact:true})
+  const entered=()=>p.evaluate(()=>window.setupCalls)
+  const key=tour.getByLabel('Sign-Speak API key')
+  const limit=tour.getByLabel('Total session limit')
+  const cap=tour.getByRole('checkbox',{name:/spending cap/})
+  const save=button('Save live signing')
+  await profile('practice')
+  await text('Hi, I’m SignFlow.')
+  assert.equal(await p.locator('.setupPrompt').count(),0)
+  await click('Skip tour')
+  await closed()
+  await setup.click()
+  await key.waitFor()
+  assert.equal(await key.getAttribute('type'),'password')
+  assert.equal(await key.getAttribute('autocomplete'),'off')
+  assert.ok(await tour.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  assert.match(await tour.innerText(),/encrypts the saved key.*device/s)
+  assert.match(await tour.innerText(),/editor and signing bar share.*Previous sessions still count/s)
+  assert.equal(await cap.isChecked(),false)
+  assert.equal(await limit.inputValue(),'')
+  await key.fill('test-only-value')
+  await p.keyboard.press('Escape')
+  await closed()
+  await settings.click()
+  assert.equal(await key.inputValue(),'')
+  await limit.fill('12')
+  await cap.check()
+  for(const invalid of ['123','has a space','a'.repeat(513)]){
+    await key.fill(invalid)
+    assert(await save.isDisabled())
+  }
+  await key.fill('test-only-value')
+  for(const invalid of ['','0','-1','0.5','1e2','9007199254740992']){
+    await limit.fill(invalid)
+    assert(await save.isDisabled())
+  }
+  await limit.fill('12')
+  await cap.uncheck()
+  assert(await save.isDisabled())
+  await cap.check()
+  assert.deepEqual(await entered(),[])
+  await p.evaluate(()=>{window.rejectSetup=true})
+  await save.click()
+  await tour.getByRole('alert').waitFor()
+  assert.equal(await key.inputValue(),'')
+  assert.doesNotMatch(await tour.innerText(),/private fixture response|test-only-value/)
+  await p.evaluate(()=>{window.rejectSetup=false})
+  await key.fill('test-only-value')
+  await save.click()
+  await button('Restart SignFlow').waitFor()
+  assert.deepEqual(await entered(),[[true,'12',true],[true,'12',true]])
+  assert.equal(await key.count(),0)
+  assert(await p.evaluate(()=>![localStorage,sessionStorage,document.body.innerHTML].some(item=>JSON.stringify(item).includes('test-only-value'))))
+  await click('Close settings')
+  await closed()
+  await p.getByRole('button',{name:'Review changes'}).click()
+  await click('Restart SignFlow')
+  assert.equal((await entered()).at(-1),'restart')
+  assert.equal(await p.evaluate(()=>fixture.tracks.length),0)
+
+  await profile('configured')
+  await settings.click()
+  await click('Change key and session limit')
+  assert.equal(await key.inputValue(),'')
+  await key.fill('test-only-value')
+  await cap.check()
+  assert(await save.isDisabled())
+  await tour.getByLabel('Unlimited local sessions').check()
+  assert(await limit.isDisabled())
+  await save.click()
+  await button('Restart SignFlow').waitFor()
+  assert.deepEqual(await entered(),[[true,'unlimited',true]])
+
+  for(const mode of ['configured','unavailable','legacy','legacy-disabled']){
+    await profile(mode)
+    await settings.click()
+    if(mode==='legacy-disabled')await click('Re-enable live signing')
+    else{
+      await click('Disable live signing')
+      assert.deepEqual(await entered(),[])
+      await click('Confirm disable')
+    }
+    await button('Restart SignFlow').waitFor()
+    assert.deepEqual(await entered(),[mode==='legacy-disabled'?'legacy':null])
+    assert.equal(await key.count(),0)
+    assert.equal(await p.evaluate(()=>fixture.tracks.length),0)
+  }
+  assert.equal(sessions,3)
   assert.deepEqual(errors,[])
-  console.log('Chrome '+browser.version()+': first-visit tour, skip/reopen, all lessons, synthetic camera, cleanup, narrow layout and Windows practice bar passed.')
+  console.log('Chrome '+browser.version()+': first-visit tour, skip/reopen, all lessons, synthetic camera, cleanup, narrow layout and Windows practice bar and private live signing setup passed.')
 }finally{await browser.close()}
