@@ -40,7 +40,23 @@ function connectLocal(pipe, request=fetch) {
         resolve(handle)
       }catch{close()}
     })
-    async function handle(req, visible){
+    async function releaseLease(token){
+      if(!endpoint||!token||lease!==token)return denied()
+      // Claim before awaiting I/O. A renderer cleanup and a bar cancellation
+      // can race, and a later lease must survive this response.
+      lease=''
+      return releaseToBroker(token)
+    }
+    async function releaseToBroker(token){
+      try{
+        const result=await request(endpoint+'/api/session/release',{
+          method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
+          headers:{Origin:origin,Authorization:'Bearer '+token}
+        })
+        return result.status===204?new Response(null,{status:204}):unavailable()
+      }catch{return unavailable()}
+    }
+    async function handle(req, visible, lifetime){
       const release=req.url===origin+'/api/session/release'
       const status=req.url===origin+'/api/local/status'
       if(!endpoint||Date.now()>=expires)return unavailable()
@@ -48,16 +64,16 @@ function connectLocal(pipe, request=fetch) {
           req.headers.get('content-length')&&req.headers.get('content-length')!=='0')return denied()
       if(release){
         if(!lease||req.headers.get('authorization')!=='Bearer '+lease)return denied()
-      }else if(!status&&!visible)return denied()
+        return releaseLease(lease)
+      }
+      if(!status&&(!visible||lifetime?.aborted||req.signal?.aborted))return denied()
       try{
-        const upstream=await request(endpoint+(release?'/api/session/release':status?'/api/local/status':'/api/session'),{
+        // Never abort the upstream mint with the renderer: the broker may
+        // already have reserved a lease that only its response can identify.
+        const upstream=await request(endpoint+(status?'/api/local/status':'/api/session'),{
           method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
-          headers:{Origin:origin,Authorization:'Bearer '+(release?lease:capability)}
+          headers:{Origin:origin,Authorization:'Bearer '+capability}
         })
-        if(release&&upstream.status===204){
-          lease=''
-          return new Response(null,{status:204})
-        }
         const data=await upstream.json()
         if(!upstream.ok){
           const reason=['budget','busy','rate_limited','quota_exceeded','insufficient_credits',
@@ -70,9 +86,18 @@ function connectLocal(pipe, request=fetch) {
             ?{waiting:data.waiting,retryAt:data.retryAt}:{}
           return Response.json({remaining:data.remaining,expires,...wait},{headers:{'Cache-Control':'no-store'}})
         }
-        if(release||!endpoint||!leaseFormat.test(data?.lease)||typeof data.secret!=='string'||
-            !data.secret||data.secret===capability||!Array.isArray(data.ice))return unavailable()
+        if(!endpoint||!leaseFormat.test(data?.lease))return unavailable()
+        if(lifetime?.aborted||req.signal?.aborted||typeof data.secret!=='string'||
+            !data.secret||data.secret===capability||!Array.isArray(data.ice)){
+          // A late response must not overwrite the active window's token.
+          await releaseToBroker(data.lease)
+          return unavailable()
+        }
         lease=data.lease
+        // This signal belongs to the original window, even if a second
+        // shortcut has already opened a different bar by the time we return.
+        const token=data.lease
+        lifetime?.addEventListener('abort',()=>{void releaseLease(token)},{once:true})
         return Response.json({secret:data.secret,ice:data.ice,lease},{headers:{'Cache-Control':'no-store'}})
       }catch{return unavailable()}
     }

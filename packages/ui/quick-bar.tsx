@@ -245,7 +245,7 @@ export function QuickBar(){
       failed:reason=>{if(take.current===live)failed(reason)}
     })
     take.current=live
-    void live.start(bar.localLive?'app://signflow':API_ORIGIN,bar.localLive?'local':code.trim())
+    void live.start(bar.localLive?'app://signflow':API_ORIGIN,bar.localLive?'local':code.trim(),undefined,bar.localLive)
     setCode('')
   }
   useEffect(()=>{

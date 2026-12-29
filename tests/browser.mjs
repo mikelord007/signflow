@@ -182,8 +182,17 @@ try{
    await run("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==="+JSON.stringify(name)+").click()")
    await wait(250)
  }
- const visible=async pattern=>assert.match(await run('document.body.innerText'),pattern)
- await wait(400)
+ // The side panel can attach before React mounts on a loaded runner.
+ const visible=async pattern=>{
+   const deadline=Date.now()+5000
+   let content=''
+   do{
+     content=await run('document.body?.innerText??""')
+     if(pattern.test(content))return
+     await wait(75)
+   }while(Date.now()<deadline)
+   assert.match(content,pattern)
+ }
  await visible(/Hi, I’m SignFlow/)
  await sideClick('Skip tour')
  await sideClick('Target field')

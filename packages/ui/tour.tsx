@@ -170,7 +170,7 @@ export function Tour({close,shortcut,acceptDraft}:{close:()=>void,shortcut:strin
           <div><Video/>Try a sign</div><div><Monitor/>Answer an invitation</div><div><Check/>Check your reply</div>
         </div>}
         {welcome&&window.platform?.name==='Windows'&&<p className="tourTip">
-          When connected, the signing shortcut sends camera video to Sign-Speak for translation and possible training. Your microphone stays off. Even canceled sessions can use credits. Turn this off in <b>Settings &amp; privacy</b>.
+          When connected, the signing shortcut sends camera video to Sign-Speak for translation and possible training. Your microphone stays off. Even a canceled take or camera error can use credits. Turn this off in <b>Settings &amp; privacy</b>.
         </p>}
         {(page==='camera'||page==='phone')&&<LiveLesson phone={page==='phone'} result={result} accept={s=>{setResult(s);check(true)}}/>}
         {(page==='context'||page==='review'||page==='spelling'||page==='form'||page==='pins'||page==='preferences')&&<Lesson kind={page} onComplete={complete}/>}

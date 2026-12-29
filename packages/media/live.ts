@@ -261,7 +261,31 @@ export class Live {
       }
     }catch{this.fail('Couldn’t read the translation. Try signing again.')}
   }
-  async start(origin:string,code:string,preview?:MediaStream){
+  // Consume the lease as soon as the response arrives, even if the camera
+  // is still opening. A failed or canceled take must never strand a lease.
+  private async requestSession(origin:string,code:string){
+    try{
+      const result=await fetch(origin+'/api/session',{method:'POST',signal:this.abort.signal,redirect:'error',
+        headers:{Authorization:'Bearer '+code}})
+      const data=await result.json().catch(()=>null)
+      if(!data||typeof data!=='object')return this.fail(errors.contract)
+      if(!result.ok){
+        const code=data.error
+        if(origin==='app://signflow'&&['configuration','access'].includes(code))
+          return this.fail('Quit SignFlow from the tray and reopen it from Start to renew your session.')
+        return this.fail(typeof code==='string'&&Object.hasOwn(errors,code)?errors[code]:errors.unavailable)
+      }
+      if(typeof data.lease==='string')this.lease=data.lease
+      if(this.closed())return this.cleanup()
+      if(typeof data.secret!=='string'||!data.secret.trim()||!Array.isArray(data.ice))return this.fail(errors.contract)
+      this.secret=data.secret
+      return data.ice as RTCIceServer[]
+    }catch{
+      if(!navigator.onLine)return this.offline()
+      this.fail(setupFailures.session)
+    }
+  }
+  async start(origin:string,code:string,preview?:MediaStream,parallelSession=false){
     if(this.started||this.closed())return
     this.started=true
     this.origin=origin
@@ -276,9 +300,11 @@ export class Live {
     try{
       status('Waiting for camera permission')
       const camera=preview??navigator.mediaDevices.getUserMedia(cameraOptions)
-      // Overlap DNS/TLS with camera startup on an explicit Windows take.
-      // A hidden, preloaded bar never calls start(). No credentials, API
-      // request or session reservation until we have a live video track.
+      // Only the visible, enabled Windows shortcut opts in after its budget
+      // check. Even a failed camera can use one take. The editor, phone and
+      // browser still wait for the camera before reserving anything.
+      const earlySession=parallelSession&&origin==='app://signflow'&&!signal.aborted
+        ?this.requestSession(origin,code):undefined
       if(origin==='app://signflow'&&typeof document!=='undefined'&&!signal.aborted){
         try{
           hint=document.createElement('link')
@@ -294,25 +320,10 @@ export class Live {
       const track=this.attach(stream)
       stage='session'
       status('Starting live signing')
-      const result=await fetch(origin+'/api/session',{method:'POST',signal,redirect:'error',headers:{Authorization:'Bearer '+code}})
-        .finally(()=>{
-          signal.removeEventListener('abort',removeHint)
-          removeHint()
-        })
-      const data=await result.json().catch(()=>null)
-      if(!data||typeof data!=='object')return this.fail(errors.contract)
-      if(!result.ok){
-        const code=data.error
-        if(origin==='app://signflow'&&['configuration','access'].includes(code))
-          return this.fail('Quit SignFlow from the tray and reopen it from Start to renew your session.')
-        return this.fail(typeof code==='string'&&Object.hasOwn(errors,code)?errors[code]:errors.unavailable)
-      }
-      if(typeof data.lease==='string')this.lease=data.lease
-      if(this.closed())return this.cleanup()
-      if(typeof data.secret!=='string'||!data.secret.trim()||!Array.isArray(data.ice))return this.fail(errors.contract)
-      this.secret=data.secret
+      const ice=await (earlySession??this.requestSession(origin,code))
+      if(!ice||this.closed())return
       stage='ice'
-      const pc=this.pc=new RTCPeerConnection({iceServers:data.ice})
+      const pc=this.pc=new RTCPeerConnection({iceServers:ice})
       stage='offer'
       status('Preparing video')
       const channel=this.channel=pc.createDataChannel('sign-speak-events')
@@ -325,10 +336,10 @@ export class Live {
       pc.addTransceiver('audio',{direction:'recvonly'})
       this.sender=pc.addTrack(track,stream)
       await pc.setLocalDescription(await pc.createOffer())
-      // Start the call on the first public/relay route. Give host-only
-      // offers a short head start for STUN, then trickle any later routes.
-      // Keep the old upper bound if no interface has responded at all.
-      if(pc.iceGatheringState!=='complete')await new Promise<void>(resolve=>{
+      // The desktop shortcut follows Sign-Speak's immediate-offer flow.
+      // On other clients allow a short head start for STUN. Later routes
+      // are buffered until the server supplies a validated call URL.
+      if(!earlySession&&pc.iceGatheringState!=='complete')await new Promise<void>(resolve=>{
         let hostReady=false
         const finish=()=>{
           clearTimeout(grace)
@@ -400,6 +411,9 @@ export class Live {
       if(stage==='camera'&&Object.hasOwn(errors,name))return this.fail(errors[name])
       if(!navigator.onLine)return this.offline()
       this.fail(setupFailures[stage])
+    }finally{
+      signal.removeEventListener('abort',removeHint)
+      removeHint()
     }
   }
 }

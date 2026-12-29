@@ -42,7 +42,7 @@ function mockTake(t,opts={}) {
     createDataChannel(label){ this.label=label; return channel }
     addTransceiver(kind,config){ order.push([kind,config]) }
     addTrack(track,stream){ order.push([track,stream]);return {replaceTrack:opts.replaceTrack} }
-    async createOffer(){ opts.offer?.(); return {type:'offer',sdp:'offer'} }
+    async createOffer(){ opts.offer?.(); return {type:'offer',sdp:opts.sdp??'offer'} }
     async setLocalDescription(desc){ this.localDescription=desc }
     async setRemoteDescription(desc){ opts.answer?.(); this.remoteDescription=desc }
     close(){ this.closed=true }
@@ -73,7 +73,7 @@ function mockTake(t,opts={}) {
     continuation:opts.replaceTrack?value=>continuation.push(value):undefined
   })
   // Ensure a failed assertion can't leave a take timer running.
-  const start=()=>take.start(endpoint,access)
+  const start=()=>take.start(endpoint,access,undefined,opts.parallelSession)
   t.after(()=>take.cancel())
   return {take,start,requests,sent,order,constraints,status,previews,deltas,finals,errors,track,stream,channel,peers,win,continuation,turnDetails}
 }
@@ -304,7 +304,7 @@ test('camera permission denied incurs no API request', async t=>{
 })
 
 const local='app://signflow'
-test('Windows preconnects during camera startup and waits for permission before minting',async t=>{
+test('the Windows editor preconnects during camera startup and waits for permission before minting',async t=>{
   const events=[]
   const previous=Object.getOwnPropertyDescriptor(globalThis,'document')
   Object.defineProperty(globalThis,'document',{configurable:true,value:{
@@ -339,6 +339,80 @@ test('Windows preconnects during camera startup and waits for permission before 
   assert.equal(f.track.stops,1)
   assert.deepEqual(f.sent,[])
   assert.deepEqual(f.requests.slice(2).map(r=>r.url),[calls+'/call_1',local+'/api/session/release'])
+})
+
+test('Windows shortcut sends the offer immediately and buffers late routes while the call opens',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const response=Promise.withResolvers()
+  const f=mockTake(t,{origin:local,parallelSession:true,gathering:true,sdp:'m=video 9 UDP 99\r\na=mid:0\r\n',call:()=>response.promise})
+  const pending=f.start()
+  await new Promise(done=>setImmediate(done))
+  assert.deepEqual(f.requests.map(r=>r.url),[local+'/api/session',calls])
+  assert.match(f.requests[1].body,/^m=video/)
+  const pc=f.peers[0]
+  pc.onicecandidate({candidate:{candidate:'candidate:late',sdpMid:'0'}})
+  pc.onicecandidate({candidate:null})
+  assert.equal(f.requests.length,2)
+  response.resolve(call())
+  await pending
+  assert.equal(f.requests[2].url,calls+'/call_1')
+  assert.equal(f.requests[2].method,'PATCH')
+  assert.match(f.requests[2].body,/a=candidate:late/)
+  assert.match(f.requests[2].body,/a=end-of-candidates/)
+  f.take.cancel()
+  assert.deepEqual(f.sent,[])
+})
+
+test('shortcut requests one credential during camera startup but sends no offer until both are ready',async t=>{
+  let allow
+  const f=mockTake(t,{origin:local,parallelSession:true,camera:stream=>new Promise(done=>{allow=()=>done(stream)})})
+  const pending=f.start()
+  await f.start()
+  await new Promise(done=>setImmediate(done))
+  assert.deepEqual(f.requests.map(r=>r.url),[local+'/api/session'])
+  assert.equal(f.peers.length,0)
+  assert.equal(f.constraints.length,1)
+  allow()
+  await pending
+  assert.deepEqual(f.requests.map(r=>r.url),[local+'/api/session',calls])
+  assert.deepEqual(f.sent,[])
+  f.take.cancel()
+  assert.equal(f.requests.filter(r=>r.url.endsWith('/release')).length,1)
+})
+
+for(const cameraFirst of [true,false]){
+  test('shortcut camera denial releases one lease even when camera resolves first = '+cameraFirst,async t=>{
+    let deny,issue
+    const f=mockTake(t,{origin:local,parallelSession:true,
+      camera:()=>new Promise((_,reject)=>{deny=()=>reject(new DOMException('denied','NotAllowedError'))}),
+      mint:()=>new Promise(done=>{issue=()=>done(Response.json(session))})})
+    const pending=f.start()
+    if(cameraFirst)deny()
+    else issue()
+    await new Promise(done=>setImmediate(done))
+    if(cameraFirst)issue()
+    else deny()
+    await pending
+    await new Promise(done=>setImmediate(done))
+    assert.match(f.errors[0],/permission|denied/)
+    assert.deepEqual(f.requests.map(r=>r.url),[local+'/api/session',local+'/api/session/release'])
+    assert.equal(f.peers.length,0)
+  })
+}
+
+test('early reservation failure stops the late camera without an offer',async t=>{
+  let allow
+  const f=mockTake(t,{origin:local,parallelSession:true,
+    camera:stream=>new Promise(done=>{allow=()=>done(stream)}),
+    mint:()=>Response.json({error:'budget'},{status:429})})
+  const pending=f.start()
+  await new Promise(done=>setImmediate(done))
+  assert.match(f.errors[0],/signing limit/)
+  allow()
+  await pending
+  assert.equal(f.track.stops,1)
+  assert.equal(f.requests.length,1)
+  assert.equal(f.peers.length,0)
 })
 
 const interrupt=()=>{throw new TypeError('private detail')}

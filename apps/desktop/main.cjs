@@ -23,7 +23,7 @@ function start() {
   if (!app.requestSingleInstanceLock()) return app.quit()
   app.on('second-instance', () => panel && show())
   app.on('before-quit', () => shortcuts?.close())
-  app.on('before-quit', () => { quitting = true; discardStandby(); reset(); globalShortcut.unregisterAll() })
+  app.on('before-quit', () => { quitting = true; bar?.lifetime.abort(); discardStandby(); reset(); globalShortcut.unregisterAll() })
   const broker = localLive ? require('./local-proxy.cjs').connectLauncher(process.env) : null
   Promise.all([app.whenReady(), broker]).then(([, proxy]) => {
     configure(proxy)
@@ -162,6 +162,7 @@ async function recover(item,text) {
 function disposeBar(item,editor=false) {
   if (bar!==item) return
   if (inserting) { item.closeAfterWrite=true; return }
+  item.lifetime.abort()
   disarm(item)
   bar=undefined
   releaseEscape()
@@ -189,6 +190,7 @@ function cancelBar(editor=false) {
   item.editor=editor
   if (!item.ready) return disposeBar(item,editor)
   item.canceled=true
+  item.lifetime.abort()
   if(!editor||item.recovery)reset()
   item.win.webContents.send('signflow:cancel')
   clearTimeout(item.timeout)
@@ -263,7 +265,7 @@ function createBar(area) {
     win.once('ready-to-show',resolve)
     win.once('closed',resolve)
   })
-  const item={win,area,painted,ready:false,canceled:false,expanded:false}
+  const item={win,area,painted,lifetime:new AbortController(),ready:false,canceled:false,expanded:false}
   secureWindow(win)
   win.setMenu(null)
   win.webContents.on('context-menu',()=>{
@@ -276,6 +278,7 @@ function createBar(area) {
   win.on('page-title-updated',e=>e.preventDefault())
   win.on('close',e=>{if(!quitting&&bar===item){e.preventDefault();cancelBar()}})
   win.on('closed',()=>{
+    item.lifetime.abort()
     if(standby===item)discardStandby()
     if(bar===item){disarm(item);clearTimeout(item.timeout);bar=undefined;reset()}
   })
@@ -341,6 +344,8 @@ function configureBar(){
     if(item.expanded===expanded)return
     item.expanded=expanded
     if (!expanded) disarm(item)
+    // A local take expands only after completion or failure (e.g. denied camera).
+    else if(localProxy)item.lifetime.abort()
     item.win.setFocusable(expanded)
     if(expanded)item.win.focus()
   })
@@ -451,7 +456,8 @@ function configureSession(ses,window,allowVideo=()=>true) {
       // A closed renderer may still release its lease. Standby has no
       // authority to check status or obtain a session.
       if(!win&&url.pathname!=='/api/session/release')return new Response('',{status:403})
-      return localProxy(request,!!visible)
+      const lifetime=win&&win===bar?.win ? bar.lifetime.signal : undefined
+      return localProxy(request,!!visible,lifetime)
     }
     if (request.method !== 'GET' || url.host !== 'signflow' || !assets.has(url.pathname)) {
       return new Response('', {status: 404})

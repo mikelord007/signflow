@@ -62,8 +62,8 @@ function install({label,autoStart,localLive,remaining,accepted,holdInsert,holdSt
   }
   window.SyntheticCamera=class{
     constructor(hooks){this.hooks=hooks;window.camera=this}
-    async start(origin,code){
-      if(origin!=='app://signflow'||code!=='local')calls.unexpected.push('configuration')
+    async start(origin,code,preview,parallelSession){
+      if(origin!=='app://signflow'||code!=='local'||preview||!parallelSession)calls.unexpected.push('configuration')
       calls.starts++
       if(denied)return this.hooks.failed('Camera access denied. Check camera permissions.')
       if(aslSample){

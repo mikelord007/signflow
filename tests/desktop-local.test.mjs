@@ -103,3 +103,53 @@ test('local desktop only mints and releases a guarded lease through the real bro
     broker.closeAllConnections()
   }
 })
+
+test('cancel during mint still drains the broker response and releases once without returning a secret',async()=>{
+  for(const ownerCanceled of [true,false]){
+    const owner=new AbortController(), renderer=new AbortController()
+    const reservation=Promise.withResolvers()
+    const lease='01234567-89ab-cdef-0123-456789abcdef'
+    const calls=[]
+    const {pipe,pending}=connect({port:4567,capability:'a'.repeat(43),expires:Date.now()+60000},(url,options)=>{
+      calls.push([new URL(url).pathname,options.headers.Authorization])
+      return calls.length===1?reservation.promise:new Response(null,{status:204})
+    })
+    try{
+      const send=await pending
+      const request=new Request(req('/api/session'),{signal:renderer.signal})
+      const response=send(request,true,owner.signal)
+      if(ownerCanceled)owner.abort()
+      else renderer.abort()
+      reservation.resolve(Response.json({lease,secret:'synthetic',ice:[]}))
+      assert.equal((await response).status,503)
+      assert.equal((await send(req('/api/session/release',lease),false)).status,403)
+      assert.deepEqual(calls,[['/api/session','Bearer '+'a'.repeat(43)],['/api/session/release','Bearer '+lease]])
+    }finally{pipe.destroy()}
+  }
+})
+
+test('bar cleanup after handoff cannot release twice or clear the next window’s lease',async()=>{
+  const first=new AbortController(),second=new AbortController()
+  const one='00000000-0000-0000-0000-000000000001',two='00000000-0000-0000-0000-000000000002'
+  const leases=[one,two],released=[]
+  const release=Promise.withResolvers()
+  const {pipe,pending}=connect({port:4567,capability:'a'.repeat(43),expires:Date.now()+60000},(url,options)=>{
+    if(url.endsWith('/release')){
+      released.push(options.headers.Authorization)
+      return release.promise
+    }
+    return Response.json({lease:leases.shift(),secret:'synthetic',ice:[]})
+  })
+  try{
+    const send=await pending
+    assert.equal((await send(req('/api/session'),true,first.signal)).status,200)
+    const normal=send(req('/api/session/release',one),true)
+    assert.equal((await send(req('/api/session'),true,second.signal)).status,200)
+    first.abort()
+    release.resolve(new Response(null,{status:204}))
+    assert.equal((await normal).status,204)
+    second.abort()
+    assert.equal((await send(req('/api/session/release',two),false)).status,403)
+    assert.deepEqual(released,['Bearer '+one,'Bearer '+two])
+  }finally{pipe.destroy()}
+})
