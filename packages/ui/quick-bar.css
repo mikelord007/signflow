@@ -38,7 +38,7 @@ html:has(.quickBar),body:has(.quickBar),#root:has(.quickBar){
 .quickBar button.quickCancel{background:#303236}
 .quickBar button.quickCancel:not(:disabled):hover{background:#72453d}
 .quickState{position:relative;display:grid;place-items:center;flex:1;font-size:11px;line-height:14px;font-weight:600;font-variant-numeric:tabular-nums}
-.quickWait{color:#f0f1f3;font-weight:500}
+.quickPill:is([data-phase=opening],[data-phase=starting]) .quickState{font-size:13px;line-height:18px}
 .quickLive{color:#fff;font-weight:700}
 .quickState video{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 .quickWave{display:none;align-items:center;justify-content:center;gap:3px;height:16px}

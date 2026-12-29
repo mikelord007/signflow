@@ -1,38 +1,107 @@
-// Verify a non-solid, zlib NSIS installer without launching it or writing extracted files.
-import {createReadStream, readFileSync} from 'node:fs'
+// Verify a non-solid, zlib NSIS installer without launching or extracting it.
+import {closeSync,createReadStream,fstatSync,openSync,readSync} from 'node:fs'
 import {createHash} from 'node:crypto'
-import {join} from 'node:path'
-import {Readable} from 'node:stream'
+import {basename,join,relative} from 'node:path'
 import {crc32,createInflateRaw} from 'node:zlib'
 import assert from 'node:assert/strict'
 import {auditPayload} from '../scripts/desktop-payload.mjs'
 
-const [installer, stage] = process.argv.slice(2)
-const exe = readFileSync(installer)
-const start = exe.indexOf(Buffer.from('efbeadde4e756c6c736f6674496e7374', 'hex')) - 4
-assert.equal(exe.subarray(0,2).toString(), 'MZ')
-assert(start >= 512 && exe.readUInt32LE(start+24) === exe.length - start, 'Invalid NSIS header')
-assert.equal(crc32(exe.subarray(512,-4)), exe.readUInt32LE(exe.length-4), 'Invalid NSIS checksum')
-async function digest(stream) {
-  const hash = createHash('sha256')
-  for await (const chunk of stream) hash.update(chunk)
+const [installer,...stages]=process.argv.slice(2)
+assert(stages.length===1||stages.length===3,'Expected installer stage [stage-ia32 stage-arm64]')
+const machines={x64:0x8664,ia32:0x14c,arm64:0xaa64}
+const singleArch=basename(stages[0]).match(/^stage-(ia32|arm64)$/)?.[1]||'x64'
+const arches=stages.length===3?['x64','ia32','arm64']:[singleArch]
+
+function read(fd,offset,size){
+  const data=Buffer.alloc(size)
+  assert.equal(readSync(fd,data,0,size,offset),size,'Truncated binary header')
+  return data
+}
+
+function checkPE(path,arch,helper){
+  const fd=openSync(path,'r')
+  try{
+    const mz=read(fd,0,64)
+    assert.equal(mz.readUInt16LE(),0x5a4d,path)
+    const pe=mz.readUInt32LE(60)
+    const header=read(fd,pe,24)
+    assert.equal(header.readUInt32LE(),0x4550,path)
+    const machine=header.readUInt16LE(4)
+    if(!helper){
+      assert.equal(machine,machines[arch],'Expected '+arch+' runtime: '+path)
+      return
+    }
+    // Older single-architecture releases shipped native x64 .NET helpers.
+    if(stages.length===1&&arch==='x64'&&machine===machines.x64)return
+    // An AnyCPU executable is PE32 with an IL-only CLR header, without
+    // either 32BITREQUIRED or 32BITPREFERRED. A native x86 PE is insufficient.
+    assert.equal(machine,machines.ia32,'Expected AnyCPU helper: '+path)
+    const optional=read(fd,pe+24,header.readUInt16LE(20))
+    assert.equal(optional.readUInt16LE(),0x10b,path)
+    const rva=optional.readUInt32LE(96+14*8) // COM descriptor directory
+    const sections=header.readUInt16LE(6)
+    assert(sections>0&&sections<=96&&rva>0,'Missing CLR header: '+path)
+    for(let i=0;i<sections;i++){
+      const section=read(fd,pe+24+optional.length+i*40,40)
+      const delta=rva-section.readUInt32LE(12)
+      if(delta<0||delta+20>section.readUInt32LE(16))continue
+      const clr=read(fd,section.readUInt32LE(20)+delta,20)
+      assert.equal(clr.readUInt32LE(16)&0x20003,1,'Expected IL-only AnyCPU helper: '+path)
+      return
+    }
+    assert.fail('Invalid CLR address: '+path)
+  }finally{closeSync(fd)}
+}
+
+async function digest(stream){
+  const hash=createHash('sha256')
+  for await(const chunk of stream)hash.update(chunk)
   return hash.digest('hex')
 }
-const contents = new Set()
-let offset = start+28
-while (offset < exe.length-4) {
-  const length = exe.readUInt32LE(offset)
-  offset += 4
-  const data = exe.subarray(offset,offset+(length & 0x7fffffff))
-  offset += data.length
-  const blocks = Readable.from([data])
-  contents.add(await digest(length >>> 31 ? blocks.pipe(createInflateRaw()) : blocks))
+
+// Stream both passes. The installer and the three uncompressed Electron
+// runtimes are each much larger than the small metadata we need to retain.
+async function archiveContents(){
+  const fd=openSync(installer,'r')
+  try{
+    const size=fstatSync(fd).size
+    const stub=read(fd,0,Math.min(size,1024*1024))
+    const start=stub.indexOf(Buffer.from('efbeadde4e756c6c736f6674496e7374','hex'))-4
+    assert.equal(stub.readUInt16LE(),0x5a4d)
+    assert(start>=512&&stub.readUInt32LE(start+24)===size-start,'Invalid NSIS header')
+    let checksum=0
+    for await(const chunk of createReadStream(installer,{start:512,end:size-5}))checksum=crc32(chunk,checksum)
+    assert.equal(checksum,read(fd,size-4,4).readUInt32LE(),'Invalid NSIS checksum')
+    const contents=new Set()
+    let offset=start+28
+    while(offset<size-4){
+      const block=read(fd,offset,4).readUInt32LE()
+      offset+=4
+      const length=block&0x7fffffff
+      assert(offset+length<=size-4,'Truncated NSIS block')
+      if(length){
+        const input=createReadStream(installer,{start:offset,end:offset+length-1})
+        contents.add(await digest(block>>>31?input.pipe(createInflateRaw()):input))
+      }else contents.add(createHash('sha256').digest('hex'))
+      offset+=length
+    }
+    assert.equal(offset,size-4,'Truncated NSIS archive')
+    return contents
+  }finally{closeSync(fd)}
 }
-assert.equal(offset,exe.length-4, 'Truncated NSIS archive')
-const files = auditPayload(stage)
-assert(files.some(f=>f.name==='SignFlowTarget.exe') && files.some(f=>f.name==='SignFlow.exe'))
-for (const file of files) {
-  const hash = await digest(createReadStream(join(file.parentPath,file.name)))
-  assert(contents.has(hash), 'Installer missing staged payload for '+file.name)
+
+const contents=await archiveContents()
+for(const [i,stage] of stages.entries()){
+  const arch=arches[i]
+  const files=auditPayload(stage)
+  const required=new Set(['SignFlow.exe','ffmpeg.dll','libEGL.dll','libGLESv2.dll','vk_swiftshader.dll'])
+  for(const file of files){
+    const path=join(file.parentPath,file.name)
+    const name=relative(stage,path).replaceAll('\\','/')
+    if(required.delete(name))checkPE(path,arch,false)
+    if(name.endsWith('.exe')&&name.startsWith('resources/app/'))checkPE(path,arch,true)
+    assert(contents.has(await digest(createReadStream(path))),'Installer missing '+arch+' payload: '+name)
+  }
+  assert.deepEqual([...required],[],'Missing '+arch+' runtime files')
+  console.log('NSIS checksum and '+files.length+' '+arch+' payload files verified.')
 }
-console.log('NSIS checksum and '+files.length+' Windows payloads verified.')

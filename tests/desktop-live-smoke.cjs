@@ -1,0 +1,152 @@
+// Disposable entry point on GitHub-hosted Windows only. The renderer, IPC,
+// camera permission gate and WebRTC stack are the shipping implementation.
+'use strict'
+const {app,session}=require('electron')
+const {once}=require('node:events')
+const {writeFileSync}=require('node:fs')
+const path=require('node:path')
+const assert=require('node:assert/strict')
+const {configure}=require('./main.cjs')
+
+function finish(code,message){
+  writeFileSync(path.join(app.getPath('userData'),'result.txt'),message)
+  app.exit(code)
+}
+const wait=ms=>new Promise(done=>setTimeout(done,ms))
+const requests=[]
+async function broker(request,visible){
+  const route=new URL(request.url).pathname
+  requests.push(route)
+  if(route==='/api/session/release')return new Response(null,{status:204})
+  if(!visible)return new Response(null,{status:403})
+  if(route==='/api/local/status')return Response.json({remaining:2,expires:Date.now()+60000})
+  if(route==='/api/session')return Response.json({secret:'fixture',lease:'fixture',ice:[]})
+  return new Response(null,{status:404})
+}
+
+// Injected only into the parked, disposable renderer. Answer the actual
+// offer locally, receive video, and admit the call via its data channel.
+function installPeer(){
+  const f=window.fixture={tracks:[],starts:0,calls:0,deletes:0,frames:0,violations:0}
+  const devices=navigator.mediaDevices
+  const capture=devices.getUserMedia.bind(devices)
+  devices.getUserMedia=async options=>{
+    if(options.audio!==false||!options.video){f.violations++;throw Error('Expected video only')}
+    const stream=await capture(options)
+    f.tracks.push(...stream.getTracks())
+    return stream
+  }
+  const append=document.head.append.bind(document.head)
+  document.head.append=(...nodes)=>append(...nodes.filter(node=>node.rel!=='preconnect'))
+  const local=window.fetch.bind(window)
+  window.fetch=async(url,init)=>{
+    const target=new URL(url)
+    if(target.protocol==='app:'&&target.host==='signflow')return local(url,init)
+    if(target.origin!=='https://api.sign-speak.com'){f.violations++;throw Error('Unexpected origin')}
+    if(init.method==='DELETE'){
+      f.deletes++
+      f.peer.close()
+      return new Response(null,{status:204})
+    }
+    if(init.method==='PATCH')return new Response(null,{status:204})
+    if(target.pathname!=='/v1/realtime/calls'||init.method!=='POST'){
+      f.violations++
+      throw Error('Unexpected call')
+    }
+    f.calls++
+    const peer=f.peer=new RTCPeerConnection({iceServers:[]})
+    peer.ontrack=({track})=>{
+      if(track.kind!=='video'){f.violations++;return}
+      const sink=f.sink=document.createElement('video')
+      sink.srcObject=new MediaStream([track])
+      sink.muted=true
+      sink.requestVideoFrameCallback(()=>f.frames++)
+      void sink.play()
+    }
+    peer.ondatachannel=({channel})=>{
+      if(channel.label!=='sign-speak-events'){f.violations++;return}
+      channel.onmessage=event=>{
+        if(JSON.parse(event.data).type==='slr.start')f.starts++
+        else f.violations++
+      }
+      const admit=()=>channel.send(JSON.stringify({type:'session.admitted'}))
+      if(channel.readyState==='open')admit()
+      else channel.onopen=admit
+    }
+    await peer.setRemoteDescription({type:'offer',sdp:init.body})
+    await peer.setLocalDescription(await peer.createAnswer())
+    if(peer.iceGatheringState!=='complete')await new Promise(resolve=>{
+      peer.onicegatheringstatechange=()=>{if(peer.iceGatheringState==='complete')resolve()}
+    })
+    return new Response(peer.localDescription.sdp,{status:201,headers:{Location:target.href+'/fixture'}})
+  }
+  return window.quickBar?.localLive && !window.require && !window.platform
+}
+
+let stage='bootstrap'
+const timeout=setTimeout(()=>finish(1,'Live smoke timed out during '+stage),38000)
+app.whenReady().then(async()=>{
+  assert(process.platform==='win32'&&process.env.GITHUB_ACTIONS==='true'&&process.env.RUNNER_ENVIRONMENT==='github-hosted')
+  assert(app.commandLine.hasSwitch('use-fake-device-for-media-stream'))
+  let external=0
+  const ses=session.fromPartition('signflow-bar',{cache:false})
+  ses.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_details,done)=>{
+    external++
+    done({cancel:true})
+  })
+  const standby=[]
+  app.on('browser-window-created',(_,win)=>{
+    if(!win.isFocusable())standby.push(once(win,'ready-to-show').then(()=>win))
+  })
+  const {panel,openBar}=configure(broker)
+  for(let i=0;i<2;i++){
+    stage='preload '+(i+1)
+    const bar=await standby[i]
+    assert(bar&&!bar.isVisible()&&!bar.isFocused())
+    const wc=bar.webContents
+    assert(await wc.executeJavaScript('('+installPeer+')()'))
+    await wait(180)
+    assert.equal(await wc.executeJavaScript('fixture.tracks.length+fixture.calls'),0)
+    assert.equal(requests.length,3*i)
+    stage='activation '+(i+1)
+    const shown=once(bar,'show')
+    assert.equal(openBar(),bar)
+    await shown
+    assert(!panel.isVisible()&&!bar.isFocused())
+    stage='video '+(i+1)
+    let ready=false
+    for(let step=0;step<220;step++){
+      const state=await wc.executeJavaScript(`({
+        phase:document.querySelector('.quickBar')?.dataset.phase,
+        failure:document.querySelector('.quickBar[data-phase=error] p')?.textContent,
+        status:document.querySelector('.quickState span')?.textContent,
+        color:getComputedStyle(document.querySelector('.quickBar')).backgroundColor,
+        live:fixture.tracks.length===1&&fixture.tracks[0].kind==='video'&&fixture.tracks[0].readyState==='live',
+        starts:fixture.starts,calls:fixture.calls,frames:fixture.frames,violations:fixture.violations
+      })`)
+      assert.equal(state.violations,0)
+      stage='video '+(i+1)+' '+JSON.stringify(state)
+      assert.notEqual(state.phase,'error',stage)
+      if(state.phase==='signing'&&state.frames>0&&state.starts===1){
+        assert(state.live&&state.calls===1&&state.status==='Sign now'&&state.color==='rgb(0, 115, 64)',stage)
+        ready=true
+        break
+      }
+      await wait(60)
+    }
+    assert(ready,stage)
+    stage='cancel '+(i+1)
+    const hidden=once(bar,'hide')
+    const stopped=await wc.executeJavaScript(`(()=>{
+      document.querySelector('.quickCancel').click()
+      return fixture.tracks.every(t=>t.readyState==='ended')&&fixture.deletes===1&&fixture.starts===1
+    })()`)
+    assert(stopped,'Cancel failed to stop capture or close the call')
+    await hidden
+    for(let j=0;j<50&&requests.length<3*(i+1);j++)await wait(40)
+    assert.deepEqual(requests.slice(3*i),['/api/local/status','/api/session','/api/session/release'])
+    assert.equal(external,0)
+  }
+  clearTimeout(timeout)
+  finish(0,'Two preloaded Electron shortcuts reached green Sign now over local WebRTC, received synthetic video, canceled and released once each.')
+}).catch(error=>finish(1,stage+' '+error.message))

@@ -1,4 +1,4 @@
-# SignFlow 0.5.2 · First run
+# SignFlow 0.5.3 · First run
 
 Open SignFlow on Windows, the Chrome panel, or the practice inbox at `/try`. The greeting appears on the first visit. **Skip tour** and **Open editor** remember completion for this client. **Quick tour** reopens it. The homepage stays accessible without a modal. Tour examples never read your screen or insert text into another app.
 
@@ -23,13 +23,15 @@ Use your preferred hand. For an easy first phrase, try **Yes, thank you**. Pause
 
 For an existing live installation, follow the [private upgrade and rollback guide](quick-signing.md#install-or-roll-back-the-private-build). A fresh installation starts in practice mode. To enable live translation on the same Start menu shortcut, configure a local broker with Node 22.14+, this trusted checkout, a private provider key, a confirmed provider spending ceiling without additional allocations and a durable local ledger. Set SIGNFLOW_TAKES to a positive number or choose `unlimited` for local takes without a lifetime count. Provider charges and limits still apply. SignFlow allows one session at a time and three starts per minute. Keep the checkout and Node at their original paths. Do not share the local launcher or credentials.
 
-From PowerShell 7 on Windows, after configuring the private environment as described in the README, use the following commands.
+The installer selects the native Windows runtime automatically. Only the optional developer setup for a new local broker requires a checkout and matching build files. Build on x64 Windows with PowerShell 7 and the tools in the README. For another architecture, copy the trusted checkout, release installer and matching build stage to the target PC before running the local setup steps there. Use a compatible Node.js installation on that PC and configure the private environment there.
 
 ```powershell
 npm run check
 npm run package:win
+
+# On the target Windows PC
 ./scripts/install-local.ps1 -CheckOnly
-Start-Process ./release/SignFlow-0.5.2-Setup.exe -Wait
+Start-Process ./release/SignFlow-0.5.3-Setup.exe -Wait
 ./scripts/install-local.ps1 -Install
 ```
 

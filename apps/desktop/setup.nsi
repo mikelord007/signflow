@@ -1,21 +1,27 @@
 Unicode True
 RequestExecutionLevel user
+ManifestSupportedOS all
 SetCompressor zlib
 Name "SignFlow"
 OutFile "${OUT}"
 !define ROOT "$LOCALAPPDATA\Programs\SignFlow"
 !define ENTRY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SignFlow"
 InstallDir "${ROOT}"
-VIProductVersion "0.5.2.0"
+VIProductVersion "0.5.3.0"
 VIAddVersionKey /LANG=1033 "ProductName" "SignFlow"
 VIAddVersionKey /LANG=1033 "FileDescription" "SignFlow per-user installer"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "SignFlow contributors"
-VIAddVersionKey /LANG=1033 "FileVersion" "0.5.2"
-VIAddVersionKey /LANG=1033 "ProductVersion" "0.5.2"
+VIAddVersionKey /LANG=1033 "FileVersion" "0.5.3"
+VIAddVersionKey /LANG=1033 "ProductVersion" "0.5.3"
 !include "MUI2.nsh"
+!include "WinVer.nsh"
+!include "x64.nsh"
+!ifndef IsNativeARM64
+  !error "Build with modern NSIS (3.11 or later) for native ARM64 detection."
+!endif
 !define MUI_ICON "${STAGE}\resources\app\icon.ico"
 !define MUI_UNICON "${STAGE}\resources\app\icon.ico"
-!define MUI_WELCOMEPAGE_TEXT "SignFlow 0.5.2 is an unsigned Windows preview.$\r$\n$\r$\nIt installs for this user. If SignFlow is running, quit it from the notification area before continuing."
+!define MUI_WELCOMEPAGE_TEXT "SignFlow 0.5.3 is an unsigned Windows preview.$\r$\n$\r$\nIt installs for this user. If SignFlow is running, quit it from the notification area before continuing."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 ; Start always uses the existing shortcut, including the private local launcher.
@@ -24,6 +30,34 @@ VIAddVersionKey /LANG=1033 "ProductVersion" "0.5.2"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
+
+; The installer itself is x86, including under emulation. Use the native
+; machine reported by Windows, never the process architecture or environment.
+Var NativeArch
+Function .onInit
+  ${If} ${AtLeastWin10}
+    ${If} ${IsNativeAMD64}
+      StrCpy $NativeArch "x64"
+    ${ElseIf} ${IsNativeARM64}
+      StrCpy $NativeArch "arm64"
+    ${ElseIf} ${IsNativeIA32}
+      StrCpy $NativeArch "ia32"
+    ${EndIf}
+  ${EndIf}
+  ${If} $NativeArch == ""
+    MessageBox MB_ICONSTOP|MB_OK "SignFlow requires Windows 10 or later on x64, ARM64 or x86. No files were installed." /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+FunctionEnd
+
+!macro NativeRegistry
+  ${If} ${IsNativeIA32}
+    SetRegView 32
+  ${Else}
+    SetRegView 64
+  ${EndIf}
+!macroend
 
 !macro CheckClosed
   IfFileExists "${ROOT}\SignFlow.exe" 0 done
@@ -38,10 +72,17 @@ VIAddVersionKey /LANG=1033 "ProductVersion" "0.5.2"
 !macroend
 Section "SignFlow"
   SetShellVarContext current
-  SetRegView 64
+  !insertmacro NativeRegistry
   !insertmacro CheckClosed
   SetOutPath "${ROOT}"
-  File /r "${STAGE}\*"
+  DetailPrint "Installing SignFlow for $NativeArch"
+  ${If} $NativeArch == "x64"
+    File /r "${STAGE}\*"
+  ${ElseIf} $NativeArch == "arm64"
+    File /r "${STAGE_ARM64}\*"
+  ${Else}
+    File /r "${STAGE_IA32}\*"
+  ${EndIf}
   WriteUninstaller "${ROOT}\Uninstall.exe"
   ; Preserve an existing local broker shortcut when upgrading in place.
   IfFileExists "${ROOT}\SignFlowLauncher.exe" 0 createLink
@@ -50,7 +91,7 @@ Section "SignFlow"
   CreateShortCut "$SMPROGRAMS\SignFlow.lnk" "${ROOT}\SignFlow.exe" "" "${ROOT}\resources\app\icon.ico"
   linkReady:
   WriteRegStr HKCU "${ENTRY}" "DisplayName" "SignFlow"
-  WriteRegStr HKCU "${ENTRY}" "DisplayVersion" "0.5.2"
+  WriteRegStr HKCU "${ENTRY}" "DisplayVersion" "0.5.3"
   WriteRegStr HKCU "${ENTRY}" "Publisher" "SignFlow"
   WriteRegStr HKCU "${ENTRY}" "InstallLocation" "${ROOT}"
   WriteRegStr HKCU "${ENTRY}" "DisplayIcon" "${ROOT}\resources\app\icon.ico"
@@ -61,7 +102,7 @@ SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
-  SetRegView 64
+  !insertmacro NativeRegistry
   !insertmacro CheckClosed
   Delete "$SMPROGRAMS\SignFlow.lnk"
   DeleteRegKey HKCU "${ENTRY}"

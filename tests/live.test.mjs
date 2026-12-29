@@ -342,15 +342,33 @@ test('the Windows editor preconnects during camera startup and waits for permiss
   assert.deepEqual(f.requests.slice(2).map(r=>r.url),[calls+'/call_1',local+'/api/session/release'])
 })
 
-test('Windows shortcut sends the offer immediately and buffers late routes while the call opens',async t=>{
+test('Windows includes available relay routes in the initial offer and buffers later routes',async t=>{
   t.mock.timers.enable({apis:['setTimeout']})
   const response=Promise.withResolvers()
   const f=mockTake(t,{origin:local,parallelSession:true,gathering:true,sdp:'m=video 9 UDP 99\r\na=mid:0\r\n',call:()=>response.promise})
   const pending=f.start()
-  await new Promise(done=>setImmediate(done))
-  assert.deepEqual(f.requests.map(r=>r.url),[local+'/api/session',calls])
-  assert.match(f.requests[1].body,/^m=video/)
+  const flush=()=>new Promise(done=>setImmediate(done))
+  await flush()
   const pc=f.peers[0]
+  function route(type,n){
+    const candidate='candidate:'+n+' 1 udp 1 192.0.2.'+n+' 5000 typ '+type
+    pc.localDescription.sdp+='a='+candidate+'\r\n'
+    pc.onicecandidate({candidate:{candidate,sdpMid:'0'}})
+  }
+  assert.deepEqual(f.requests.map(r=>r.url),[local+'/api/session'])
+  route('host',1)
+  t.mock.timers.tick(250)
+  route('srflx',2)
+  t.mock.timers.tick(600)
+  route('relay',3)
+  t.mock.timers.tick(599)
+  await flush()
+  assert.equal(f.requests.length,1)
+  t.mock.timers.tick(1)
+  await flush()
+  assert.deepEqual(f.requests.map(r=>r.url),[local+'/api/session',calls])
+  assert.equal(f.requests[1].body,pc.localDescription.sdp)
+  assert.match(f.requests[1].body,/typ relay/)
   pc.onicecandidate({candidate:{candidate:'candidate:late',sdpMid:'0'}})
   pc.onicecandidate({candidate:null})
   assert.equal(f.requests.length,2)
@@ -362,6 +380,69 @@ test('Windows shortcut sends the offer immediately and buffers late routes while
   assert.match(f.requests[2].body,/a=end-of-candidates/)
   f.take.cancel()
   assert.deepEqual(f.sent,[])
+})
+
+for(const cancel of [false,true]){
+  test('desktop route gathering exits immediately on '+(cancel?'cancel':'completion'),async t=>{
+    t.mock.timers.enable({apis:['setTimeout']})
+    const f=mockTake(t,{origin:local,parallelSession:true,gathering:true})
+    const pending=f.start()
+    await new Promise(done=>setImmediate(done))
+    const [pc]=f.peers
+    assert.equal(f.requests.length,1)
+    if(cancel)f.take.cancel()
+    else{
+      pc.localDescription.sdp='a=candidate:1 1 udp 1 192.0.2.1 5000 typ host\r\n'
+      pc.iceGatheringState='complete'
+      pc.onicegatheringstatechange()
+    }
+    await pending
+    assert.equal(pc.onicegatheringstatechange,null)
+    assert.equal(f.requests[1].url,cancel?local+'/api/session/release':calls)
+    f.take.cancel()
+    t.mock.timers.tick(60000)
+    assert.equal(f.track.stops,1)
+    assert.deepEqual(f.errors,[])
+  })
+}
+
+for(const failure of ['timeout','peer','channel']){
+  test('desktop '+failure+' before admission closes video once without reporting an internet outage',async t=>{
+    t.mock.timers.enable({apis:['setTimeout']})
+    const f=mockTake(t,{origin:local,parallelSession:true})
+    await f.start()
+    const [pc]=f.peers
+    t.mock.timers.tick(19999)
+    assert.deepEqual(f.errors,[])
+    if(failure==='peer'){
+      pc.connectionState='failed'
+      pc.onconnectionstatechange()
+    }else if(failure==='channel')f.channel.onerror()
+    t.mock.timers.tick(1)
+    f.channel.emit('session.admitted')
+    t.mock.timers.tick(60000)
+    assert.equal(f.errors.length,1)
+    assert.match(f.errors[0],/video call/)
+    assert.doesNotMatch(f.errors[0],/internet/i)
+    assert.deepEqual(f.sent,[])
+    assert.equal(f.track.stops,1)
+    assert.equal(pc.closed,true)
+    assert.deepEqual(f.requests.map(r=>r.url),[local+'/api/session',calls,calls+'/call_1',local+'/api/session/release'])
+  })
+}
+
+test('open desktop connection can still be admitted after the connection deadline',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const f=mockTake(t,{origin:local,parallelSession:true})
+  await f.start()
+  f.channel.open()
+  f.channel.emit('session.waiting',{queue_position:2})
+  t.mock.timers.tick(25000)
+  assert.deepEqual(f.sent,[])
+  f.channel.emit('session.admitted')
+  assert.deepEqual(f.sent.map(m=>m.type),['slr.start'])
+  assert.deepEqual(f.errors,[])
+  f.take.cancel()
 })
 
 test('shortcut requests one credential during camera startup but sends no offer until both are ready',async t=>{

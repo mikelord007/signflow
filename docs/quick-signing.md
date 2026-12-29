@@ -1,14 +1,16 @@
-# SignFlow 0.5.2 · Quick signing on Windows
+# SignFlow 0.5.3 · Quick signing on Windows
 
 Launch **SignFlow** from Start. Double-tap **Caps Lock** or press **Ctrl+Shift+Space**. With local live signing enabled and permitted, the camera starts even if there’s no active text box. To insert directly, put the caret in a field or select text before using the shortcut.
 
-SignFlow can load the bar in advance. It keeps the camera off and uses no recognition credits while idle. Wait for **Sign now**. The bar shows **Loading…** and elapsed time until the connection is ready. Canceling and starting again can use another credit.
+SignFlow can load the bar in advance. It keeps the camera off and uses no recognition credits while idle. Wait for **Sign now**. The bar shows **Loading…** until the connection is ready. Canceling and starting again can use another credit.
 
 | What you see | What you hear | What to do |
 | --- | --- | --- |
-| Gray bar with elapsed time | One tick on opening | Wait for admission. You can cancel with × or Escape. |
+| Gray bar with **Loading…** | One tick on opening | Wait for green. You can cancel with × or Escape. |
 | Green glow, **Sign now** and motion bars | Two quick ticks | Sign, then double-tap Caps Lock again or choose ✓. |
 | Dark bar with a spiral and **Translating…** | A lower tick when you finish | Wait for insertion or review. You can still cancel before insertion starts. |
+
+If the camera light comes on but the bar says **Couldn’t connect the video call**, SignFlow couldn’t establish the video connection. This can happen while other websites work. The camera turns off. Try again, or try another network if the problem repeats.
 
 Canceling also plays the lower tick. To mute all three cues, clear **Play sounds for the signing bar** in **Settings & privacy**. The sound setting takes effect the next time the bar opens. Status text remains visible with sounds muted or high contrast enabled. Reduced motion turns off the glow animation and spinner rotation.
 
@@ -33,9 +35,11 @@ SignFlow checks the original application, field, selection and contents again be
 
 ## Install or roll back the private build
 
-1. Keep the previous verified installer, its checksum and your trusted local checkout, launcher and ledger. In the private GitHub Actions run, check the commit and download **SignFlow-0.5.2-Windows-x64**. Extract the ZIP. Compare the digest printed below with the independently reported installer SHA-256 and the adjacent .sha256 file. Stop if either differs.
+Use the same installer on Windows 10 or 11 for Intel or AMD x64, ARM64, or 32-bit x86 Windows 10. It includes all three versions and installs only the one for your operating system. You do not need to choose a processor type. Setup requires a Windows account allowed to install unsigned desktop apps. Windows in S mode is unsupported.
+
+1. Keep the previous verified installer, its checksum and your trusted local checkout, launcher and ledger. In the private GitHub Actions run, check the commit and download **SignFlow-0.5.3-Windows**. Extract the ZIP. Compare the digest printed below with the independently reported installer SHA-256 and the adjacent .sha256 file. Stop if either differs.
    ```powershell
-   Get-FileHash .\SignFlow-0.5.2-Setup.exe -Algorithm SHA256
+   Get-FileHash .\SignFlow-0.5.3-Setup.exe -Algorithm SHA256
    ```
 2. Quit SignFlow from the tray. If device policy permits this unsigned preview, run the verified installer in the same Windows account. No uninstall or local rebuild is needed for an existing live installation. Open **SignFlow** from Start after setup. A fresh install starts in practice mode. See [local live setup](onboarding.md) for a new broker.
 3. The per-user install keeps the single existing launcher shortcut, profile and broker paths. Keep Node and the private checkout in place. A missing shortcut-camera preference defaults on. 0.5.0 saved the same **no** for an unchecked remember box and an explicit opt-out. Both stay off, as do **ask** and unreadable or unknown settings. Check **Settings & privacy** once after upgrading.
@@ -45,7 +49,7 @@ SignFlow checks the original application, field, selection and contents again be
 
 Use Node 22.14+ and PowerShell 7. In a clean checkout run `npm ci`, `npm run package:chrome`, `npm run check`, `node tests/quick-bar.mjs` and `npm run test:packaged-camera`. Set CHROME_PATH to a testing browser with unpacked extension support and EXTENSION_DIR to the absolute path of .work/verified-extension. Tests use isolated profiles, synthetic video, a local WebRTC peer and mocked recognition. The quick-bar fixture substitutes the camera only in a temporary test bundle.
 
-The private Windows workflow checks the real native helpers, sandbox and bar paints, the launcher, a fresh unsaved Notepad document, an isolated Edge address bar and synthetic Edge and Electron forms and a silent installation followed by an in-place reinstall with synthetic preferences. A browser field warning means the helper declined the field and direct insertion remains unverified there. The workflow checks the staged allowlist, secret and fixture markers, NSIS checksum, payload digests and installed files. Only the installer and its SHA-256 file go into the private artifact. These checks do not measure signing accuracy or physical webcam behavior.
+The private Windows workflow verifies all three runtime architectures and the portable .NET helpers. On a hosted x64 Windows runner, it checks the real native helpers, sandbox and bar paints, the launcher, a fresh unsaved Notepad document, an isolated Edge address bar and synthetic Edge and Electron forms and a silent installation followed by an in-place reinstall with synthetic preferences. A browser field warning means the helper declined the field and direct insertion remains unverified there. The workflow checks the staged allowlist, secret and fixture markers, NSIS checksum, payload digests and installed files. Only the installer and its SHA-256 file go into the private artifact. These checks do not measure signing accuracy or physical webcam behavior.
 
 ## Real ASL camera test
 

@@ -23,6 +23,8 @@ jobs:
       - run: npm run build
         id: build
       - name: Native controls and isolated Electron smoke
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: ./scripts/desktop.ps1 -Smoke -SkipInstaller
       - name: Windows shortcut, profile and local broker regressions
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -39,8 +41,8 @@ jobs:
       - name: Build NSIS installer and verify staged files
         run: |
           $env:MAKENSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
-          if (!(Test-Path $env:MAKENSIS)) {
-            choco install nsis -y --no-progress
+          if (!(Test-Path $env:MAKENSIS) -or (Get-Item $env:MAKENSIS).VersionInfo.FileVersionRaw -lt [version]"3.11") {
+            choco upgrade nsis -y --no-progress
             if ($LASTEXITCODE) { throw 'Could not install NSIS' }
           }
           ./scripts/desktop.ps1
@@ -52,10 +54,10 @@ jobs:
       - name: Store only the private setup and checksum
         uses: actions/upload-artifact@v6
         with:
-          name: SignFlow-0.5.2-Windows-x64
+          name: SignFlow-0.5.3-Windows
           path: |
-            release/SignFlow-0.5.2-Setup.exe
-            release/SignFlow-0.5.2-Setup.exe.sha256
+            release/SignFlow-0.5.3-Setup.exe
+            release/SignFlow-0.5.3-Setup.exe.sha256
           if-no-files-found: error
           retention-days: 14
           compression-level: 0

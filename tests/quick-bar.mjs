@@ -29,7 +29,7 @@ async function fixture(){
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-function install({sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,denied,aslSample,holdTarget,unavailable,recovered=true,holdRecover}){
+function install({sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,unavailable,recovered=true,holdRecover}){
   const calls=window.calls={starts:0,stops:0,cues:[],insert:[],recover:[],pending:[],copy:[],close:0,editor:0,unexpected:[]}
   Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{calls.copy.push(text)}}})
   Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>{calls.unexpected.push('camera');throw Error()}}})
@@ -82,6 +82,11 @@ function install({sounds=false,label,autoStart,localLive,remaining,accepted,hold
       if(origin!=='app://signflow'||code!=='local'||preview||!parallelSession)calls.unexpected.push('configuration')
       calls.starts++
       if(denied)return this.hooks.failed('Camera access denied. Check camera permissions.')
+      if(rejectStart){
+        this.stream=document.createElement('canvas').captureStream(10)
+        this.hooks.preview(this.stream)
+        throw Error('private fixture details')
+      }
       if(aslSample){
         const player=this.player=document.createElement('video')
         player.muted=true
@@ -183,7 +188,6 @@ async function compact(){
   assert.equal(await page.getByRole('checkbox').count(),0)
   await page.getByText('Sign now',{exact:true}).waitFor()
   assert(await page.locator('.quickWave').isVisible())
-  assert.equal(await page.locator('.quickWait').count(),0)
   assert.deepEqual(await page.locator('.quickPill').boundingBox(),{x:2,y:2,width:160,height:40})
   for(const name of ['Cancel',finish]){
     const r=await button(name).boundingBox()
@@ -214,13 +218,14 @@ try{
     await page.getByText('Loading…',{exact:true}).waitFor()
     const state=page.getByRole('status')
     assert.equal(await state.getAttribute('aria-label'),'Loading… Wait for “Sign now”.')
-    assert.doesNotMatch(await state.innerText(),/queue|#|Sign-Speak/i)
+    assert.equal(await state.innerText(),'Loading…')
+    const label=await page.getByText('Loading…',{exact:true}).boundingBox()
+    assert(label&&Math.abs(label.x+label.width/2-82)<1&&Math.abs(label.y+label.height/2-22)<1)
     assert.equal(await page.locator('.quickWave').isVisible(),false)
     assert(await button(finish).isDisabled())
     const box=await page.locator('.quickState').boundingBox()
     assert(box&&box.width<=88&&box.height<=32)
   }
-  await page.getByText(/^Wait · [1-9]\d*s$/).waitFor()
   assert.equal((await calls()).stops,0)
   await appearance('rgb(71, 74, 81)')
   assert.deepEqual((await calls()).cues,[46])
@@ -295,6 +300,14 @@ try{
   assert.equal(await button('Start signing').count(),0)
   await click('Open editor')
   assert.equal((await calls()).editor,1)
+
+  await open({rejectStart:true})
+  await button('Open editor').waitFor()
+  await cameraOff()
+  assert.match(await page.innerText('body'),/Reopen the bar to try again/)
+  assert.doesNotMatch(await page.innerText('body'),/private fixture|queue|Loading/i)
+  await final()
+  assert.deepEqual((await calls()).insert,[])
 
   await open({denied:true})
   await button('Open editor').waitFor()

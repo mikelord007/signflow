@@ -57,17 +57,6 @@ function Motion({stream,live}:{stream?:MediaStream,live?:Live}){
   </>
 }
 
-// Elapsed since activation, never a prediction.
-function WaitTime(){
-  const [seconds,setSeconds]=useState(0)
-  useEffect(()=>{
-    const start=performance.now()
-    const timer=setInterval(()=>setSeconds(Math.floor((performance.now()-start)/1000)),1000)
-    return ()=>clearInterval(timer)
-  },[])
-  return <span aria-hidden="true" className="quickWait">Wait · {seconds}s</span>
-}
-
 async function localIssue(){
   try{
     const response=await fetch('app://signflow/api/local/status',{method:'POST',redirect:'error',
@@ -190,7 +179,17 @@ export function QuickBar(){
     setText(value)
     setPhase('review')
   }
-  async function start(){
+  function start(){
+    // Live normally reports setup failures through its hooks. Also handle a
+    // rejected startup promise without exposing exception or session data.
+    void begin().catch(()=>{
+      if(closed.current||current.current!=='starting')return
+      const active=take.current
+      failed('Live signing couldn’t start. Reopen the bar to try again.')
+      active?.cancel()
+    })
+  }
+  async function begin(){
     if(started.current||closed.current)return
     started.current=true
     setPhase('starting')
@@ -235,8 +234,9 @@ export function QuickBar(){
       failed:reason=>{if(take.current===live)failed(reason)}
     })
     take.current=live
-    void live.start(bar.localLive?'app://signflow':API_ORIGIN,bar.localLive?'local':code.trim(),undefined,bar.localLive)
+    const credential=bar.localLive?'local':code.trim()
     setCode('')
+    await live.start(bar.localLive?'app://signflow':API_ORIGIN,credential,undefined,bar.localLive)
   }
   useEffect(()=>{
     const key=(e:KeyboardEvent)=>{if(e.key==='Escape')cancel()}
@@ -256,7 +256,7 @@ export function QuickBar(){
       if(!autoStart)return failed('The shortcut won’t start your camera. You can turn it on in Settings & privacy.')
       destination.current=bar.destination().catch(()=>'')
       void destination.current.then(value=>{if(!closed.current)setTarget(value)})
-      if(bar.localLive)void start()
+      if(bar.localLive)start()
       else setPhase('setup')
     }).catch(()=>failed('Couldn’t connect to SignFlow. Reopen the bar to try again.'))
     return ()=>{
@@ -299,7 +299,7 @@ export function QuickBar(){
       <p>Sign-Speak receives video only and may use it for training. Even canceled sessions can use credits.</p>
       <input type="password" aria-label="SignFlow access code" autoComplete="off" placeholder="SignFlow access code"
           value={code} onChange={e=>setCode(e.target.value)}/>
-      <button className="quickPrimary" disabled={!code.trim()} onClick={()=>void start()}>
+      <button className="quickPrimary" disabled={!code.trim()} onClick={start}>
         <Camera/>Sign with code</button>
     </>:<>
       {message&&<p role="status">{message}</p>}
@@ -327,7 +327,6 @@ export function QuickBar(){
             transform={`rotate(${i*36} 10 10)`} opacity={.19+i*.09}/>)}
         </svg>}
         <span>{status}</span>
-        {phase==='starting'&&<WaitTime/>}
         <Motion stream={stream} live={take.current}/>
       </span>
       <button className="quickFinish" disabled={phase!=='signing'} title={action} aria-label={action} onClick={finish}>

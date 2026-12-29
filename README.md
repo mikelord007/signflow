@@ -6,7 +6,7 @@ Review an English draft, resolve a reference from context you choose, correct ju
 
 ### Quick signing on Windows
 
-Open SignFlow from Start. Double-tap Caps Lock or press Ctrl+Shift+Space. With local live signing enabled, the small bar opens and video-only signing starts immediately. Sign-Speak receives the video and sessions can consume credits. Wait for **Sign now**. Repeat the shortcut or choose ✓ to finish and insert once. Cancel with × or Escape. Started without a field? Click a text box after translation and press **Alt+Shift+Z**. See the [0.5.2 guide and private upgrade instructions](docs/quick-signing.md).
+Open SignFlow from Start. Double-tap Caps Lock or press Ctrl+Shift+Space. With local live signing enabled, the small bar opens and video-only signing starts immediately. Sign-Speak receives the video and sessions can consume credits. Wait for **Sign now**. Repeat the shortcut or choose ✓ to finish and insert once. Cancel with × or Escape. Started without a field? Click a text box after translation and press **Alt+Shift+Z**. See the [0.5.3 guide and private upgrade instructions](docs/quick-signing.md).
 
 [Desktop architecture and macOS plan](docs/desktop-platforms.md) · [Real ASL camera test](docs/quick-signing.md#real-asl-camera-test)
 
@@ -16,7 +16,7 @@ In scripted practice, choose **Start scripted take** and **New message arrives**
 
 ### Start with the guided tour
 
-**SignFlow 0.5.2** introduces webcam signing, selected context, spelling suggestions, meaning review and insertion one step at a time. Choose **Quick tour** to start again. The [first-run guide](docs/onboarding.md) includes three starter signs, setup for a private Windows live session and instructions for enabling it in the existing SignFlow app.
+**SignFlow 0.5.3** introduces webcam signing, selected context, spelling suggestions, meaning review and insertion one step at a time. Choose **Quick tour** to start again. The [first-run guide](docs/onboarding.md) includes three starter signs, setup for a private Windows live session and instructions for enabling it in the existing SignFlow app.
 
 ### Try it locally
 
@@ -27,7 +27,7 @@ npm ci
 npm run dev
 ```
 
-Open [the inbox](http://127.0.0.1:4173/try) or [the homepage](http://127.0.0.1:4173/). The default build runs scripted practice without a camera, API account or credits. You can also open `release/SignFlow-0.5.2-Practice.html` directly after building. Rebuild after changes.
+Open [the inbox](http://127.0.0.1:4173/try) or [the homepage](http://127.0.0.1:4173/). The default build runs scripted practice without a camera, API account or credits. You can also open `release/SignFlow-0.5.3-Practice.html` directly after building. Rebuild after changes.
 
 Turn on **Use context**, click the highlighted time and choose **Re-sign last sentence** to simulate a correction. Try **Undo**, **Redo** and **Insert into Maya’s reply**. Choose **AI prompt** to compare two pinned products. [Judge guide](docs/judges.md)
 
@@ -43,7 +43,7 @@ npm run package:win
 
 - The first command runs TypeScript, offline tests, a build, Chrome field tests, browser automation and a simulated camera session. Set `CHROME_PATH` to a recent Chrome executable that supports the DevTools Extensions domain. The Windows default is Chrome in Program Files. Tests use separate disposable profiles.
 - Packaging uses PowerShell 7 on Windows. The Chrome task extracts and checks its ZIP. To repeat the UI tests against those exact files set `$env:EXTENSION_DIR='.work/verified-extension'` in PowerShell and run `npm run test:browser`.
-- The Windows task also builds the Chrome ZIP. It needs x64 Windows with .NET Framework 4.x, the Windows SDK .NET Framework tools (Tlbimp.exe), Electron 32.3.3 and NSIS 3. Set `MAKENSIS` to the compiler path if necessary. It verifies the native helper and checks the installer payload against staging. Run `./scripts/desktop.ps1 -Smoke -SkipInstaller` for the isolated renderer and first-paint checks on a disposable Windows runner. The cached Electron version is for a local preview. Update it and retest before distribution.
+- The single Windows 10/11 installer selects x64, ARM64 or 32-bit x86 automatically. The build task also builds the Chrome ZIP. Building the installer needs x64 Windows with .NET Framework 4.x, the Windows SDK .NET Framework tools (Tlbimp.exe), Electron 32.3.3 and NSIS 3.11 or newer. Packaging downloads missing Electron runtimes and verifies their checksums. Set `MAKENSIS` to the compiler path if necessary. It verifies the native helper and checks the installer payload against staging. Run `./scripts/desktop.ps1 -Smoke -SkipInstaller` for the isolated renderer and first-paint checks on a disposable Windows runner. The cached Electron version is for a local preview. Update it and retest before distribution.
 - Release files and SHA-256 digests are in `release/`. The generated packages, browser profiles, credentials, SQLite ledger and node_modules stay outside source control. [Verification and release gates](docs/release.md)
 
 ### Install previews

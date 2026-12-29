@@ -5,24 +5,25 @@ const errors:Record<string,string>={
   configuration:'Live signing isn’t connected. You can still type your reply.',
   contract:'SignFlow couldn’t start live signing. Reopen SignFlow and try again.',
   provider:'Sign-Speak couldn’t start live signing. Check your account access.',
-  unavailable:'Live signing is unavailable. Check your internet connection.',
+  unavailable:'Live signing is unavailable. Try again in a moment.',
   quota_exceeded:'You’ve reached the Sign-Speak usage limit.',insufficient_credits:'You’re out of Sign-Speak credits.',
   waiting_timeout:'Signing took too long to load. Try again later.',session_expired:'Your session expired. Start signing again.',
   worker_error:'Translation was interrupted. Try again.',hung_up:'Your session ended. Start signing again.',
   rate_limited:'Too many attempts. Wait a minute and try again.',NotAllowedError:'Camera access denied. Check camera permissions.',
   NotFoundError:'No camera found. Connect a camera and try again.',NotReadableError:'Camera unavailable. Close other camera apps and try again.',
-  TimeoutError:'Connection timed out. Check your internet connection.',AbortError:'Signing canceled.'
+  TimeoutError:'Connection timed out. Try again in a moment.',AbortError:'Signing canceled.'
 }
 // Show only the failed step. Exceptions and response bodies can contain private
 // credentials, candidate addresses or the full session description.
 const setupFailures={
   camera:'Couldn’t open your camera. Check camera access and try again.',
-  session:'Couldn’t reach SignFlow. Check your internet connection.',
+  session:'Couldn’t reach SignFlow. Try again in a moment.',
   ice:'Couldn’t connect the camera. Reopen SignFlow and try again.',
   offer:'Couldn’t start video. Check your camera and try again.',
-  call:'Couldn’t reach Sign-Speak. Check your internet connection.',
+  call:'Couldn’t reach Sign-Speak. Try again in a moment.',
   answer:'Couldn’t connect video to Sign-Speak. Try again in a moment.',
-  admission:'Couldn’t connect to live signing. Check your internet connection.'
+  transport:'Couldn’t connect the video call. Try again. If it keeps happening, try another network.',
+  admission:'Live signing didn’t start in time. Please try again.'
 }
 export type Segment={start:number,end:number,text:string}
 export type Turn={text:string,itemId:string,segments?:Segment[]}
@@ -62,6 +63,7 @@ export class Live {
   private started=false
   private abort=new AbortController()
   private timer?:ReturnType<typeof setTimeout>
+  private transportTimer?:ReturnType<typeof setTimeout>
   private item=''
   private sender?:RTCRtpSender
   private deadline=0
@@ -109,6 +111,7 @@ export class Live {
     this.state='closed'
     this.abort.abort()
     clearTimeout(this.timer)
+    clearTimeout(this.transportTimer)
     clearTimeout(this.continuationTimer)
     this.release()
     this.channel?.close()
@@ -143,10 +146,14 @@ export class Live {
     this.channel!.send(JSON.stringify({type,event_id}))
     return event_id
   }
+  private connectionLost=()=>{
+    if(navigator.onLine===false)return this.offline()
+    this.fail(this.state==='setup'?setupFailures.transport:'Connection lost. Start signing again.')
+  }
   private begin=()=>{
     if(!this.admitted||this.state!=='setup'||this.channel?.readyState!=='open')return
     this.state='signing'
-    try{this.send('slr.start')}catch{return this.fail('Connection lost. Check your internet connection.')}
+    try{this.send('slr.start')}catch{return this.connectionLost()}
     this.deadline=performance.now()+45000
     this.hooks.status('Signing · up to 45 seconds')
     this.timeout(45000,()=>this.stop())
@@ -154,7 +161,7 @@ export class Live {
   stop(){
     if(this.state!=='signing')return
     this.state='finishing'
-    try{this.stopEvent=this.send('slr.stop')}catch{return this.fail('Connection lost. Check your internet connection.')}
+    try{this.stopEvent=this.send('slr.stop')}catch{return this.connectionLost()}
     this.release()
     this.hooks.status('Camera off · finalizing')
     this.offerContinuation()
@@ -280,7 +287,7 @@ export class Live {
       this.secret=data.secret
       return data.ice as RTCIceServer[]
     }catch{
-      if(!navigator.onLine)return this.offline()
+      if(navigator.onLine===false)return this.offline()
       this.fail(setupFailures.session)
     }
   }
@@ -327,18 +334,22 @@ export class Live {
       status('Preparing video')
       const channel=this.channel=pc.createDataChannel('sign-speak-events')
       channel.onmessage=this.event
-      channel.onopen=this.begin
-      channel.onclose=()=>this.fail('Connection closed. Try signing again.')
-      channel.onerror=()=>this.fail('Connection lost. Check your internet connection.')
-      const peerFailed=()=>this.fail('Connection lost. Check your internet connection.')
+      channel.onopen=()=>{
+        clearTimeout(this.transportTimer)
+        this.begin()
+      }
+      channel.onclose=this.connectionLost
+      channel.onerror=this.connectionLost
+      const peerFailed=this.connectionLost
       pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')peerFailed()}
       pc.addTransceiver('audio',{direction:'recvonly'})
       this.sender=pc.addTrack(track,stream)
       await pc.setLocalDescription(await pc.createOffer())
-      // The desktop shortcut follows Sign-Speak's immediate-offer flow.
-      // On other clients allow a short head start for STUN. Later routes
-      // are buffered until the server supplies a validated call URL.
-      if(!earlySession&&pc.iceGatheringState!=='complete')await new Promise<void>(resolve=>{
+      // Some networks can't deliver later PATCHes. As in 0.5.1, give the
+      // desktop offer a bounded chance to include the relay routes itself,
+      // even if the browser discovers local or public addresses first.
+      const desktop=origin==='app://signflow'
+      if(pc.iceGatheringState!=='complete')await new Promise<void>(resolve=>{
         let hostReady=false
         const finish=()=>{
           clearTimeout(grace)
@@ -349,12 +360,13 @@ export class Live {
           resolve()
         }
         const check=()=>{
+          if(signal.aborted||pc.iceGatheringState==='complete')return finish()
+          if(desktop)return
           const sdp=pc.localDescription?.sdp??''
-          if(signal.aborted||pc.iceGatheringState==='complete'||
-             /^a=candidate:.* typ (?:srflx|relay)\b/m.test(sdp)||
+          if(/^a=candidate:.* typ (?:srflx|relay)\b/m.test(sdp)||
              hostReady&&/^a=candidate:/m.test(sdp))finish()
         }
-        const grace=setTimeout(()=>{hostReady=true;check()},250)
+        const grace=desktop?undefined:setTimeout(()=>{hostReady=true;check()},250)
         const limit=setTimeout(finish,1450)
         pc.onicecandidate=check
         pc.onicegatheringstatechange=check
@@ -384,6 +396,11 @@ export class Live {
         void sendMore()
       }
       stage='call'
+      // A stalled connection is distinct from an open channel waiting
+      // for admission. Keep the full setup allowance once connected.
+      if(desktop)this.transportTimer=setTimeout(()=>{
+        if(this.state==='setup'&&channel.readyState!=='open')this.connectionLost()
+      },20000)
       status('Connecting to Sign-Speak')
       const response=await fetch(base+'/realtime/calls',{method:'POST',signal,redirect:'error',body:offer,
         headers:{Authorization:'Bearer '+this.secret,'Content-Type':'application/sdp'}})
@@ -408,7 +425,7 @@ export class Live {
     }catch(e){
       const name=(e as Error)?.name
       if(stage==='camera'&&Object.hasOwn(errors,name))return this.fail(errors[name])
-      if(!navigator.onLine)return this.offline()
+      if(navigator.onLine===false)return this.offline()
       this.fail(setupFailures[stage])
     }finally{
       signal.removeEventListener('abort',removeHint)
