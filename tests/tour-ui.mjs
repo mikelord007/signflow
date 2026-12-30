@@ -258,8 +258,13 @@ try{
     const mode=location.hash.slice(1)||'shared'
     if(mode==='shared'||mode==='practice')localStorage.removeItem('signflow:tour:1')
     else localStorage.setItem('signflow:tour:1','done')
+    window.diveStarts=[]
+    window.showMascot=true
     let automatic=true,dismissSeconds=5,preview=true,autoFrame=true
-    window.platform={name:'Windows',localLive:true,currentShortcut:async()=> 'Double Caps Lock',
+    window.platform={name:'Windows',localLive:true,
+      diveMascot:async value=>window.showMascot=value??window.showMascot,
+      diveStart:async mode=>{window.diveStarts.push(mode);return true},diveKey:async()=>true,
+      currentShortcut:async()=> 'Double Caps Lock',
       shortcut:async()=>true,autoSign:async value=>{
         if(value!==undefined)automatic=value
         return automatic
@@ -371,11 +376,39 @@ try{
   await next()
   await click('Open editor')
   await closed()
+  const openDive=p.getByRole('button',{name:'Flow Dive',exact:true})
+  for(const width of [320,460]){
+    await p.setViewportSize({width,height:650})
+    await openDive.click()
+    await text('Ctrl + Alt + Space')
+    assert(await tour.evaluate(node=>node.scrollWidth<=node.clientWidth+1))
+    await p.screenshot({path:'.work/dive-'+width+'.png'})
+    await p.keyboard.press('Escape')
+    await closed()
+  }
+  await openDive.click()
+  await click('Sign a command')
+  await closed()
+  for(const value of ['google','maps','gmail','youtube']){
+    await openDive.click()
+    await click('Search')
+    await tour.getByRole('combobox',{name:'Search in'}).selectOption(value)
+    await click('Sign a search')
+    await closed()
+  }
+  assert.deepEqual(await p.evaluate(()=>window.diveStarts),['command','google','maps','gmail','youtube'])
+  assert.deepEqual(await p.evaluate(()=>desktopCalls),[])
+  await p.setViewportSize({width:320,height:650})
   const settings=p.getByRole('button',{name:'Settings & privacy'})
   await settings.click()
   await tour.getByText(/SignFlow connects automatically/).waitFor()
   await noCredentials()
   assert.doesNotMatch(await tour.innerText(),/sessions remaining|session limit|usage limit/)
+  const mascot=tour.getByRole('checkbox',{name:'Show the floating Flow Dive mascot'})
+  await mascot.uncheck()
+  assert.equal(await p.evaluate(()=>window.showMascot),false)
+  await mascot.check()
+  assert.equal(await p.evaluate(()=>window.showMascot),true)
   const model=tour.getByRole('combobox',{name:'Signing model',exact:true})
   const modelStatus=tour.locator('#modelStatus')
   assert.equal(await model.inputValue(),'iris.5.view')

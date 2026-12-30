@@ -12,6 +12,7 @@ import {CameraPanel,enabled} from './camera'
 import {ReviewPanel,useReview} from './review'
 import {AvatarReader} from './avatar'
 import {WritingTools} from './writing'
+import {FlowDive} from './flow-dive'
 import {SupportForm} from './form'
 import type {Platform} from './platform'
 
@@ -145,6 +146,7 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
   const [keys,setKeys]=useState('')
   const [automatic,setAuto]=useState<boolean>()
   const [preview,setPreview]=useState<boolean>()
+  const [mascot,setMascot]=useState<boolean>()
   const [autoFrame,setAutoFrame]=useState<boolean>()
   const [sounds,setSounds]=useState<boolean>()
   const [dismissSeconds,setDismissSeconds]=useState<number>()
@@ -153,6 +155,7 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
   async function showSettings(){
     notify('')
     sheet.current?.showModal()
+    if(app.diveMascot)void app.diveMascot().then(setMascot).catch(()=>notify('Couldn’t read the mascot setting.'))
     if(app.preview){
       setPreview(undefined)
       void app.preview().then(setPreview).catch(()=>notify('Couldn’t read your preview setting.'))
@@ -202,6 +205,15 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
           <input type="checkbox" disabled={automatic===undefined} checked={!!automatic} onChange={async e=>{
             try{setAuto(await app.autoSign!(e.target.checked))}catch{notify('Couldn’t save your choice.')}
           }}/>Start live signing with the shortcut when connected</label>}
+        {app.diveMascot&&<>
+          <label className="autoChoice">
+            <input type="checkbox" aria-describedby="mascotHint" disabled={mascot===undefined} checked={!!mascot}
+              onChange={async e=>{
+                try{setMascot(await app.diveMascot!(e.target.checked))}
+                catch{notify('Couldn’t save your mascot setting.')}
+              }}/>Show the floating Flow Dive mascot</label>
+          <p id="mascotHint">With live shortcuts enabled, click the mascot to sign a command. Drag to move it or right-click to hide. Flow Dive sends the translation and recent destination to OpenAI via Cloudflare. Your screen stays on this PC.</p>
+        </>}
         {app.preview&&<>
           <label className="autoChoice">
             <input type="checkbox" aria-describedby="previewHint" disabled={preview===undefined} checked={!!preview}
@@ -326,6 +338,7 @@ export function Workspace(){
   const [live,setLive]=useState(!window.platform?false:enabled)
   const app=window.platform
   const [tour,open]=useState(firstVisit)
+  const [dive,setDive]=useState(false)
   const [settings,setSettings]=useState(false)
   const [pendingRestart,setPendingRestart]=useState('')
   const [shortcut,update]=useState('')
@@ -346,12 +359,14 @@ export function Workspace(){
   const tourButton=<button className="link tourButton" onClick={launchTour}>{app&&<BookOpen/>}Quick tour</button>
   return <div id="workspace" className={'workspace '+(app?'panel '+app.name.toLowerCase():'demo')}>
     {app?<><header className="panelHeader"><Brand/><span className="row">{tourButton}<IconButton label="Settings & privacy" onClick={()=>setSettings(true)}><Settings2/></IconButton></span></header>
+      {dive&&<FlowDive app={app} pending={pendingRestart} close={()=>setDive(false)}/>}
       {settings&&<Settings app={app} current={shortcut} update={update} close={()=>setSettings(false)} pending={pendingRestart} saved={setPendingRestart}/>}
       {app.liveSetup&&!tour&&(!enabled||pendingRestart)&&<div className="setupPrompt">
         <span>{pendingRestart?'Restart needed':'Practice mode'}</span>
         <button className="link" onClick={()=>setSettings(true)}>{pendingRestart?'Review changes':'Live signing settings'}<ArrowRight/></button>
       </div>}
       <div className="tabs"><button aria-pressed={!form} onClick={()=>setForm(false)}>Dictation</button>
+        {app.diveStart&&<button className="openDive" aria-haspopup="dialog" onClick={()=>setDive(true)}>Flow Dive</button>}
         <button aria-pressed={form} onClick={()=>setForm(true)}>Support form</button></div></>:
     <div className="bar">
       <span className="mode"><span/>{live?'Signing':'Scripted practice'}</span>

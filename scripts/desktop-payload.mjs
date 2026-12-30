@@ -7,12 +7,12 @@ import {sharedOrigin} from '../apps/desktop/local-proxy.cjs'
 
 const appFiles = [
   'index.html','icon.ico','app.js','framing.js','style.css','inter.woff2','licenses.txt',
-  'guard.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','main.cjs','preload.cjs','start.cjs',
-  'package.json','signing-origin.txt','SignFlowTarget.exe','SignFlowCaps.exe','LegacyConfig.exe'
+  'guard.cjs','dive.cjs','mascot.cjs','ink.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','main.cjs','preload.cjs','start.cjs',
+  'package.json','signing-origin.txt','SignFlowTarget.exe','SignFlowCaps.exe','SignFlowLocate.exe','LegacyConfig.exe'
 ]
 const runtime = /^(?:SignFlow\.exe|chrome_(?:100|200)_percent\.pak|d3dcompiler_47\.dll|ffmpeg\.dll|icudtl\.dat|libEGL\.dll|libGLESv2\.dll|LICENSE|LICENSES\.chromium\.html|locales\/[\w-]+\.pak|resources\.pak|snapshot_blob\.bin|v8_context_snapshot\.bin|version|vk_swiftshader\.dll|vk_swiftshader_icd\.json|vulkan-1\.dll)$/
-const forbidden = /s8k_(?:sk|ak)_|-----BEGIN [A-Z ]*PRIVATE KEY|Bearer\s+[a-zA-Z0-9_.-]{16,}|X-Amz-Signature=|SyntheticCamera|packaged-camera\.invalid|window\.fixture|use-fake-device-for-media-stream|--signflow-(?:mock|test|fake)|desktop-(?:live-)?smoke|SIGNFLOW_COMET_TEST/i
-const identifiers = /SIGN_SPEAK_API_KEY|SIGNFLOW_(?:JUDGE|ACCESS)_CODE/i
+const forbidden = /s8k_(?:sk|ak)_|sk-proj-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY|Bearer\s+[a-zA-Z0-9_.-]{16,}|X-Amz-Signature=|SyntheticCamera|packaged-camera\.invalid|window\.fixture|use-fake-device-for-media-stream|--signflow-(?:mock|test|fake)|desktop-(?:live-)?smoke|SIGNFLOW_COMET_TEST/i
+const identifiers = /OPENAI_FLOW_DIVE_KEY|OPENAI_API_KEY|SIGN_SPEAK_API_KEY|SIGNFLOW_(?:JUDGE|ACCESS)_CODE/i
 const literal = /(?:SIGN_SPEAK_API_KEY|SIGNFLOW_(?:JUDGE|ACCESS)_CODE)["']?\s*[:=]\s*["'`]/i
 
 export function auditPayload(stage,expectedOrigin) {

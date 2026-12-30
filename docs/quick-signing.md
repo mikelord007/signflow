@@ -1,4 +1,6 @@
-# SignFlow 0.5.10 · Quick signing on Windows
+# SignFlow 0.6.0 · Quick signing on Windows
+
+For commands, select **[Flow Dive](flow-dive.md)** or click the floating mascot. The ordinary dictation shortcut never interprets a new take as an action.
 
 Launch **SignFlow** from Start. Double-tap **Caps Lock** or press **Ctrl+Shift+Space**. With live signing enabled and permitted, the camera starts even if there’s no active text box. To insert directly, put the caret in a field or select text before finishing. You can switch tabs or move to another app while signing.
 
@@ -62,9 +64,9 @@ Double-tapping Caps Lock again or clicking ✓ captures the currently focused de
 
 Use the same installer on Windows 10 or 11 for Intel or AMD x64, ARM64, or 32-bit x86 Windows 10. It includes all three versions and installs only the one for your operating system. You do not need to choose a processor type. Setup requires a Windows account allowed to install unsigned desktop apps. Windows in S mode is unsupported.
 
-1. Download the private **SignFlow-0.5.10-Windows** artifact and extract it. Compare the checksum against both the independent release digest and the included checksum file.
+1. Download the private **SignFlow-0.6.0-Windows** artifact and extract it. Compare the checksum against both the independent release digest and the included checksum file.
    ```powershell
-   Get-FileHash .\SignFlow-0.5.10-Setup.exe -Algorithm SHA256
+   Get-FileHash .\SignFlow-0.6.0-Setup.exe -Algorithm SHA256
    ```
 2. Quit SignFlow from the tray if it is running. Install in the same Windows account and open **SignFlow** from Start. The installer updates both the client and signing service. Do not uninstall first.
 3. On a new PC, a connected installer needs no login or key. Only the owner configures the [shared service](shared-signing.md). See [first installation](onboarding.md#private-windows-live-preview). The installer includes its own Node runtime. No system Node installation or project directory is needed.

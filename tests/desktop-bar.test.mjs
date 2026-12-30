@@ -46,7 +46,7 @@ function fixture(t,proxy,initial) {
     ipcMain,BrowserWindow:Window,
     session:{fromPartition(key){
       if(!sessions.has(key))sessions.set(key,Object.assign(new EventEmitter(),{
-        protocol:{handle(_,fn){this.request=fn}},setPermissionCheckHandler(fn){this.check=fn},
+        webRequest:{onBeforeRequest(){}},protocol:{handle(_,fn){this.request=fn}},setPermissionCheckHandler(fn){this.check=fn},
         setPermissionRequestHandler(fn){this.permission=fn}
       }))
       return sessions.get(key)
@@ -900,4 +900,244 @@ test('a parked shortcut picks up the next saved model and the panel reports the 
   await assert.rejects(invoke(win,'signing-model','iris.5.glance'),/Unavailable/)
   await sessions.get('signflow-bar').protocol.request(session)
   assert.deepEqual(requests,['iris.5.gaze','iris.5.glimpse'])
+})
+
+// Canned model responses keep ASL text, planner requests and launches fully
+// offline. Validation, cancellation, context and the Electron gates stay real.
+const openModel=(destinations,browser='')=>({kind:'open',destinations,browser})
+const replies=new Map([
+  ['Open Notepad',openModel(['Notepad'])],['Open Calculator',openModel(['Calculator'])],
+  ['Open Notepad and Calculator',openModel(['Notepad','Calculator'])],
+  ['Open Notepad, Calculator and Paint',openModel(['Notepad','Calculator','Paint'])],
+  ['Go to Chrome, open Gmail',openModel(['Gmail'],'Chrome')],
+  ['Go to Chrome, open Gmail.',openModel(['Gmail'],'Chrome')],
+  ['Search Gmail for flights',{kind:'search',engine:'gmail',query:'flights',browser:''}],
+  ['What can I do?',{kind:'answer',message:'Try asking for a drawing.'}],
+  ['Click Exit',{kind:'click',control:'Exit',style:'circle'}],
+  ['Choose settings',{kind:'click',control:'Settings',style:'circle'}]
+])
+async function model(text,mode,context){
+  if(mode!=='command')return {kind:'search',engine:mode,query:text,browser:''}
+  if(text==='Open Calendar there'&&context?.browser)return openModel(['Google Calendar'],context.browser)
+  if(text==='Offline')throw Error('sensitive error')
+  return replies.get(text)??{kind:'unsupported'}
+}
+async function commandBar(t,mode='command',onLaunch=async()=>{}){
+  const context=fixture(t,()=>{})
+  const {panel,windows,invoke}=context
+  const launched=[],requests=[]
+  const planner={reply:model}
+  t.mock.method(require('../apps/desktop/dive.cjs'),'interpret',async(text,mode,context,signal)=>{
+    requests.push({text,mode,context,signal})
+    return planner.reply(text,mode,context,signal)
+  })
+  t.mock.method(require('../apps/desktop/dive.cjs'),'launch',async step=>{
+    launched.push(step.label)
+    await onLaunch(step)
+  })
+  const win=windows.at(-1)
+  const ready=invoke(win,'bar-ready')
+  win.emit('ready-to-show')
+  await new Promise(done=>setImmediate(done))
+  await assert.rejects(invoke(win,'bar-dive-plan','Open Gmail'),/Unavailable/)
+  assert.equal(await invoke(panel,'dive-start',mode),false)
+  panel.visible=panel.focused=true
+  assert.equal(await invoke(panel,'dive-start','unknown'),false)
+  assert.equal(await invoke(panel,'dive-start',mode),true)
+  assert.equal((await ready).dive,mode)
+  assert(!panel.isVisible()&&win.isVisible()&&!win.isFocused())
+  assert.equal(await invoke(win,'bar-dive-plan','Open Gmail'),null)
+  assert.equal(await invoke(win,'bar-destination','finish'),'')
+  assert.deepEqual(requests,[])
+  return {...context,win,launched,requests,planner}
+}
+
+test('Flow Dive uses only the latest validated plan from this finished bar and runs it once',async t=>{
+  const {invoke,panel,win,helpers,launched,close}=await commandBar(t)
+  const plan=text=>invoke(win,'bar-dive-plan',text)
+  const run=id=>invoke(win,'bar-dive-run',id)
+  const first=await plan('Open Notepad')
+  assert.equal(await plan({steps:[{label:'Open Gmail'}]}),null)
+  await assert.rejects(run(first.id),/Unavailable/)
+  const stale=await plan('Open Calculator')
+  const current=await plan('Go to Chrome, open Gmail')
+  assert.deepEqual(current,{id:current.id,labels:['Open Gmail in Chrome'],review:false})
+  assert.notEqual(stale.id,current.id)
+  for(const forged of [stale.id,undefined,'forged',{id:current.id,url:'https://example.invalid'}]){
+    await assert.rejects(run(forged),/Unavailable/)
+  }
+  await assert.rejects(invoke(panel,'bar-dive-run',current.id),/Unavailable/)
+  assert.deepEqual(launched,[])
+  const pending=run(current.id)
+  await assert.rejects(run(current.id),/Unavailable/)
+  assert.deepEqual(await pending,{count:1})
+  assert.equal(await plan('Open Notepad'),null)
+  await assert.rejects(run(current.id),/Unavailable/)
+  await invoke(win,'bar-resize',{width:356,height:150})
+  assert(!win.isFocused()&&!win.focusable,'Receipt must not steal focus from the launched app')
+  close(win)
+  await assert.rejects(run(current.id),/Unavailable/)
+  assert.deepEqual(launched,['Open Gmail in Chrome'])
+  assert.equal(helpers.length,0)
+})
+
+for(const [mode,query,expected] of [
+  ['command','Search Gmail for flights','Search Gmail for “flights”'],
+  ['youtube','Open Gmail','Search YouTube for “Open Gmail”']
+]){
+  test('Flow Dive '+mode+' keeps query text in review and cannot claim an insertion shortcut',async t=>{
+    const {win,keys,helpers,invoke,launched,close}=await commandBar(t,mode)
+    const action=await invoke(win,'bar-dive-plan',query)
+    assert(action.review)
+    assert.deepEqual(action.labels,[expected])
+    await assert.rejects(invoke(win,'bar-dive-run',action.id),/Unavailable/)
+    assert.deepEqual(launched,[])
+    await invoke(win,'bar-resize',{width:356,height:200})
+    assert(win.isFocused())
+    assert.equal(await invoke(win,'bar-pending',true),false)
+    assert.equal(await invoke(win,'bar-dismiss'),false)
+    assert.equal(await invoke(win,'bar-insert',query),false)
+    assert.equal(await invoke(win,'bar-recover',query),false)
+    assert(!keys.has(destinationKey)&&!helpers.length)
+    assert.deepEqual(await invoke(win,'bar-dive-run',action.id),{count:1})
+    assert.deepEqual(launched,[expected])
+    close(win)
+  })
+}
+
+test('Escape prevents launches before a handoff and stops the remaining steps during one',async t=>{
+  const gate=Promise.withResolvers()
+  const {invoke,keys,win,launched,close}=await commandBar(t,'command',()=>gate.promise)
+  const action=await invoke(win,'bar-dive-plan','Open Notepad and Calculator')
+  const run=invoke(win,'bar-dive-run',action.id)
+  assert.deepEqual(launched,['Open Notepad'])
+  keys.get('Escape')()
+  gate.resolve()
+  assert.deepEqual(await run,{count:1})
+  assert.deepEqual(launched,['Open Notepad'])
+  await assert.rejects(invoke(win,'bar-dive-run',action.id),/Unavailable/)
+  close(win)
+})
+
+test('A canceled Flow Dive plan cannot run in the canceled bar or a later dictation bar',async t=>{
+  const {invoke,keys,win,launched,close,open}=await commandBar(t)
+  const action=await invoke(win,'bar-dive-plan','Open Notepad')
+  keys.get('Escape')()
+  await assert.rejects(invoke(win,'bar-dive-run',action.id),/Unavailable/)
+  close(win)
+  const ordinary=open()
+  ordinary.win.emit('ready-to-show')
+  assert.equal((await ordinary.ready).dive,undefined)
+  assert.equal(await invoke(ordinary.win,'bar-dive-plan','Open Notepad'),null)
+  await assert.rejects(invoke(ordinary.win,'bar-dive-run',action.id),/Unavailable/)
+  const inserted=invoke(ordinary.win,'bar-insert','Open Notepad')
+  assert.equal(ordinary.child.stdin.read().toString(),Buffer.from('Open Notepad').toString('base64')+'\n')
+  ordinary.child.emit('exit',0)
+  assert.equal(await inserted,true)
+  assert.deepEqual(launched,[])
+  close(ordinary.win)
+})
+
+test('Flow Dive reports partial handoff counts without exposing local errors or retrying',async t=>{
+  const {invoke,win,launched,close}=await commandBar(t,'command',async step=>{
+    if(step.label==='Open Calculator')throw Object.assign(Error('Private path'),{code:'app_missing'})
+  })
+  const action=await invoke(win,'bar-dive-plan','Open Notepad, Calculator and Paint')
+  const result=await invoke(win,'bar-dive-run',action.id)
+  assert.equal(result.count,1)
+  assert.match(result.error,/app/i)
+  assert.doesNotMatch(result.error,/Private path/)
+  await assert.rejects(invoke(win,'bar-dive-run',action.id),/Unavailable/)
+  assert.deepEqual(launched,['Open Notepad','Open Calculator'])
+  close(win)
+})
+
+test('Flow Dive honors disabled shortcuts even when the editor is foreground',async t=>{
+  const {panel,windows,invoke,helpers,keys}=fixture(t,()=>{},'no')
+  panel.visible=panel.focused=true
+  assert.equal(await invoke(panel,'dive-start','command'),false)
+  assert.equal(await invoke(panel,'dive-start','google'),false)
+  assert.equal(windows.length,1)
+  assert(!helpers.length&&!keys.size)
+})
+
+test('A signed follow-up resolves one recent destination and expires without carrying queries',async t=>{
+  const {win,invoke,panel,windows,launched,requests}=await commandBar(t)
+  const first=await invoke(win,'bar-dive-plan','Go to Chrome, open Gmail.')
+  t.mock.timers.enable({apis:['setTimeout']})
+  await invoke(win,'bar-dive-run',first.id)
+  panel.visible=panel.focused=true
+  assert.equal(await invoke(panel,'dive-start','command'),true)
+  const next=windows.at(-1)
+  const ready=invoke(next,'bar-ready')
+  next.emit('ready-to-show')
+  await ready
+  await invoke(next,'bar-destination','finish')
+  const follow=await invoke(next,'bar-dive-plan','Open Calendar there')
+  assert.deepEqual(requests[1].context,{site:'Gmail',browser:'Chrome'})
+  assert.deepEqual(follow.labels,['Open Google Calendar in Chrome'])
+  assert(follow.review)
+  await assert.rejects(invoke(next,'bar-dive-run',follow.id),/Unavailable/)
+  t.mock.timers.tick(60001)
+  assert.equal(await invoke(next,'bar-dive-plan','Open Calendar there'),null)
+  assert.equal(requests[2].context,undefined)
+  assert.deepEqual(launched,['Open Gmail in Chrome'])
+})
+
+test('A model reply, invalid tool or unavailable planner revokes earlier plans and never runs',async t=>{
+  const {win,invoke,launched,close}=await commandBar(t)
+  const plan=text=>invoke(win,'bar-dive-plan',text)
+  const first=await plan('Open Notepad')
+  assert.deepEqual(await plan('What can I do?'),{message:'Try asking for a drawing.'})
+  await assert.rejects(invoke(win,'bar-dive-run',first.id),/Unavailable/)
+  assert.equal(await plan('Unsupported'),null)
+  const offline=await plan('Offline')
+  assert.deepEqual(Object.keys(offline),['message'])
+  assert.doesNotMatch(offline.message,/sensitive/)
+  await assert.rejects(invoke(win,'bar-dive-run',undefined),/Unavailable/)
+  assert.deepEqual(launched,[])
+  close(win)
+})
+
+test('Replacement and cancellation abort pending models even when a late reply ignores the signal',async t=>{
+  const {win,invoke,keys,requests,planner,launched,close}=await commandBar(t)
+  const delayed=Promise.withResolvers()
+  planner.reply=text=>text==='Delayed'?delayed.promise:replies.get(text)
+  const old=invoke(win,'bar-dive-plan','Delayed')
+  const current=await invoke(win,'bar-dive-plan','Open Calculator')
+  assert(requests[0].signal.aborted)
+  const pending=invoke(win,'bar-dive-plan','Delayed')
+  keys.get('Escape')()
+  assert(requests[2].signal.aborted)
+  delayed.resolve(openModel(['Gmail']))
+  assert.equal(await old,null)
+  assert.equal(await pending,null)
+  await assert.rejects(invoke(win,'bar-dive-run',current.id),/Unavailable/)
+  assert.deepEqual(launched,[])
+  close(win)
+})
+
+test('A reviewed click rechecks its original native identity exactly once and never launches an app',async t=>{
+  const {win,invoke,launched,close}=await commandBar(t)
+  const ink=require('../apps/desktop/ink.cjs')
+  const snapshot='12,20,100,45,150,1000,42.10',events=[]
+  t.mock.method(ink,'locate',async(label,signal,verify)=>{
+    events.push([label,verify])
+    return snapshot
+  })
+  t.mock.method(ink,'createInk',()=>({
+    show:async(v,rect)=>events.push([v.kind,rect]),clear:()=>events.push('clear')
+  }))
+  assert.equal(await invoke(win,'bar-dive-plan','Click Exit'),null)
+  assert.deepEqual(events,[])
+  const proposal=await invoke(win,'bar-dive-plan','Choose settings')
+  assert.deepEqual(proposal,{id:proposal.id,labels:['Click Settings'],review:true,click:true,confirmKey:true})
+  await assert.rejects(invoke(win,'bar-dive-run',proposal.id),/Unavailable/)
+  assert.deepEqual(events,[['Settings',undefined],['click',snapshot]])
+  await invoke(win,'bar-resize',{width:356,height:200})
+  assert.deepEqual(await invoke(win,'bar-dive-run',proposal.id),{count:1})
+  assert.deepEqual(events.slice(2),['clear',['Settings',snapshot]])
+  await assert.rejects(invoke(win,'bar-dive-run',proposal.id),/Unavailable/)
+  assert.deepEqual(launched,[])
+  close(win)
 })

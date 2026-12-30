@@ -47,7 +47,10 @@ function PracticeBar({done,complete}:{done:boolean,complete:()=>void}){
   const action=useRef<HTMLButtonElement>(null)
   function toggle(){
     cancel(!canceled)
-    requestAnimationFrame(()=>action.current?.focus())
+    requestAnimationFrame(()=>{
+      // A keyboard user may have moved on to Insert while the frame queued.
+      if(document.activeElement===document.body)action.current?.focus()
+    })
   }
   if(canceled)return <div className="practiceCancel">
     <span role="status">Canceled. Your reply is empty.</span>

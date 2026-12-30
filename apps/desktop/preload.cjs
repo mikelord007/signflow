@@ -7,9 +7,26 @@ function subscribe(channel,callback) {
   ipcRenderer.on(channel,notify)
   return () => { ipcRenderer.removeListener(channel,notify) }
 }
-if (process.argv.includes('--signflow-bar')) {
+if(process.argv.includes('--signflow-ink')){
+  contextBridge.exposeInMainWorld('ink',{ready:()=>invoke('ink-ready')})
+}else if (process.argv.includes('--signflow-mascot')) {
+  contextBridge.exposeInMainWorld('mascot',{
+    ready:()=>invoke('mascot-ready'),
+    onUpdate(callback){
+      const handler=(_,value)=>callback(value)
+      ipcRenderer.on('signflow:mascot-update',handler)
+      return ()=>ipcRenderer.removeListener('signflow:mascot-update',handler)
+    },
+    move:phase=>ipcRenderer.send('signflow:mascot-move',phase),
+    press:()=>ipcRenderer.send('signflow:mascot-press'),
+    hide:()=>ipcRenderer.send('signflow:mascot-hide')
+  })
+} else if (process.argv.includes('--signflow-bar')) {
   contextBridge.exposeInMainWorld('quickBar', {
     localLive: process.argv.includes('--signflow-local-mode'),
+    divePhase: phase => ipcRenderer.send('signflow:bar-dive-phase',phase),
+    divePlan: text => invoke('bar-dive-plan',text),
+    diveRun: id => invoke('bar-dive-run',id),
     ready: () => invoke('bar-ready'),
     sounds: () => invoke('bar-sounds'),
     destination: action => invoke('bar-destination',action),
@@ -23,12 +40,16 @@ if (process.argv.includes('--signflow-bar')) {
     close: () => ipcRenderer.send('signflow:bar-close'),
     editor: () => ipcRenderer.send('signflow:bar-editor'),
     onCancel: callback => subscribe('signflow:cancel',callback),
+    onConfirmClick: callback=>subscribe('signflow:confirm-click',callback),
     onRepeat: callback => subscribe('signflow:repeat',callback)
   })
 } else contextBridge.exposeInMainWorld('platform', {
   liveSetup: input => [undefined,null,'legacy','shared'].includes(input)?
     invoke('live-setup',input):Promise.resolve('failed'),
   restart: () => invoke('restart'),
+  diveStart: mode => invoke('dive-start',mode),
+  diveMascot: enabled => invoke('dive-mascot',enabled),
+  diveKey: () => invoke('dive-key'),
   autoSign: value => invoke('auto-sign',value),
   preview: enabled => invoke('preview',enabled),
   autoFrame: enabled => invoke('auto-frame',enabled),
@@ -39,7 +60,7 @@ if (process.argv.includes('--signflow-bar')) {
   setCapturing: active => ipcRenderer.send('signflow:capturing',active),
   name: 'Windows',
   localLive: process.argv.includes('--signflow-local-mode'),
-  version: '0.5.10',
+  version: '0.6.0',
   target: () => invoke('target'),
   insert: text => invoke('insert', text),
   reset: () => { void invoke('reset') },

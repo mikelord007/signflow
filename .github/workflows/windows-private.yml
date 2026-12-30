@@ -69,10 +69,10 @@ jobs:
       - name: Store only the private setup and checksum
         uses: actions/upload-artifact@v6
         with:
-          name: SignFlow-0.5.10-Windows
+          name: SignFlow-0.6.0-Windows
           path: |
-            release/SignFlow-0.5.10-Setup.exe
-            release/SignFlow-0.5.10-Setup.exe.sha256
+            release/SignFlow-0.6.0-Setup.exe
+            release/SignFlow-0.6.0-Setup.exe.sha256
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -86,7 +86,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v6
         with:
-          name: SignFlow-0.5.10-Windows
+          name: SignFlow-0.6.0-Windows
           path: release
       - name: Install the same setup on ARM64 and test both bar activations
         env:
@@ -140,6 +140,14 @@ jobs:
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: node tests/windows-tab-return.mjs chrome
+      - name: Verify foreground locator and confirmed UI Automation click
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./tests/windows-locate.ps1 -Helper ./.work/desktop-test/stage/resources/app/SignFlowLocate.exe
+      - name: Check Flow Dive through the staged signing bar and isolated Chrome
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: node tests/windows-dive.mjs
   signing:
     if: github.event.repository.private
     runs-on: ubuntu-latest
@@ -152,7 +160,7 @@ jobs:
         with:
           node-version: 24
       - name: Check anonymous sessions, shared limits and credential handling
-        run: node --test tests/signing.test.mjs
+        run: node --test tests/signing.test.mjs tests/interpret.test.mjs tests/owner-update.test.mjs
       - name: Simulate the Cloudflare Worker and two desktop clients offline
         working-directory: apps/signing
         run: |
@@ -203,7 +211,7 @@ jobs:
         if: matrix.os == 'windows-2022'
         uses: actions/upload-artifact@v6
         with:
-          name: SignFlow-0.5.10-Owner
-          path: release/SignFlow-0.5.10-Owner-Setup.zip
+          name: SignFlow-0.6.0-Owner
+          path: release/SignFlow-0.6.0-Owner-Setup.zip
           if-no-files-found: error
           retention-days: 14

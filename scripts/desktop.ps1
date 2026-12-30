@@ -75,12 +75,14 @@ $interop = Join-Path $work 'uia.dll'
 if ($LASTEXITCODE -ne 0) { throw 'Could not import Windows UI Automation interfaces.' }
 & "$fw\csc.exe" @common /platform:anycpu "/link:$interop" "/out:$work\SignFlowTarget.exe" "$src\Target.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile native field adapter.' }
+& "$fw\csc.exe" @common /platform:anycpu "/out:$work\SignFlowLocate.exe" "$src\SignFlowLocate.cs"
+if ($LASTEXITCODE -ne 0) { throw 'Could not compile foreground control locator.' }
 & "$fw\csc.exe" @common /platform:anycpu "/out:$work\SignFlowCaps.exe" "$src\Caps.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile Caps Lock shortcut.' }
 
 & "$fw\csc.exe" /nologo /target:exe /optimize+ /platform:anycpu "/out:$work\LegacyConfig.exe" "$src\LegacyConfig.cs"
 if ($LASTEXITCODE) { throw 'Could not compile the settings migration helper.' }
-$helpers = @('SignFlowTarget.exe','SignFlowCaps.exe','LegacyConfig.exe')
+$helpers = @('SignFlowTarget.exe','SignFlowLocate.exe','SignFlowCaps.exe','LegacyConfig.exe')
 
 function Test-SignFlowMachine([string]$Path,[string]$Architecture) {
     $machine = @{x64=0x8664; ia32=0x014c; arm64=0xaa64; anycpu=0x014c}
@@ -132,7 +134,7 @@ foreach ($arch in $architectures) {
     foreach ($asset in 'index.html','icon.ico','app.js','framing.js','style.css','inter.woff2','licenses.txt') {
         Copy-Item -LiteralPath "$built\$asset" -Destination $appDir
     }
-    foreach ($file in 'guard.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','main.cjs','preload.cjs','start.cjs','package.json') {
+    foreach ($file in 'guard.cjs','dive.cjs','mascot.cjs','ink.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','main.cjs','preload.cjs','start.cjs','package.json') {
         Copy-Item -LiteralPath "$src\$file" -Destination $appDir
     }
     foreach ($helper in $helpers) {

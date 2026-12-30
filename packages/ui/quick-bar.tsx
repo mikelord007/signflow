@@ -3,9 +3,9 @@ import {Hand,Check,Copy,EyeOff,X} from 'lucide-react'
 import {Live} from '../media/live'
 import {useQuickSounds} from './quick-sounds'
 import {checkOutput,Provisional,restarts} from '../core/review'
-import {desktopLiveError} from './platform'
+import {desktopLiveError,type DiveMode,type DivePlan} from './platform'
 
-type Phase='opening'|'starting'|'signing'|'finishing'|'inserting'|'review'|'error'
+type Phase='opening'|'starting'|'signing'|'finishing'|'inserting'|'review'|'error'|'done'
 
 // Show motion across the video, not a simulated microphone level. Only a
 // small, in-memory sample of the previous frame is needed. Holding still is
@@ -159,6 +159,12 @@ export function QuickBar(){
     current.current=next
     renderPhase(next)
   }
+  const mode=useRef<DiveMode>()
+  const [plan,setPlan]=useState<DivePlan|null>(null)
+  const [reply,setReply]=useState(false)
+  const [planning,planBusy]=useState(false)
+  const [receipt,setReceipt]=useState<string[]>([])
+  const checked=useRef(0)
   const [target,setTarget]=useState('')
   const [message,setMessage]=useState('')
   const [text,renderText]=useState('')
@@ -189,7 +195,14 @@ export function QuickBar(){
   const started=useRef(false)
   const confirmed=useRef(false)
   const commit=useRef<'ready'|'writing'|'recovering'|'failed'>('ready')
-  const expanded=phase==='review'||phase==='error'
+  const dive=mode.current
+  useEffect(()=>{
+    if(dive&&!closed.current)bar.divePhase?.(phase)
+  },[dive,phase])
+  useEffect(()=>{
+    if(phase==='review'&&plan?.click&&plan.confirmKey)return bar.onConfirmClick?.(()=>void runDive(plan))
+  },[phase,plan])
+  const expanded=phase==='review'||phase==='error'||phase==='done'
   const capturing=!!stream&&(phase==='starting'||phase==='signing')
   const visible=capturing&&preview
   const hint=capturing&&hiddenNote
@@ -230,7 +243,7 @@ export function QuickBar(){
   // shortcut. A failed attempt needs a fresh keypress, never a timed retry.
   const hasText=!!text.trim()
   useEffect(()=>{
-    if(phase!=='review'||recovery.checking||closed.current)return
+    if(dive||phase!=='review'||recovery.checking||closed.current)return
     let active=true
     setHotkey('loading')
     void bar.pending(hasText).catch(()=>false).then(ok=>{
@@ -241,15 +254,16 @@ export function QuickBar(){
 
   // Hide only an ordinary no-destination prompt. A warning, an early
   // final or an unverified write always needs explicit review.
-  const parkable=phase==='review'&&dismissSeconds>0&&!target&&!message&&hasText&&
+  const parkable=!dive&&phase==='review'&&dismissSeconds>0&&!target&&!message&&hasText&&
     hotkey==='ready'&&!recovery.checking&&confirmed.current&&commit.current==='ready'
-  const autoDismiss=dismissSeconds>0&&!copying&&(phase==='error'||parkable)
+  const replyOnly=!!dive&&phase==='review'&&reply&&!planning&&!plan
+  const autoDismiss=dismissSeconds>0&&!copying&&(replyOnly||phase==='error'||phase==='done'||parkable)
   useEffect(()=>{
     const card=root.current
     if(!card||!autoDismiss)return
     idle.current=countdown(card,dismissSeconds,()=>{
       if(closed.current||current.current!==phase||document.hidden||commit.current!=='ready')return
-      if(phase==='error')return cancel()
+      if(replyOnly||phase==='error'||phase==='done')return cancel()
       if(!latest.current.trim())return
       // Keep the draft and shortcut alive. Undo the fade if the shell
       // cannot park the window or the destination key interrupts it.
@@ -281,7 +295,11 @@ export function QuickBar(){
     retreat(root.current?.parentElement??null,action)
   }
   function cancel(){
-    if(closed.current||commit.current==='writing')return
+    if(closed.current)return
+    if(commit.current==='writing'){
+      if(mode.current){stop();bar.close()}
+      return
+    }
     // An in-flight recovery needs the shell's abort immediately.
     if(commit.current==='recovering'){stop();bar.close();return}
     close(bar.close)
@@ -297,7 +315,7 @@ export function QuickBar(){
     setPhase('error')
   }
   async function insert(value:string,recover=false){
-    if(closed.current||commit.current==='writing'||commit.current==='recovering')return
+    if(mode.current||closed.current||commit.current==='writing'||commit.current==='recovering')return
     if(recover){
       if(current.current!=='review')return
       idle.current?.()
@@ -321,6 +339,41 @@ export function QuickBar(){
     setMessage('SignFlow couldn’t verify the insertion. Check the field first to avoid inserting twice.')
     setText(value)
     setPhase('review')
+  }
+  async function runDive(action:DivePlan){
+    if(closed.current||commit.current!=='ready')return
+    commit.current='writing'
+    setPhase('inserting')
+    try{
+      const result=await bar.diveRun(action.id)
+      if(closed.current)return
+      setReceipt(action.labels.slice(0,result.count))
+      setMessage(result.error||'')
+      setPhase(result.error?'error':'done')
+    }catch{if(!closed.current)failed('Couldn’t confirm the action. Check your apps before trying again.')}
+    finally{commit.current='ready'}
+  }
+  async function prepareDive(value:string,automatic=false){
+    const seq=++checked.current
+    setReply(false)
+    planBusy(true)
+    try{
+      const action=await bar.divePlan(value)
+      if(closed.current||seq!==checked.current)return
+      if(action&&'message' in action){
+        setPlan(null)
+        setReply(true)
+        setMessage(action.message)
+        setPhase('review')
+        return
+      }
+      if(automatic&&action&&!action.review)return void runDive(action)
+      setPlan(action)
+      setMessage(!action?'I couldn’t match that instruction. Edit it below, then check again.':
+        action.labels[0]?.startsWith('Search ')?'Check the search before sharing these words.':'Review the action before running it.')
+      setPhase('review')
+    }catch{if(!closed.current&&seq===checked.current)failed('Flow Dive couldn’t check this command.')}
+    finally{if(seq===checked.current)planBusy(false)}
   }
   function start(autoFrame:boolean){
     // Live normally reports setup failures through its hooks. Also handle a
@@ -377,6 +430,13 @@ export function QuickBar(){
         setPhase('finishing')
         const label=await destination.current
         if(closed.current)return
+        // Command sessions have no captured destination. Never execute an
+        // interim hypothesis, an automatic timeout or a flagged translation.
+        if(mode.current){
+          if(!confirmed.current)return failed('Signing ended before you finished. No command ran.')
+          setText(value)
+          return void prepareDive(value,!flagged)
+        }
         // A time limit or early provider final is never a requested insert.
         if(label&&confirmed.current&&!flagged)return void insert(value)
         setTarget(label)
@@ -396,11 +456,13 @@ export function QuickBar(){
     const offDestination=bar.onDestination(()=>{void insert(latest.current,true)})
     const offRepeat=bar.onRepeat(()=>{
       if(current.current==='signing')finish()
+      else if(current.current==='done')cancel()
       else if(current.current!=='finishing'&&current.current!=='inserting'&&current.current!=='review')cancel()
     })
     window.addEventListener('keydown',key)
     document.addEventListener('visibilitychange',hide)
-    void bar.ready().then(({autoStart,dismissSeconds=5,preview='always',autoFrame=true})=>{
+    void bar.ready().then(({autoStart,dismissSeconds=5,preview='always',autoFrame=true,dive})=>{
+      mode.current=dive
       if(closed.current)return
       // Standby windows can wait offscreen for hours. Open only on activation.
       if(animateBar())root.current?.animate([
@@ -412,7 +474,7 @@ export function QuickBar(){
       setDismissSeconds(dismissSeconds)
       if(!bar.localLive)return failed('Live signing is off. Open Settings & privacy to check availability.')
       if(!autoStart)return failed('The shortcut won’t start your camera. You can turn it on in Settings & privacy.')
-      destination.current=bar.destination().catch(()=>'')
+      if(!dive)destination.current=bar.destination().catch(()=>'')
       start(autoFrame)
     }).catch(()=>failed('Couldn’t connect to SignFlow. Reopen the bar to try again.'))
     return ()=>{
@@ -441,23 +503,48 @@ export function QuickBar(){
     catch{setMessage('Select your translation and press Ctrl+C to copy.')}
     finally{setCopying(false)}
   }
-  const action='Finish and insert into the active text box'
+  const diveTitle=dive&&({command:'Flow Dive',google:'Google',maps:'Maps',youtube:'YouTube',gmail:'Gmail'})[dive]
+  const action=dive?'Finish signing a Flow Dive command':'Finish and insert into the active text box'
   const waiting=phase==='starting'||phase==='opening'
   const processing=phase==='finishing'||phase==='inserting'
-  const status=phase==='signing'?'Sign now':phase==='finishing'?'Translating…':
-    phase==='inserting'?'Inserting…':message==='Waiting for camera permission'?'Camera…':'Loading…'
-  const description=waiting?status+' Wait for “Sign now”.':
+  const status=phase==='signing'?'Sign now':phase==='finishing'?(planning?'Thinking…':'Translating…'):
+    phase==='inserting'?(dive?'Opening…':'Inserting…'):message==='Waiting for camera permission'?'Camera…':'Loading…'
+  const description=dive?diveTitle+'. '+status:waiting?status+' Wait for “Sign now”.':
     phase==='signing'?status+'. Select a text box before finishing.':status
-  const cross=<button type="button" className="quickCancel" disabled={phase==='inserting'} onClick={cancel}
+  const cross=<button type="button" className="quickCancel" disabled={phase==='inserting'&&!dive} onClick={cancel}
     aria-label="Cancel" title="Cancel (Esc)"><X/></button>
-  return <><main data-phase={phase} className={'quickBar '+(expanded?'quickDetail':'quickPill')} ref={root} aria-label="SignFlow">
+  return <><main data-dive={dive} data-phase={phase} className={'quickBar '+(expanded?'quickDetail':'quickPill')} ref={root} aria-label="SignFlow">
     {autoDismiss&&<Countdown/>}
     {expanded?<><div className="quickHead">
-      <strong>{phase==='review'?'Your translation':'SignFlow'}</strong>
+      <strong>{dive?'Flow Dive':phase==='review'?'Your translation':'SignFlow'}</strong>
       {cross}
     </div>
+      {receipt.length>0&&<div role="status" className="diveReceipt">
+        <b>{/^(Draw |Point to |Click )/.test(receipt[0])?'Flow Dive action':'Sent to Windows'}</b>{receipt.map((label,i)=><span key={i}><Check/>{label}</span>)}
+      </div>}
       {message&&<p role="status">{message}</p>}
-      {phase==='review'?<>
+      {phase==='done'?null:phase==='review'&&dive?<form className="diveReview" onSubmit={e=>{
+        e.preventDefault()
+        if(plan)void runDive(plan)
+        else void prepareDive(text)
+      }}>
+        {plan?.click?<p>{plan.confirmKey?'Choose Run or press Ctrl + Alt + Enter.':'Choose Run to confirm the highlighted button.'}</p>:
+        <textarea aria-label="Flow Dive instruction" rows={2} maxLength={384} value={text} onChange={e=>{
+          checked.current++
+          setReply(false)
+          setText(e.target.value)
+          setPlan(null)
+          setMessage('')
+          planBusy(false)
+        }}/> }
+        {plan&&<ol>{plan.labels.map((label,i)=><li key={i}>{label}</li>)}</ol>}
+        <div className="quickActions">
+          <button type="button" onClick={cancel}>Cancel</button>
+          <button type="submit" className="quickPrimary" disabled={!text.trim()||planning}>
+            {planning?'Checking…':plan?'Run':'Check command'}
+          </button>
+        </div>
+      </form>:phase==='review'?<>
         <textarea aria-label="Translation" rows={3} value={text} readOnly={recovery.checking} onChange={e=>{setText(e.target.value);setCopied(false)}}/>
         <p className="quickTarget" role="status">
           {target&&!recovery.checking&&<>Selected field · {target}<br/></>}
@@ -482,7 +569,7 @@ export function QuickBar(){
           {Array.from({length:10},(_,i)=><path key={i} d="M10 1.7v3.8"
             transform={`rotate(${i*36} 10 10)`} opacity={.19+i*.09}/>)}
         </svg>}
-        <span key={status} className="quickLabel">{status}</span>
+        <span key={status} className="quickLabel">{dive&&!processing&&<small>{diveTitle}</small>}{status}</span>
         <Motion stream={stream} live={take.current} video={video}/>
       </span>
       <button className="quickFinish" disabled={phase!=='signing'} title={action} aria-label={action} onClick={finish}>

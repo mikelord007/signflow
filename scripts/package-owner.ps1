@@ -4,8 +4,8 @@ $root = (Resolve-Path "$PSScriptRoot/..").Path
 $version = (Get-Content "$root/package.json" -Raw | ConvertFrom-Json).version
 $dest = Join-Path $root "release/SignFlow-$version-Owner-Setup.zip"
 New-Item -Type Directory -Path "$root/release" -Force | Out-Null
-$files = @('apps/signing/Start Setup.cmd','apps/signing/Update Models.cmd','apps/api/mint.mjs','apps/signing/wrangler.jsonc',
-  'apps/signing/package.json','apps/signing/package-lock.json','apps/signing/worker.mjs',
+$files = @('apps/signing/Start Setup.cmd','apps/signing/Update Models.cmd','apps/signing/Connect Flow Dive.cmd','apps/api/mint.mjs','apps/signing/wrangler.jsonc',
+  'apps/signing/package.json','apps/signing/package-lock.json','apps/signing/worker.mjs','apps/signing/interpret.mjs',
   'apps/signing/owner.mjs','docs/shared-signing.md')
 $stream = [IO.File]::Create($dest)
 try {
@@ -13,7 +13,7 @@ try {
     foreach ($name in $files) {
         $inputPath = Join-Path $root $name
         $body = [IO.File]::ReadAllText($inputPath)
-        if ($body -match 's8k_(sk|ak)_|-----BEGIN [A-Z ]*PRIVATE KEY|Bearer [a-zA-Z0-9_-]{16,}|SIGN_SPEAK_API_KEY\s*[:=]\s*[''"]') {
+        if ($body -match 's8k_(sk|ak)_|-----BEGIN [A-Z ]*PRIVATE KEY|Bearer [a-zA-Z0-9_-]{16,}|sk-proj-[A-Za-z0-9_-]{20,}|(SIGN_SPEAK_API_KEY|OPENAI_FLOW_DIVE_KEY|OPENAI_API_KEY)\s*[:=]\s*[''"]') {
             throw "Unexpected secret marker in $name"
         }
         $path = if ($name.EndsWith('.cmd')) { [IO.Path]::GetFileName($name) } else { $name }

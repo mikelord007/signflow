@@ -26,7 +26,7 @@ function start() {
   if (!app.requestSingleInstanceLock()) return app.quit()
   app.on('second-instance', () => panel && show())
   app.on('before-quit', () => shortcuts?.close())
-  app.on('before-quit', () => { quitting = true; bar?.lifetime.abort(); discardStandby(); reset(); globalShortcut.unregisterAll() })
+  app.on('before-quit', () => { quitting = true; mascot?.destroy(); bar?.lifetime.abort(); discardStandby(); reset(); globalShortcut.unregisterAll() })
   const profile=liveProfile(app.getPath('userData'),safeStorage)
   app.once('before-quit',()=>service?.stop())
   app.whenReady().then(async()=>{
@@ -181,6 +181,7 @@ function dismissReview(item) {
   return true
 }
 function pending(item,enabled) {
+  if(item.dive)return false
   if (enabled!==true) {
     disarm(item)
     if (item.recovery&&!item.recovery.used) {
@@ -228,9 +229,12 @@ async function recover(item,text) {
 function disposeBar(item,editor=false) {
   if (bar!==item) return
   if (inserting) { item.closeAfterWrite=true; return }
+  releaseConfirm(item)
   item.lifetime.abort()
+  item.planning?.abort()
   disarm(item)
   bar=undefined
+  if(item.dive)mascot?.say('','idle')
   releaseEscape()
   clearTimeout(item.timeout)
   if (!editor||item.recovery) reset()
@@ -252,11 +256,13 @@ function cancelBar(editor=false) {
   if (!bar||bar.canceled) return
   const item=bar
   if (inserting) { item.closeAfterWrite=true; return }
+  releaseConfirm(item)
   disarm(item)
   item.editor=editor
   if (!item.ready) return disposeBar(item,editor)
   item.canceled=true
   item.lifetime.abort()
+  item.planning?.abort()
   if(!editor||item.recovery)reset()
   item.win.webContents.send('signflow:cancel')
   clearTimeout(item.timeout)
@@ -282,7 +288,181 @@ function prepareBar() {
     return new Promise(resolve=>{item.prepared=resolve})
   } catch { discardStandby() } // Use a cold window on the next shortcut.
 }
-function openBar(target) {
+let ink,mascot
+function drawingSurface(){
+  if(!ink){
+    const ses=session.fromPartition('signflow-ink',{cache:false})
+    configureSession(ses,()=>undefined,()=>false,false)
+    ses.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*','ws://*/*','wss://*/*']},
+      (_details,done)=>done({cancel:true}))
+    ink=require('./ink.cjs').createInk(page,{...preferences(ses),additionalArguments:['--signflow-ink']})
+  }
+  return ink
+}
+const mascotEnabled=value=>preference('dive-mascot.txt',value)
+function initMascot(){
+  if(mascot)return mascot
+  const ses=session.fromPartition('signflow-mascot',{cache:false})
+  // Only local assets. No service proxy, microphone, camera or field access.
+  configureSession(ses,()=>undefined,()=>false,false)
+  mascot=require('./mascot.cjs').createMascot({
+    panel,page,enabled:mascotEnabled,
+    preferences:()=>({...preferences(ses),additionalArguments:['--signflow-mascot']}),
+    active:()=>!!bar?.dive&&!bar.diveComplete,
+    start:()=>{
+      if(bar?.dive&&!bar.diveComplete)return pickTarget()
+      if(!startDive()&&!bar&&!editorCapturing)show()
+    }
+  })
+  return mascot
+}
+function syncMascot(){
+  if(!mascot)return
+  if(!quitting&&localProxy&&!restartPending&&autoSign()&&mascotEnabled())mascot.show()
+  else mascot.hide()
+}
+function releaseConfirm(item){
+  if(item?.confirmKey){
+    globalShortcut.unregister('Ctrl+Alt+Enter')
+    item.confirmKey=false
+  }
+}
+function divePhase(event,phase){
+  if(!barEvent(event)||!bar.dive||bar.canceled||!bar.ready)return
+  // Use fixed status captions, validated model answers and tool labels.
+  // Avoid forwarding the raw transcript or an approved search query.
+  switch(phase){
+    case 'signing':mascot?.say('Sign now. Click me when you’re done.','signing');break
+    case 'finishing':if(!bar.planning)mascot?.say('Translating your signs…','working');break
+    case 'inserting':mascot?.say('Opening…','working');break
+    case 'review':mascot?.say(bar.reply||'Check the signing bar before I continue.','review');break
+    case 'error':mascot?.say(bar.reply||'I couldn’t finish. See the signing bar.','error');break
+    case 'done':if(bar.diveComplete)mascot?.say(bar.caption||'Sent to Windows.','done');break
+  }
+}
+const diveKey='Ctrl+Alt+Space'
+let diveRegistered=false
+// The token can only resolve a single built-in destination and browser.
+// It holds no transcript. Searches, multi-step requests and failures clear it.
+let previousDive,forgetDive
+function rememberDive(step){
+  clearTimeout(forgetDive)
+  previousDive=step&&require('./dive.cjs').contextFor(step)
+  if(previousDive)forgetDive=setTimeout(()=>{previousDive=undefined},60000).unref()
+}
+const diveModes=['command','google','maps','youtube','gmail']
+function startDive(mode='command') {
+  if(!diveModes.includes(mode)||editorCapturing||quitting||inserting||restartPending)return false
+  if(bar?.dismissed||bar?.diveComplete)disposeBar(bar)
+  if(bar||!localProxy||!autoSign())return false
+  reset()
+  watchEscape()
+  const opened=!!openBar(undefined,mode)
+  if(opened)mascot?.say('Getting the camera ready…','waiting')
+  return opened
+}
+// Only a dedicated command session can produce a launch. Never accept URLs,
+// executable paths or steps from the renderer. Consume each plan at most once.
+async function divePlan(item,text){
+  if(!item.dive||!item.ready||!item.finishRequested||item.diveRan||!item.win.isVisible()||quitting)return null
+  releaseConfirm(item)
+  item.plan=item.reply=undefined
+  item.planning?.abort()
+  if(typeof text!=='string'||text.length>384||!text.trim())return null
+  const {interpret,plan,visualFor}=require('./dive.cjs')
+  const task=item.planning=new AbortController()
+  const context=item.dive==='command'?previousDive:undefined
+  const current=()=>!task.signal.aborted&&bar===item&&!item.canceled&&!quitting&&item.win.isVisible()
+  mascot?.say('Thinking…','working')
+  try{
+    const value=await interpret(text,item.dive,context,task.signal)
+    if(!current())return null
+    const action=plan(value,item.dive,text)
+    if(!action)return null
+    if(action.message){
+      item.reply=action.message
+      mascot?.say(item.reply,'review')
+      return action
+    }
+    // Context may have resolved a reference in ways the signer didn't intend.
+    if(context)action.review=true
+    const visual=visualFor(action.steps[0])
+    let snapshot
+    if(visual?.kind==='click'){
+      snapshot=await require('./ink.cjs').locate(visual.control,task.signal)
+      await drawingSurface().show(visual,snapshot,task.signal)
+    }
+    if(!current())return null
+    const id=require('node:crypto').randomUUID()
+    item.plan={action,id,visual,snapshot}
+    if(snapshot){
+      try{
+        item.confirmKey=globalShortcut.register('Ctrl+Alt+Enter',()=>{
+          if(bar===item&&item.expanded&&!item.canceled&&item.plan?.id===id)
+            item.win.webContents.send('signflow:confirm-click')
+        })
+      }catch{ /* Use the review button. */ }
+    }
+    if(action.review)mascot?.say('Review the action in the signing bar.','review')
+    return {id,labels:action.steps.map(step=>step.label),review:action.review,
+      ...(snapshot?{click:true,confirmKey:!!item.confirmKey}:{})}
+  }catch(error){
+    if(!current())return null
+    item.reply=error?.code==='missing_control'?'I couldn’t identify one matching control in the active window.':
+      error?.code==='unconfigured'?'Flow Dive needs its owner to connect OpenAI. Dictation is still available.':
+      error?.code==='limit'?'The Flow Dive usage limit was reached. Dictation is still available.':
+      'I couldn’t reach the Flow Dive model. No action ran.'
+    mascot?.say(item.reply,'review')
+    return {message:item.reply}
+  }
+}
+async function diveRun(item,id){
+  const saved=item.plan
+  if(!item.dive||!item.finishRequested||!saved||saved.id!==id||item.diveRan||
+    !item.win.isVisible()||quitting||saved.action.review&&!item.expanded)throw Error('Unavailable')
+  releaseConfirm(item)
+  rememberDive()
+  item.diveRan=true
+  item.plan=undefined
+  let count=0
+  try{
+    for(const step of saved.action.steps){
+      if(bar!==item||quitting||item.canceled||!item.win.isVisible())break
+      if(saved.visual){
+        const v=saved.visual, signal=item.planning.signal
+        if(v.kind==='click'){
+          ink?.clear()
+          // Wait for the transparent overlay to leave hit testing.
+          await new Promise(done=>setTimeout(done,80))
+          signal.throwIfAborted()
+          await require('./ink.cjs').locate(v.control,signal,saved.snapshot)
+          item.win.setFocusable(false)
+        }else{
+          const snapshot=v.kind==='mark'?await require('./ink.cjs').locate(v.control,signal):undefined
+          await drawingSurface().show(v,snapshot,signal)
+        }
+      }else await require('./dive.cjs').launch(step)
+      count++
+    }
+    if(bar===item&&!item.canceled&&count===1&&saved.action.steps.length===1)
+      rememberDive(saved.action.steps[0])
+    if(count===saved.action.steps.length){
+      const labels=saved.action.steps.map(step=>step.label)
+      const v=saved.visual
+      item.caption=v?.kind==='mark'?'Here’s '+v.control+'.':v?.kind==='draw'?'Here’s my sketch of '+v.subject+'.':
+        v?.kind==='click'?'Clicked '+v.control+'.':labels.some(s=>s.startsWith('Search '))?'Opening your search.':
+        'Opening '+labels.map(s=>s.replace(/^Open /,'')).join(', ')+'.'
+    }
+    return {count}
+  }catch(error){
+    const messages={missing_control:'I couldn’t verify a matching control. Check the active window.',
+      browser_missing:'That browser isn’t installed. Try again without naming a browser.',
+      app_missing:'That app wasn’t found on this PC.'}
+    item.reply=messages[error?.code]||'Windows couldn’t complete the action.'
+    return {count,error:item.reply}
+  }finally{item.diveComplete=true}
+}
+function openBar(target,dive) {
   if (bar||quitting||inserting||editorCapturing) return reset()
   const {screen}=require('electron')
   const area=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
@@ -304,6 +484,7 @@ function openBar(target) {
   try { bar=item=item||createBar(area) }
   catch { reset(); return }
   const win=item.win
+  item.dive=dive
   item.target=target
   target?.found.then(field=>{
     if(!field||bar!==item||item.canceled||capture!==target)return
@@ -345,14 +526,17 @@ function createBar(area) {
   win.on('close',e=>{if(!quitting&&bar===item){e.preventDefault();cancelBar()}})
   win.on('closed',()=>{
     item.lifetime.abort()
+    item.planning?.abort()
+    releaseConfirm(item)
     if(standby===item)discardStandby()
-    if(bar===item){disarm(item);clearTimeout(item.timeout);bar=undefined;reset()}
+    if(bar===item){disarm(item);clearTimeout(item.timeout);bar=undefined;if(item.dive)mascot?.say('','idle');reset()}
   })
   // Only the expanded review card can take focus. Compact-mode destination
   // changes are checked by the native helper.
   win.on('blur',()=>{if(bar===item&&item.expanded&&!item.recovery&&!inserting)reset()})
   const failed=()=>{
     item.failed=true
+    releaseConfirm(item)
     if(standby===item)discardStandby()
     else if(bar===item)disposeBar(item)
   }
@@ -375,7 +559,7 @@ async function destination(item,action) {
       item.finishRequested=true
       reset()
       item.field=undefined
-      item.target=captureTarget()
+      if(!item.dive)item.target=captureTarget()
     }
   }else if(action!==undefined||item.finishRequested)return ''
   const target=item.target
@@ -422,7 +606,7 @@ function configureBar(){
     item.win.webContents.invalidate()
     item.dismissSeconds=dismissSeconds()
     item.preview=preview()?'always':'off'
-    return {label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
+    return {...(item.dive?{dive:item.dive}:{}),label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
   })
   handle('sounds',()=>sounds())
   handle('preview',(item,action)=>{
@@ -431,6 +615,9 @@ function configureBar(){
     return item.preview==='off'
   })
   handle('destination',destination)
+  ipcMain.on('signflow:bar-dive-phase',divePhase)
+  handle('dive-plan',divePlan)
+  handle('dive-run',diveRun)
   handle('resize',(item,size)=>{
     const bounds=barBounds(item.area,size?.width,size?.height)
     if(!item.ready||!bounds)return
@@ -444,6 +631,10 @@ function configureBar(){
     if (!expanded) disarm(item)
     // A local take expands only after completion or failure (e.g. denied camera).
     else if(localProxy)item.lifetime.abort()
+    // A command receipt must not steal focus back from the app it opened.
+    // Review a click without moving focus away from its target. The
+    // read-only card has a pointer button and a temporary keyboard command.
+    if(expanded&&(item.diveRan||item.plan?.snapshot))return
     item.win.setFocusable(expanded)
     if(expanded){item.reviewed=true;item.win.focus()}
   })
@@ -454,7 +645,7 @@ function configureBar(){
     // A simultaneous recovery gesture must not authorize the original
     // review button to write to the new field, or leave a stale grant.
     pending(item,false)
-    if(item.recovery||capture!==item.target)return false
+    if(item.dive||item.recovery||capture!==item.target)return false
     return insert(text,item.win)
   })
   ipcMain.on('signflow:bar-close',e=>{if(barEvent(e))disposeBar(bar,bar.editor)})
@@ -469,7 +660,7 @@ function preferences(ses,quick=false) {
 
 function pickTarget() {
   if (inserting||quitting) return
-  if (bar?.dismissed) disposeBar(bar)
+  if (bar?.dismissed||bar?.diveComplete) disposeBar(bar)
   if (bar) {
     if (!bar.ready) return cancelBar()
     // Only the renderer knows whether a repeat means Finish or Cancel.
@@ -543,14 +734,14 @@ async function insert(text,owner=panel,recovery=false) {
   return success
 }
 
-function configureSession(ses,window,allowVideo=()=>true) {
+function configureSession(ses,window,allowVideo=()=>true,serviceAccess=true) {
   const assets = new Map([
     ['/index.html','text/html; charset=utf-8'], ['/app.js','text/javascript; charset=utf-8'],
     ['/framing.js','text/javascript; charset=utf-8'], ['/style.css','text/css'], ['/inter.woff2','font/woff2'], ['/icon.ico','image/x-icon']
   ])
   ses.protocol.handle('app', request => {
     const url = new URL(request.url)
-    if (localProxy && request.method === 'POST') {
+    if (serviceAccess && localProxy && request.method === 'POST') {
       const win=window()
       const visible=win&&!win.isDestroyed()&&win.webContents.getURL()===page&&win.isVisible()
       // A closed renderer may still release its lease. Standby has no
@@ -610,6 +801,7 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
     const result=profile.setup(input)
     if(result==='saved'){
       restartPending=true
+      syncMascot()
       setupFailed=false
       // Stop accepting new starts immediately, including if restart is deferred.
       service?.stop()
@@ -622,6 +814,13 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
     app.relaunch({args:[]})
     app.quit()
   })
+  handle('dive-mascot',value=>{
+    const enabled=mascotEnabled(value)
+    if(typeof value==='boolean')syncMascot()
+    return enabled
+  })
+  handle('dive-key',()=>diveRegistered)
+  handle('dive-start',mode=>panel.isVisible()&&panel.isFocused()&&startDive(mode))
   handle('sounds',sounds)
   handle('dismiss-seconds',dismissSeconds)
   handle('preview',preview)
@@ -630,8 +829,9 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
   handle('effective-model',()=>effectiveModel)
   handle('auto-sign',value=>{
     const enabled=autoSign(value)
-    if(!enabled)discardStandby()
+    if(!enabled){rememberDive();discardStandby()}
     else if(localProxy&&value===true)prepareBar()
+    if(typeof value==='boolean')syncMascot()
     return enabled
   })
   handle('target', () => {
@@ -648,14 +848,17 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
   })
 
   if(localProxy)prepareBar()
-  return {panel, page, openBar, pickTarget, prepareBar}
+  return {panel, page, openBar, pickTarget, prepareBar, startDive}
 }
 
 function activate() {
+  initMascot()
+  syncMascot()
   tray = new Tray(icon)
   tray.setToolTip('SignFlow · Shortcut unavailable')
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Show SignFlow', click: show },
+    { label: 'Flow Dive', click: () => { if(!startDive()&&!bar)show() } },
     { label: 'Hide', click: () => { cancelBar(); reset(); panel.hide() } },
     { type: 'separator' },
     { label: 'Quit SignFlow', click: () => app.quit() }
@@ -665,5 +868,11 @@ function activate() {
   let saved = doubleCaps
   try { saved = shortcutName(readFileSync(pref, 'utf8')) || saved } catch {}
   void shortcuts.register(saved)
+  try{
+    diveRegistered=globalShortcut.register(diveKey,()=>{
+      if(bar?.dive&&!bar.diveComplete)pickTarget()
+      else if(!startDive()&&!bar&&!editorCapturing)show()
+    })
+  }catch{ /* The editor button is available when the shortcut is taken. */ }
 }
-module.exports = {start, configure}
+module.exports = {start, configure, initMascot}

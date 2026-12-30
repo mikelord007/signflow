@@ -1,3 +1,16 @@
+export type InkScene={kind:'draw',subject:string,strokes:number[][][]} |
+  {kind:'mark'|'click',control:string,style:'circle'|'arrow',rect:{x:number,y:number,width:number,height:number}}
+export type MascotStatus={text:string,state:'idle'|'waiting'|'signing'|'working'|'done'|'error'|'review',
+  side:'left'|'right',offsetY?:number}
+type MascotBridge={
+  ready:()=>Promise<MascotStatus>
+  onUpdate:(fn:(value:MascotStatus)=>void)=>()=>void
+  move:(phase:'begin'|'move'|'end')=>void
+  press:()=>void
+  hide:()=>void
+}
+export type DiveMode='command'|'google'|'maps'|'youtube'|'gmail'
+export type DivePlan={id:string,labels:string[],review:boolean,click?:boolean,confirmKey?:boolean}
 export type CaretState='off'|'available'|'lost'|'waiting'|'ready'|'canceled'
 export type Platform={
   caret?:{
@@ -6,6 +19,9 @@ export type Platform={
     place:()=>void
     cancel:()=>void
   }
+  diveStart?:(mode:DiveMode)=>Promise<boolean>,
+  diveMascot?:(value?:boolean)=>Promise<boolean>,
+  diveKey?:()=>Promise<boolean>,
   autoSign?:(value?:boolean)=>Promise<boolean>,
   preview?:(enabled?:boolean)=>Promise<boolean>,
   autoFrame?:(enabled?:boolean)=>Promise<boolean>,
@@ -25,11 +41,14 @@ export type Platform={
   shortcut?:(keys:string)=>Promise<boolean>,currentShortcut?:()=>Promise<string>,onTarget?:(cb:()=>void)=>void,
   onChange?:(cb:()=>void)=>()=>void
 }
-declare global {interface Window {platform?:Platform,quickBar?:QuickBarBridge}}
+declare global {interface Window {platform?:Platform,quickBar?:QuickBarBridge,mascot?:MascotBridge,ink?:{ready:()=>Promise<InkScene>}}}
 
 type QuickBarBridge={
   localLive:boolean
-  ready:()=>Promise<{label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off',autoFrame?:boolean}>
+  divePhase?:(value:string)=>void
+  divePlan:(text:string)=>Promise<DivePlan|{message:string}|null>
+  diveRun:(id:string)=>Promise<{count:number,error?:string}>
+  ready:()=>Promise<{dive?:DiveMode,label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off',autoFrame?:boolean}>
   preview:(action:'hide')=>Promise<boolean>
   dismiss:()=>Promise<boolean>
   sounds:()=>Promise<boolean>
@@ -42,6 +61,7 @@ type QuickBarBridge={
   close:()=>void
   editor:()=>void
   onCancel:(callback:()=>void)=>()=>void
+  onConfirmClick?:(callback:()=>void)=>()=>void
   onRepeat:(callback:()=>void)=>()=>void
 }
 

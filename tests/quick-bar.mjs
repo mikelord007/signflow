@@ -1,6 +1,7 @@
 // Offline Windows bar renderer checks. Only this temporary bundle substitutes
 // the recognition client. The camera is a canvas, and the field is an array.
 import {aslSample} from './asl-sample.mjs'
+import divePlanner from '../apps/desktop/dive.cjs'
 import assert from 'node:assert/strict'
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {resolve} from 'node:path'
@@ -34,11 +35,11 @@ async function fixture(){
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-function install({preview,autoFrame,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
+function install({dive,holdPlanAt,holdRun,runResult,preview,autoFrame,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
   if(panel)window.platform={localLive}
   window.focusedField=label
   let captured=''
-  const calls=window.calls={framing:[],lookups:[],fields:[],preview:[],parks:0,checks:0,starts:0,stops:0,cues:[],insert:[],recover:[],pending:[],copy:[],close:0,editor:0,unexpected:[]}
+  const calls=window.calls={plans:[],runs:[],framing:[],lookups:[],fields:[],preview:[],parks:0,checks:0,starts:0,stops:0,cues:[],insert:[],recover:[],pending:[],copy:[],close:0,editor:0,unexpected:[]}
   Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{
     calls.copy.push(text)
     if(holdCopy)await new Promise(resolve=>{window.finishCopy=resolve})
@@ -70,8 +71,25 @@ function install({preview,autoFrame,savePreview=true,holdFrames,dismissSeconds,p
       }
     }
   }
+  const planSizes=new Map()
   window.quickBar={
-    localLive,sounds:async()=>sounds,ready:async()=>({label:holdTarget?'':label,autoStart,dismissSeconds,preview,autoFrame}),resize:window.fit,
+    localLive,sounds:async()=>sounds,ready:async()=>({dive,label:holdTarget?'':label,autoStart,dismissSeconds,preview,autoFrame}),resize:window.fit,
+    onConfirmClick:callback=>{window.confirmButton=callback;return ()=>{delete window.confirmButton}},
+    divePlan:async value=>{
+      const seq=calls.plans.push(value)
+      const action=await window.planForDive(value)
+      if(seq===holdPlanAt)await new Promise(done=>{window.releasePlan=done})
+      if(!action||action.message)return action
+      const id='plan-'+seq
+      planSizes.set(id,action.labels.length)
+      return {id,...action}
+    },
+    diveRun:async id=>{
+      calls.runs.push(id)
+      if(!planSizes.has(id))throw Error('Unknown plan')
+      if(holdRun)await new Promise(done=>{window.releaseRun=done})
+      return runResult??{count:planSizes.get(id)}
+    },
     preview:async action=>{calls.preview.push(action);return savePreview},
     dismiss:async()=>{calls.parks++;return park},
     destination:async when=>{
@@ -181,6 +199,19 @@ async function open(options={}){
   page.on('pageerror',e=>errors.push(e.name))
   await page.route('**/*',route=>{errors.push('network');return route.abort()})
   await page.exposeFunction('fit',(width,height)=>page.setViewportSize({width,height}))
+  if(options.dive)await page.exposeFunction('planForDive',text=>{
+    // Only substitute the model response. Keep the shipping validator.
+    const responses=new Map([
+      ['Go to Chrome, open Gmail.',{kind:'open',destinations:['Gmail'],browser:'Chrome'}],
+      ['Find coffee shops on Google Maps',{kind:'search',engine:'maps',query:'coffee shops',browser:''}],
+      ['Open Notepad and Calculator',{kind:'open',destinations:['Notepad','Calculator'],browser:''}],
+      ['What can I do?',{kind:'answer',message:'Try asking for a drawing.'}],
+      ['Choose settings',{kind:'click',control:'Settings',style:'circle'}]
+    ])
+    const response=options.dive==='command'?responses.get(text):{kind:'search',engine:options.dive,query:text,browser:''}
+    const action=divePlanner.plan(response,options.dive,text)
+    return action?.steps?{labels:action.steps.map(step=>step.label),review:action.review,click:response?.kind==='click',confirmKey:true}:action
+  })
   if(options.clock){
     const time=Date.now()
     await page.clock.install({time})
@@ -257,7 +288,168 @@ async function idle(ms,parks=0,closed=0){
   assert.equal(log.parks,parks)
   assert.equal(log.close,closed)
 }
+async function diveChecks(){
+  const command='Go to Chrome, open Gmail.'
+  const finishDive='Finish signing a Flow Dive command'
+  const instruction=()=>page.getByRole('textbox',{name:'Flow Dive instruction'})
+  const receive=value=>page.evaluate(text=>camera.final(text),value)
+  const start=async(options={})=>{
+    await open({dive:'command',...options})
+    await page.locator('.quickBar[data-dive][data-phase=signing]').waitFor()
+    assert(await button(finishDive).isEnabled())
+    assert.equal((await calls()).lookups.length,0)
+  }
+  const check=async(plans,runs=[])=>{
+    const log=await calls()
+    assert.deepEqual(log.plans,plans)
+    assert.deepEqual(log.runs,runs)
+    for(const key of ['insert','fields','pending','recover','copy','unexpected'])assert.deepEqual(log[key],[],key)
+    assert.equal(log.parks,0)
+    await cameraOff()
+  }
+
+  // Instructions signed during ordinary dictation are still ordinary text.
+  await open()
+  await compact()
+  await click(finish)
+  await receive(command)
+  await page.waitForFunction(()=>calls.close===1)
+  assert.deepEqual((await calls()).insert,[command])
+  assert.deepEqual((await calls()).plans,[])
+  assert.deepEqual((await calls()).runs,[])
+
+  // Only an explicit Finish authorizes a final. Ignore partial transcripts,
+  // repeated shortcuts, duplicate finals and cancellation during planning.
+  await start({holdRun:true})
+  await page.evaluate(text=>camera.hooks.delta(text,'sample'),command)
+  assert.deepEqual((await calls()).plans,[])
+  await page.evaluate(()=>{window.repeat();window.repeat()})
+  await receive(command)
+  await page.getByText('Opening…').waitFor()
+  await page.evaluate(()=>{window.repeat();camera.final('Open Notepad')})
+  assert.equal((await calls()).stops,1)
+  await check([command],['plan-1'])
+  await page.evaluate(()=>window.releaseRun())
+  await page.getByText('Open Gmail in Chrome').waitFor()
+  await page.evaluate(()=>window.repeat())
+  assert.equal((await calls()).close,1)
+  await check([command],['plan-1'])
+
+  await start()
+  await receive(command)
+  await page.getByText(/No command ran/).waitFor()
+  await check([])
+
+  await start()
+  await page.evaluate(text=>{camera.hooks.delta(text,'sample');window.dismiss();camera.final(text)},command)
+  await page.waitForFunction(()=>calls.close===1)
+  await check([])
+
+  await start({holdPlanAt:1})
+  await click(finishDive)
+  await receive(command)
+  await page.waitForFunction(()=>!!window.releasePlan)
+  await page.evaluate(()=>{window.dismiss();window.releasePlan();camera.final('Open Notepad')})
+  await page.waitForFunction(()=>calls.close===1)
+  await check([command])
+
+  // An incomplete provider result and a search both require review. A stale
+  // destination shortcut must never turn a command into typed text.
+  await start()
+  await click(finishDive)
+  await page.evaluate(text=>camera.hooks.final(text,'sample',undefined,undefined,'Missing words.'),command)
+  await button('Run').waitFor()
+  await page.evaluate(()=>{window.retarget();window.repeat()})
+  await check([command])
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(()=>calls.close===1)
+  await check([command])
+
+  const query='Find coffee shops on Google Maps'
+  await start({clock:true,dismissSeconds:5})
+  await page.evaluate(()=>window.repeat())
+  await receive(query)
+  await button('Run').waitFor()
+  await idle(6000)
+  await check([query])
+  await button('Run').evaluate(b=>b.click())
+  await page.locator('.diveReceipt').waitFor()
+  await border(0)
+  await idle(4999)
+  await idle(1,0,1)
+  await check([query],['plan-1'])
+
+  await start({dive:'youtube',holdPlanAt:2})
+  await page.getByText('YouTube',{exact:true}).waitFor()
+  await click(finishDive)
+  await receive(command)
+  await button('Run').waitFor()
+  assert.equal(await instruction().inputValue(),command)
+  assert.equal(await page.locator('.diveReview li').innerText(),'Search YouTube for “'+command+'”')
+  assert.equal(await button('Copy text').count(),0)
+  await border(null)
+  await check([command])
+  await instruction().fill('old search')
+  assert.equal(await button('Run').count(),0)
+  await click('Check command')
+  await page.waitForFunction(()=>!!window.releasePlan)
+  await instruction().fill('beginner ASL')
+  await click('Check command')
+  await button('Run').waitFor()
+  await page.evaluate(()=>window.releasePlan())
+  assert.equal(await page.locator('.diveReview li').innerText(),'Search YouTube for “beginner ASL”')
+  await button('Run').evaluate(b=>{b.click();b.click()})
+  await page.locator('.diveReceipt').waitFor()
+  await check([command,'old search','beginner ASL'],['plan-3'])
+
+  await start()
+  await click(finishDive)
+  await receive('Choose settings')
+  await button('Run').waitFor()
+  assert.equal(await page.locator('.diveReview li').innerText(),'Click Settings')
+  await check(['Choose settings'])
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(()=>calls.close===1)
+  await check(['Choose settings'])
+
+  await start()
+  await click(finishDive)
+  await receive('Choose settings')
+  await button('Run').waitFor()
+  assert.equal(await instruction().count(),0)
+  await page.waitForFunction(()=>!!window.confirmButton)
+  await page.evaluate(()=>{window.confirmButton();window.confirmButton()})
+  await page.locator('.diveReceipt').waitFor()
+  await check(['Choose settings'],['plan-1'])
+
+  await start({clock:true,dismissSeconds:5})
+  await click(finishDive)
+  await receive('What can I do?')
+  await page.getByText('Try asking for a drawing.').waitFor()
+  assert.equal(await button('Run').count(),0)
+  await check(['What can I do?'])
+  await idle(5000,0,1)
+
+  // An unknown instruction stays editable. A corrected command needs a
+  // separate Run, and a partially completed run lists only actual handoffs.
+  await start({runResult:{count:1,error:'Calculator wasn’t found.'}})
+  await click(finishDive)
+  await receive('Do not open Gmail')
+  await button('Check command').waitFor()
+  await check(['Do not open Gmail'])
+  await instruction().fill('Open Notepad and Calculator')
+  await click('Check command')
+  await button('Run').waitFor()
+  assert.deepEqual(await page.locator('.diveReview li').allInnerTexts(),['Open Notepad','Open Calculator'])
+  await check(['Do not open Gmail','Open Notepad and Calculator'])
+  await click('Run')
+  await page.getByText('Calculator wasn’t found.').waitFor()
+  assert.deepEqual(await page.locator('.diveReceipt span').allInnerTexts(),['Open Notepad'])
+  await check(['Do not open Gmail','Open Notepad and Calculator'],['plan-2'])
+}
 try{
+  await diveChecks()
+  console.log('Flow Dive renderer verified command isolation, cancellation, review, edits, stale plans and one handoff.')
   const hidePreview='Hide camera preview'
   // Missing preference has the same behavior as explicitly enabled.
   // Neither receiving a video frame nor finishing a take changes it.

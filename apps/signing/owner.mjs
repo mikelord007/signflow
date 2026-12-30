@@ -13,12 +13,26 @@ const cli=join(cwd,'node_modules','wrangler','bin','wrangler.js')
 const env={...process.env,WRANGLER_SEND_METRICS:'false',WRANGLER_WRITE_LOGS:'false',
   WRANGLER_HIDE_BANNER:'true',WRANGLER_LOG_SANITIZE:'true',CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV:'false'}
 for(const name of Object.keys(env)){
-  if(/^(SIGNFLOW_|SIGN_SPEAK_|CLOUDFLARE_API_|CF_API_|WRANGLER_API_|NODE_OPTIONS$)/i.test(name))delete env[name]
+  if(/^(SIGNFLOW_|SIGN_SPEAK_|OPENAI_|FLOW_DIVE_|CLOUDFLARE_API_|CF_API_|WRANGLER_API_|WRANGLER_OUTPUT_|NODE_OPTIONS$|NODE_DEBUG$)/i.test(name))delete env[name]
 }
 
 async function ask(message){
   const rl=createInterface({input:process.stdin,output:process.stdout})
   try{return (await rl.question(message+' ')).trim()}finally{rl.close()}
+}
+
+// A terminal interface disables native echo. Deliberately supply no
+// readline output stream and keep no history, including on cancellation.
+export async function readProjectKey(input=process.stdin,output=process.stdout){
+  if(!input.isTTY||!output.isTTY||typeof input.setRawMode!=='function')throw Error()
+  const rl=createInterface({input,terminal:true,historySize:0})
+  rl.once('SIGINT',()=>rl.close())
+  try{
+    if(!input.isRaw)throw Error()
+    output.write('Paste the OpenAI project API key here and press Enter. Input is hidden. ')
+    for await(const line of rl)return line.trim()
+    return ''
+  }finally{rl.close();output.write('\n')}
 }
 
 export function secrets(contents,takes){
@@ -49,10 +63,11 @@ function findSettings(){
   const file=join(result.stdout.trim(),'.env')
   if(existsSync(file))return file
 }
-export async function ready(url,request=fetch,models=false){
+export async function ready(url,request=fetch,models=false,dive=false){
   const result=await request(url+'/desktop/status',{method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
     headers:{Origin:'app://signflow','X-SignFlow-Client':randomUUID()}})
   if(result.status!==200||(await result.json()).remaining!==null)return false
+  if(dive&&result.headers.get('X-SignFlow-Dive')!=='1')return false
   if(!models)return true
   const names=result.headers.get('X-SignFlow-Models')?.split(',').map(value=>value.trim())
   return names?.length===4&&['glimpse','glance','view','gaze'].every(name=>names.includes('iris.5.'+name))
@@ -63,7 +78,9 @@ class UpdateError extends Error{}
 
 // Only the existing owner's account may receive this update. The public
 // health check alone cannot prove that Wrangler controls that subdomain.
-export async function updateModels({run=wrangler,request=fetch,sleep=delay}={}){
+export function updateModels(options){return updateExisting(options,false)}
+export function connectDive(options){return updateExisting(options,true)}
+async function updateExisting({run=wrangler,request=fetch,sleep=delay,prompt=ask,readKey=readProjectKey}={},dive){
   let failure='Sign in to Cloudflare with the account that owns '+existing+'.'
   const read=(args,settings=env)=>JSON.parse(run(args,{env:settings,encoding:'utf8',
     stdio:['ignore','pipe','ignore'],timeout:30000}))
@@ -111,15 +128,39 @@ export async function updateModels({run=wrangler,request=fetch,sleep=delay}={}){
       bindings.some(b=>b!==ledger&&!['secret_text','secret_key','plain_text','json'].includes(b.type)))throw Error()
     failure='The existing signing service is not ready. No deployment was attempted.'
     if(!await ready(existing,request))throw Error()
+    let packet
+    if(dive){
+      failure='Enter a positive whole number of up to nine digits. Nothing was deployed.'
+      const limit=await prompt('Enter the lifetime maximum for Flow Dive requests across all installations (suggested 250).')
+      if(!limit)return
+      if(!/^[1-9]\d{0,8}$/.test(limit))throw Error()
+      failure='Use a local terminal and a valid OpenAI project API key. Nothing was deployed.'
+      const key=await readKey()
+      if(!key)return
+      if(!/^sk-proj-[A-Za-z0-9_-]{20,480}$/.test(key))throw Error()
+      packet={OPENAI_FLOW_DIVE_KEY:key,FLOW_DIVE_LIMIT:limit}
+      if(await prompt('Type DEPLOY to store the key and lifetime limit of '+limit+' in Cloudflare, or press Enter to cancel.')!=='DEPLOY')return
+    }
     failure='Cloudflare deployment could not be confirmed. Check the deployment history for '+existing+'.'
     const report=join(cwd,'deploy-'+randomUUID()+'.log')
     try{
       run(['deploy',...target,'--keep-vars'],{env:{...settings,WRANGLER_OUTPUT_FILE_PATH:report}})
       if(workerAddress(readFileSync(report,'utf8'))!==existing)throw Error()
     }finally{rmSync(report,{force:true})}
-    failure='Cloudflare accepted the deployment but the four models could not be verified. Check '+existing+' in Workers & Pages.'
+    if(dive){
+      failure='The Worker was updated, but the Flow Dive secrets could not be confirmed. Check its settings in Cloudflare.'
+      // Wrangler sends only these two settings as a merge patch. No
+      // credentials in command arguments, environment, output or files.
+      run(['secret','bulk',...target],{env:settings,input:JSON.stringify(packet)+'\n',
+        stdio:['pipe','ignore','ignore'],timeout:60000})
+      const after=read(['secret','list','--format','json',...target],settings)
+      const names=new Set(after.map(item=>item.name))
+      if(![...list.map(item=>item.name),...Object.keys(packet)].every(name=>names.has(name)))throw Error()
+    }
+    failure=dive?'The Worker was updated, but Flow Dive and the signing models could not be verified. Check '+existing+' in Workers & Pages.':
+      'Cloudflare accepted the deployment but the four models could not be verified. Check '+existing+' in Workers & Pages.'
     for(let i=0;i<12;i++){
-      if(await ready(existing,request,true).catch(()=>false))return existing
+      if(await ready(existing,request,true,dive).catch(()=>false))return existing
       if(i<11)await sleep(3000)
     }
   }catch{ /* Keep private command output and API responses out of errors. */ }
@@ -153,6 +194,16 @@ function prepareWindows(){
 
 async function main(){
   prepareWindows()
+  if(process.argv[2]==='--connect-dive'){
+    console.log('Checking access to '+existing+' before connecting Flow Dive.')
+    console.log('Anyone with this public address can use your OpenAI credits. Use a dedicated project with spending alerts.')
+    console.log('The limit counts attempts, including failed calls. Changing the limit does not reset usage.')
+    console.log('This replaces any existing Flow Dive key and allowance. Sign-Speak settings stay unchanged.')
+    if(await connectDive())
+      console.log('Cloudflare reports Flow Dive and all four signing models configured. No paid calls were made or API keys tested.')
+    else console.log('Canceled. Nothing was deployed and no new settings were sent.')
+    return
+  }
   if(process.argv[2]==='--update-models'){
     console.log('Checking access to '+existing+' and updating its models...')
     await updateModels()
