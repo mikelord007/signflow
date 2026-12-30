@@ -279,6 +279,43 @@ async function exercise(page,app){
     }
     await away.close()
   }
+
+  // Generated text is visible to UIA in a visually empty composer. Check
+  // both accessible roles, then reject protected prompts, non-editable
+  // lookalikes and actual child content with the same trailing break.
+  await page.addStyleTag({content:`
+    .ProseMirror p[data-placeholder]:has(>br.ProseMirror-trailingBreak:only-child)::before{
+      content:attr(data-placeholder);float:left;height:0;color:gray;pointer-events:none
+    }`})
+  if(app!=='electron'){
+    for(const id of composers){
+      assert(await attempt(id,null,'empty'),app+' '+id+' generated placeholder declined')
+      assert(await attempt(id,()=>page.locator('#other').focus(),'empty'),app+' '+id+' generated placeholder stale focus')
+    }
+    console.log(app+' generated placeholders replaced in both composer roles and stale focus rejected.')
+  }
+  const unsafe=await page.evaluate(()=>{
+    const blocked=[]
+    for(const [id,hint] of [['example-a','Password'],['example-b','To'],['example-c','Ask anything'],['example-d','Ask anything']]){
+      const field=document.createElement('div')
+      field.id=id
+      field.className='ProseMirror'
+      field.contentEditable=id==='example-c'?'false':'true'
+      field.tabIndex=0
+      field.innerHTML='<p><br class="ProseMirror-trailingBreak"></p>'
+      const p=field.firstElementChild
+      p.dataset.placeholder=hint
+      if(id==='example-d')p.insertAdjacentHTML('afterbegin','<a href="#fixture">Ask anything</a>')
+      document.querySelector('form').append(field)
+      if(id!=='example-d'&&getComputedStyle(p,'::before').content!==JSON.stringify(hint))
+        throw Error('Missing generated placeholder')
+      blocked.push(id)
+    }
+    return blocked
+  })
+  blocked.push(...unsafe)
+  for(const id of unsafe)assert.equal(await attempt(id,null,'empty'),false,app+' unsafe placeholder '+id)
+  console.log(app+' declined sensitive, recipient, non-editable and linked content lookalikes without writing.')
 }
 
 if(process.argv[3]==='chrome'){

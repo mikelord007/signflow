@@ -44,6 +44,10 @@ jobs:
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: node tests/windows-chromium.mjs .work/desktop-test/stage/resources/app/SignFlowTarget.exe
+      - name: Check double Caps after returning to an Edge tab
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: node tests/windows-tab-return.mjs msedge
       - name: Verify a single insertion into a fresh Notepad document
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
@@ -65,10 +69,10 @@ jobs:
       - name: Store only the private setup and checksum
         uses: actions/upload-artifact@v6
         with:
-          name: SignFlow-0.5.9-Windows
+          name: SignFlow-0.5.10-Windows
           path: |
-            release/SignFlow-0.5.9-Setup.exe
-            release/SignFlow-0.5.9-Setup.exe.sha256
+            release/SignFlow-0.5.10-Setup.exe
+            release/SignFlow-0.5.10-Setup.exe.sha256
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -82,7 +86,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v6
         with:
-          name: SignFlow-0.5.9-Windows
+          name: SignFlow-0.5.10-Windows
           path: release
       - name: Install the same setup on ARM64 and test both bar activations
         env:
@@ -106,6 +110,10 @@ jobs:
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: ./tests/windows-comet.ps1
+      - name: Check double Caps after returning to a Comet tab
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: node tests/windows-tab-return.mjs "$env:ProgramFiles\Perplexity\Comet\Application\comet.exe"
   forms:
     if: github.event.repository.private
     runs-on: windows-2022
@@ -128,6 +136,10 @@ jobs:
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: node tests/windows-chromium.mjs .work/desktop-test/stage/resources/app/SignFlowTarget.exe chrome
+      - name: Check double Caps after returning to a Chrome tab
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: node tests/windows-tab-return.mjs chrome
   signing:
     if: github.event.repository.private
     runs-on: ubuntu-latest
@@ -191,7 +203,7 @@ jobs:
         if: matrix.os == 'windows-2022'
         uses: actions/upload-artifact@v6
         with:
-          name: SignFlow-0.5.9-Owner
-          path: release/SignFlow-0.5.9-Owner-Setup.zip
+          name: SignFlow-0.5.10-Owner
+          path: release/SignFlow-0.5.10-Owner-Setup.zip
           if-no-files-found: error
           retention-days: 14

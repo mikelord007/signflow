@@ -71,7 +71,7 @@ internal sealed class Target {
     bool rich;
     string title, value, name, automationId, labelName, labelId, placement;
     int[] identity, document;
-    string help, className, framework, controlClass;
+    string help, className, framework, controlClass, placeholder;
     bool address, unicode, search;
     static UIA.IUIAutomation client;
     UIA.IUIAutomationValuePattern setter; // Only for verified plain UIA edits.
@@ -180,17 +180,43 @@ internal sealed class Target {
     internal static bool EmptyMarker(string text) {
         return text=="\uFFFC" || text=="\u200B" || text=="\r" || text=="\n" || text=="\r\n";
     }
+    // Chromium includes CSS-generated prompts in accessible text. An empty
+    // ProseMirror paragraph still has one caret, just before its trailing break.
+    internal static bool EmptyPrompt(string hint,string full,int start,int end) {
+        return !String.IsNullOrWhiteSpace(hint) && hint.Length<=512 &&
+            !Regex.IsMatch(hint,@"[\p{Cc}\u2028\u2029\uFFFC\u200B]") &&
+            !Sensitive(hint) && !Recipient(hint) &&
+            full==hint+"\n" && start==hint.Length && end==start;
+    }
     // A single editable paragraph can appear as Group (no ARIA role) or
     // Edit (role=textbox). Older Chromium represents the paragraph as Text
     // and may expose its trailing layout space only through TextPattern.
-    static bool Paragraph(UIA.IUIAutomationElement first,out bool br) {
+    bool Paragraph(UIA.IUIAutomationElement first,out bool br) {
         br=false;
         if (first==null) return false;
         var walker=client.RawViewWalker;
         if (walker.GetNextSiblingElement(first)!=null) return false;
         var leaf=walker.GetFirstChildElement(first);
-        if (leaf==null || walker.GetNextSiblingElement(leaf)!=null ||
-            walker.GetFirstChildElement(leaf)!=null) return false;
+        if (leaf==null) return false;
+        var next=walker.GetNextSiblingElement(leaf);
+        if (next!=null) {
+            // Accept exactly a generated text wrapper followed by the editor's
+            // empty line break. Ordinary adjacent text and rich spans stay out.
+            if (first.CurrentControlType!=ControlType.Group.Id ||
+                !Regex.IsMatch(controlClass??"",@"(?:^|\s)ProseMirror(?:\s|$)") ||
+                leaf.CurrentControlType!=ControlType.Group.Id || !String.IsNullOrEmpty(leaf.CurrentClassName) ||
+                !String.IsNullOrEmpty(leaf.CurrentName) || leaf.CurrentIsKeyboardFocusable!=0 ||
+                next.CurrentControlType!=ControlType.Text.Id || next.CurrentClassName!="ProseMirror-trailingBreak" ||
+                next.CurrentName!="\n" || walker.GetNextSiblingElement(next)!=null ||
+                walker.GetFirstChildElement(next)!=null) return false;
+            var hint=walker.GetFirstChildElement(leaf);
+            if (hint==null || hint.CurrentControlType!=ControlType.Text.Id ||
+                walker.GetNextSiblingElement(hint)!=null || walker.GetFirstChildElement(hint)!=null) return false;
+            placeholder=hint.CurrentName;
+            br=true;
+            return !String.IsNullOrEmpty(placeholder);
+        }
+        if (walker.GetFirstChildElement(leaf)!=null) return false;
         if (first.CurrentControlType==ControlType.Group.Id && leaf.CurrentControlType==ControlType.Text.Id) {
             br=leaf.CurrentClassName=="ProseMirror-trailingBreak";
             return true;
@@ -207,7 +233,7 @@ internal sealed class Target {
         if (text==null) {
             // With no accessible range the only unambiguous insertion point
             // is the sole break in an otherwise empty, writable paragraph.
-            if (!paragraph || !br || raw!="\n") return false;
+            if (placeholder!=null || !paragraph || !br || raw!="\n") return false;
             value="";
             return true;
         }
@@ -219,6 +245,11 @@ internal sealed class Target {
         if (raw!=null && raw!=full && (!paragraph || full!=raw+" ")) return false;
         value=raw ?? full;
         if (full.Length>MaxField+1 || !ReadRange(text,full,full.Length-value.Length)) return false;
+        if (placeholder!=null) {
+            if (!EmptyPrompt(placeholder,full,start,end)) return false;
+            value="";
+            start=end=0;
+        }
         if (value=="\n" && start==0 && end==0) value="";
         return value.IndexOfAny(new[]{'\r','\n','\uFFFC','\u200B','\0'})<0;
     }
@@ -423,7 +454,7 @@ internal sealed class Target {
             identity.SequenceEqual(other.identity);
     }
     bool Unchanged(Target other) {
-        return SameElement(other) && value==other.value && start==other.start && end==other.end;
+        return SameElement(other) && placeholder==other.placeholder && value==other.value && start==other.start && end==other.end;
     }
     static bool AtBoundary(string value, int offset) {
         return offset==0 || offset==value.Length ||
@@ -536,11 +567,11 @@ internal sealed class Target {
         do {
             Thread.Sleep(35);
             if (!StillFocused(ownPid)) return false;
-            if (setter!=null) {
+            if (setter!=null && placeholder==null) {
                 if (setter.CurrentValue==expected) return true;
             } else {
                 var result=Read(ownPid);
-                if (SameElement(result) && result.value==expected) return true;
+                if (SameElement(result) && result.placeholder==null && result.value==expected) return true;
             }
         } while (clock.ElapsedMilliseconds<900);
         return false;

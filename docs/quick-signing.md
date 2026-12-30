@@ -1,4 +1,4 @@
-# SignFlow 0.5.9 · Quick signing on Windows
+# SignFlow 0.5.10 · Quick signing on Windows
 
 Launch **SignFlow** from Start. Double-tap **Caps Lock** or press **Ctrl+Shift+Space**. With live signing enabled and permitted, the camera starts even if there’s no active text box. To insert directly, put the caret in a field or select text before finishing. You can switch tabs or move to another app while signing.
 
@@ -29,6 +29,12 @@ Canceling also plays the lower tick. To mute all three cues, clear **Play sounds
 - Right-click the bar and choose **Open editor** to stop quick signing and use the editor. The compact controls respond to the pointer without taking keyboard focus from the current field. Review and Copy can take focus.
 - If you finished without a field, leave the translation open. Click the intended text box and press **Alt+Shift+Z**. SignFlow checks the new field and attempts a single insertion. Use **Copy text** if the shortcut is taken or the field can’t be verified. Closing the bar manually discards the pending text. An offline installation can use the editor. Connected Windows builds need no login or access code.
 
+### Returning to a chat tab
+
+You can switch tabs while the bar is green. Click the composer again and place the caret or select the text to replace. Finish with the shortcut or ✓. The app checks that destination again before making one edit. Moving to another field after Finish can prevent insertion.
+
+An empty ProseMirror editor can expose its placeholder as text to Windows. The helper checks the paragraph, line break, writable state and selection before inserting. If it cannot verify a destination, the bar says “SignFlow couldn’t confirm a text box.” The translation stays available for explicit recovery or Copy. Rich documents with multiple paragraphs, embedded content or missing selection information may still need Copy.
+
 ### Camera preview
 
 A small mirrored preview with rounded corners appears just above the bar on every take by default. **Hide** turns off this preview now and on future takes. Camera capture continues. The bar stays in place while the preview collapses into a confirmation. This is the only time the confirmation appears. A thin white line around its edge shrinks until the message disappears after five seconds by default. **×** on the bar cancels signing. Restore the preview under **Settings & privacy → Quick signing → Show my camera preview while signing**. The preview shares the existing camera stream. Older versions saved the same off setting on first use and on manual Hide. Upgrades preserve it, so some existing users will need to re-enable the preview once.
@@ -56,9 +62,9 @@ Double-tapping Caps Lock again or clicking ✓ captures the currently focused de
 
 Use the same installer on Windows 10 or 11 for Intel or AMD x64, ARM64, or 32-bit x86 Windows 10. It includes all three versions and installs only the one for your operating system. You do not need to choose a processor type. Setup requires a Windows account allowed to install unsigned desktop apps. Windows in S mode is unsupported.
 
-1. Download the private **SignFlow-0.5.9-Windows** artifact and extract it. Compare the checksum against both the independent release digest and the included checksum file.
+1. Download the private **SignFlow-0.5.10-Windows** artifact and extract it. Compare the checksum against both the independent release digest and the included checksum file.
    ```powershell
-   Get-FileHash .\SignFlow-0.5.9-Setup.exe -Algorithm SHA256
+   Get-FileHash .\SignFlow-0.5.10-Setup.exe -Algorithm SHA256
    ```
 2. Quit SignFlow from the tray if it is running. Install in the same Windows account and open **SignFlow** from Start. The installer updates both the client and signing service. Do not uninstall first.
 3. On a new PC, a connected installer needs no login or key. Only the owner configures the [shared service](shared-signing.md). See [first installation](onboarding.md#private-windows-live-preview). The installer includes its own Node runtime. No system Node installation or project directory is needed.
@@ -74,6 +80,8 @@ The private Windows workflow verifies all three runtime architectures and the po
 The form checks exercise the Windows helper against Chrome, Edge and Electron. Fixtures include subject, website, phone, search, collapsed autocomplete search, chat, comment and ordinary text fields alongside separate ProseMirror editors with and without a textbox role. They check edits, surrounding content and the absence of submission. Windows Forms checks cover single and multiline text boxes and RichTextBox replacement and Undo. These are local fixtures, so the checks do not claim support for every site or application.
 
 A separate private Windows job installs a hash-pinned Comet build on an isolated runner. It clicks a URL, clears the field and opens a new tab. The new-tab test uses the staged shell, both shortcut callbacks, a synthetic camera, local WebRTC and a mock translation. All three cases check the exact inserted text and absence of navigation. A new stable download requires reviewing the new WinGet digest and updating the version and SHA-256 in `tests/windows-comet.ps1`. This job runs separately from packaging.
+
+The tab-return checks use local ProseMirror pages in Chrome, Edge and Comet on isolated Windows machines. They use the Windows Caps Lock listener and key events, switch to a second tab, verify its foreground window and click back in the composer. They cover an empty placeholder, an editor recreated during the tab switch, a new caret and a selected word. They verify the resulting editor model, caret and surrounding text, an unchanged second tab and no submission. Recognition uses a local WebRTC peer. These tests use no signed-in ChatGPT account.
 
 ## Real ASL camera test
 

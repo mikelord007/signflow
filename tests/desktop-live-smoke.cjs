@@ -103,7 +103,8 @@ app.whenReady().then(async()=>{
   })
   const mode=process.env.SIGNFLOW_COMET_TEST
   const edge=mode==='edge-button'||mode==='edge-repeat'
-  const deliver=mode==='1'||edge
+  const caps=mode==='tab-caps'
+  const deliver=mode==='1'||edge||caps
   const {panel,openBar,pickTarget}=configure(broker)
   for(let i=0;i<2;i++){
     stage='preload '+(i+1)
@@ -117,7 +118,13 @@ app.whenReady().then(async()=>{
     stage='activation '+(i+1)
     const shown=once(bar,'show')
     const started=Date.now()
-    if(deliver)pickTarget()
+    if(caps){
+      const {createShortcuts}=require('./shortcuts.cjs')
+      const shortcuts=createShortcuts(require('electron').globalShortcut,pickTarget,()=>{})
+      assert(await shortcuts.register('Double Caps Lock'),'Could not start Caps listener')
+      app.once('will-quit',()=>shortcuts.close())
+      writeFileSync(path.join(app.getPath('userData'),'caps-ready'),'')
+    }else if(deliver)pickTarget()
     else assert.equal(openBar(),bar)
     await shown
     assert(!panel.isVisible()&&!bar.isFocused())
@@ -174,9 +181,9 @@ app.whenReady().then(async()=>{
     if(deliver){
       stage='initial browser destination'
       const initial=await wc.executeJavaScript('window.quickBar.destination()')
-      if(edge){
-        assert(/^msedge - text field - replace 4 characters$/i.test(initial),stage)
-        stage='Edge tab switch'
+      if(edge||caps){
+        if(edge)assert(/^msedge - text field - replace 4 characters$/i.test(initial),stage)
+        stage=caps?'Caps tab switch':'Edge tab switch'
         const profile=app.getPath('userData')
         writeFileSync(path.join(profile,'switch-tabs'),'')
         while(!existsSync(path.join(profile,'finish-now')))await wait(40)
@@ -186,10 +193,21 @@ app.whenReady().then(async()=>{
         assert(/^comet - address bar/i.test(initial),stage)
         await wait(2300)
       }
-      stage=edge?mode:'repeat shortcut to finish in Comet'
+      stage=edge||caps?mode:'repeat shortcut to finish in Comet'
       const hidden=once(bar,'hide')
       if(mode==='edge-button')await wc.executeJavaScript('document.querySelector(".quickFinish").click()')
-      else pickTarget()
+      else if(!caps)pickTarget()
+      if(caps){
+        // A five-second fallback dismissal also hides the window. Ensure
+        // it was real insertion, never review or shortcut recovery.
+        for(let i=0;i<160&&bar.isVisible();i++){
+          const phase=await wc.executeJavaScript("document.querySelector('.quickBar')?.dataset.phase")
+          if(phase==='review'||phase==='error')
+            throw Error('Unexpected '+phase+' after double Caps. Initial field '+(initial?'found':'missing'))
+          await wait(50)
+        }
+        assert(!bar.isVisible(),'Repeated double Caps never closed the bar')
+      }
       await hidden
       assert.deepEqual(requests,['/api/local/status','/api/session','/api/session/release'])
       assert.equal(external,0)

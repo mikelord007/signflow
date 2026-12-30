@@ -464,7 +464,7 @@ export function QuickBar(){
           {recovery.checking?'Checking the selected text box…':!hasText?'Enter text to insert.':
             hotkey==='unavailable'?'Alt + Shift + Z is unavailable. Choose Copy text and paste it yourself.':
             hotkey==='loading'?'Preparing shortcut…':<>
-              {!target&&commit.current!=='failed'&&'You forgot to select the input box. '}
+              {!target&&commit.current!=='failed'&&'SignFlow couldn’t confirm a text box. '}
               Click a text box, then press <b>Alt + Shift + Z</b> to insert your text.
             </>}
         </p>

@@ -32,6 +32,14 @@ internal static class DesktopTargetTests {
         Check(Target.Replacement("A\r\nB",1,2,"X",true,25)==null);
         foreach (var marker in new [] {"\uFFFC","\u200B","\r","\n","\r\n"}) Check(Target.EmptyMarker(marker));
         foreach (var actual in new [] {"A","A\n","\uFFFC!","placeholder","0",null}) Check(!Target.EmptyMarker(actual));
+        Check(Target.EmptyPrompt("Ask anything","Ask anything\n",12,12));
+        Check(Target.EmptyPrompt("Type a reply","Type a reply\n",12,12));
+        Check(!Target.EmptyPrompt("Ask anything","Ask anything\n",0,0));
+        Check(!Target.EmptyPrompt("Ask anything","Ask anything\n",12,13));
+        Check(!Target.EmptyPrompt("Ask anything","Ask anything!\n",12,12));
+        Check(!Target.EmptyPrompt("Ask anything","Ask anything",12,12));
+        foreach (var hint in new[]{"", " ", "To", "Cc", "Password", "PIN", "Account number", "A\nB", "A\uFFFC", new string('A',513)})
+            Check(!Target.EmptyPrompt(hint,hint+"\n",hint.Length,hint.Length));
         Check(Target.Partition("Hello Maya!", "Hello Maya!", "Hello ","Maya","!"));
         Check(Target.Partition("A\ud83d\udc4bB", "A\ud83d\udc4bB", "A\ud83d\udc4b","","B"));
         Check(Target.Partition("", "", "","",""));

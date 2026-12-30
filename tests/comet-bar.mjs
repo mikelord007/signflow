@@ -7,7 +7,7 @@ import {copyFile,mkdtemp,readFile,writeFile} from 'node:fs/promises'
 import {resolve} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
 
-export async function runBar({move,button=false}={}){
+export async function runBar({move,button=false,doubleCaps}={}){
   assert(process.platform==='win32' && process.env.GITHUB_ACTIONS==='true' &&
     process.env.RUNNER_ENVIRONMENT==='github-hosted')
   const stage=resolve('.work/desktop-test/stage')
@@ -17,7 +17,7 @@ export async function runBar({move,button=false}={}){
   const profile=await mkdtemp(resolve('.work/desktop-test/comet-'))
   try{
     await copyFile('tests/desktop-live-smoke.cjs',entry)
-    const mode=move?(button?'edge-button':'edge-repeat'):'1'
+    const mode=doubleCaps?'tab-caps':move?(button?'edge-button':'edge-repeat'):'1'
     const child=spawn(resolve(stage,'SignFlow.exe'),[
       '--disable-gpu','--in-process-gpu','--user-data-dir='+profile,'--use-fake-device-for-media-stream',
       '--disable-background-networking','--disable-features=WebRtcHideLocalIpsWithMdns','--host-resolver-rules=MAP * ~NOTFOUND'
@@ -27,11 +27,17 @@ export async function runBar({move,button=false}={}){
       if(move){
         // Only the isolated test runner and its disposable entry point
         // exchange these empty flags. No page, camera or field data crosses.
+        if(doubleCaps){
+          const registered=resolve(profile,'caps-ready')
+          while(!existsSync(registered)&&child.exitCode===null&&!child.killed)await wait(40)
+          if(existsSync(registered))doubleCaps()
+        }
         const ready=resolve(profile,'switch-tabs')
         while(!existsSync(ready)&&child.exitCode===null&&!child.killed)await wait(40)
         if(existsSync(ready)){
           await move()
           await writeFile(resolve(profile,'finish-now'),'')
+          if(doubleCaps)doubleCaps()
         }
       }
       const [code]=await closed

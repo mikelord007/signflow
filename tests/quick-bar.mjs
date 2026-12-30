@@ -672,7 +672,7 @@ try{
   await button('Copy text').waitFor()
   await page.getByText('Alt + Shift + Z',{exact:true}).waitFor()
   assert.equal(await page.locator('.quickTarget').innerText(),
-    'You forgot to select the input box. Click a text box, then press Alt + Shift + Z to insert your text.')
+    'SignFlow couldn’t confirm a text box. Click a text box, then press Alt + Shift + Z to insert your text.')
   assert.equal(await button('Insert text').count(),0)
   assert.deepEqual((await calls()).insert,[])
   assert.deepEqual((await calls()).copy,[])
@@ -753,7 +753,8 @@ try{
       await click('Insert text')
       assert.deepEqual((await calls()).fields,[second])
     }else{
-      assert.match(prompt,/forgot to select/)
+      assert.match(prompt,/couldn’t confirm a text box/)
+      assert.doesNotMatch(prompt,/you forgot/i)
       assert.equal(await button('Insert text').count(),0)
       await click('Cancel')
     }
