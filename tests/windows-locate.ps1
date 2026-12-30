@@ -50,6 +50,13 @@ class LocateFixture {
         form.Controls.Add(c);
         return c;
     }
+    static async Task WaitForForeground(){
+        for(int i=0;i<40 && GetForegroundWindow()!=form.Handle;i++){
+            form.Activate();
+            await Task.Delay(50);
+        }
+        Check(GetForegroundWindow()==form.Handle,"Expected foreground Settings fixture");
+    }
     static async Task ExerciseDesktop(string exe,string profile,string input){
         var settings=Add<Button>("Settings",15);
         bool background=false;
@@ -62,7 +69,7 @@ class LocateFixture {
         };
         form.Activate();
         await Task.Delay(250);
-        Check(GetForegroundWindow()==form.Handle,"Expected foreground Settings fixture");
+        await WaitForForeground();
         string args="--disable-gpu --in-process-gpu --user-data-dir=\""+profile+"\" "+
             "--disable-background-networking --use-fake-device-for-media-stream "+
             "--disable-features=WebRtcHideLocalIpsWithMdns "+
@@ -77,6 +84,7 @@ class LocateFixture {
                 if(input=="typed"){
                     string ready=Path.Combine(profile,"hotkey-ready");
                     for(int i=0;!child.HasExited && !File.Exists(ready) && i<160;i++)await Task.Delay(50);
+                    await WaitForForeground();
                     Check(File.Exists(ready) && GetForegroundWindow()==form.Handle,"Cannot test hotkey without foreground");
                     SendKeys.SendWait("^%+ ");
                 }

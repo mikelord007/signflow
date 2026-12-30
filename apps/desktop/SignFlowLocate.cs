@@ -18,6 +18,8 @@ internal static class SignFlowLocate {
     }
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr FindWindow(string cls,string title);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr hwnd);
@@ -103,6 +105,29 @@ internal static class SignFlowLocate {
     [MTAThread]
     static void Main(string[] args) {
         try {
+            // Only the trusted main process requests a focus handoff. The
+            // identifier contains no title, document text or control labels.
+            if(args.Length==2 && args[0]=="--foreground"){
+                var target=GetForegroundWindow();
+                uint owner;
+                if(target!=IntPtr.Zero && GetWindowThreadProcessId(target,out owner)!=0 &&
+                    owner.ToString()!=args[1] && Foreground(target,owner))
+                    Console.Write(target.ToInt64()+","+owner);
+                return;
+            }
+            if(args.Length==2 && args[0]=="--return"){
+                var pair=args[1].Split(',');
+                var target=new IntPtr(Int64.Parse(pair[0]));
+                uint owner;
+                // A nonactivating Electron window can yield to the taskbar.
+                // Never displace another app selected while the request ran.
+                var active=GetForegroundWindow();
+                if(active!=IntPtr.Zero && active==FindWindow("Shell_TrayWnd",null) &&
+                    GetWindowThreadProcessId(target,out owner)!=0 && owner==UInt32.Parse(pair[1]) &&
+                    IsWindowVisible(target) && IsWindowEnabled(target) && !IsIconic(target) &&
+                    GetForegroundWindow()==active)SetForegroundWindow(target);
+                return;
+            }
             if(args.Length!=1 && args.Length!=3 && args.Length!=5)return;
             string label=args[0].Trim();
             if(label.Length==0 || args[0].Length>64 || Array.Exists(label.ToCharArray(),Char.IsControl))return;

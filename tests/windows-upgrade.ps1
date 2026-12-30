@@ -182,7 +182,7 @@ if ((Get-FileHash -LiteralPath "$project\.env").Hash -ne $envHash -or (Get-FileH
 Write-Output 'Fresh and upgraded service startup, single Start link, original launcher metadata, legacy ledger and preferences passed.'
 
 # Exercise the actual Finish page after the silent install checks. Disable all
-# signing services before opening the app. Windows PowerShell includes UI Automation.
+# signing services before opening the app. Use a separate PowerShell process for the native button checks.
 Set-Content -LiteralPath "$profile\signing.dat" -Value 'off' -NoNewline
 & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$PSScriptRoot\windows-finish.ps1" -Setup $setup
 if ($LASTEXITCODE) { throw 'Installer Finish page checks failed.' }

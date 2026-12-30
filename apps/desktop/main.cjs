@@ -595,6 +595,17 @@ async function destination(item,action) {
   }
   return target.label
 }
+// Keep the short foreground exchange atomic with the change to focusability.
+// Do not send window identity to the bar, a model or persistent storage.
+function promptFocus(previous){
+  if(process.platform!=='win32')return ''
+  try{
+    const id=require('node:child_process').execFileSync(path.join(__dirname,'SignFlowLocate.exe'),
+      previous?['--return',previous]:['--foreground',String(process.pid)],
+      {windowsHide:true,timeout:600,shell:false,encoding:'utf8',maxBuffer:256}).trim()
+    return /^-?\d+,\d+$/.test(id)?id:''
+  }catch{return ''}
+}
 function configureBar(){
   const handle=(name,fn)=>ipcMain.handle('signflow:bar-'+name,(event,value)=>{
     if(!barEvent(event)||bar.canceled)throw Error('Unavailable')
@@ -661,9 +672,12 @@ function configureBar(){
     // Electron on Windows relinquishes focus to the next visible window
     // in Z order. Keep our own topmost mascot out of that handoff.
     const yieldFocus=item.typed&&!expanded&&mascot?.visible()
+    if(item.typed&&expanded)item.prior=promptFocus()
+    const restore=item.typed&&!expanded&&item.win.isFocused()&&item.prior
     if(yieldFocus)mascot.hide()
     if(item.typed&&!expanded&&item.win.isFocused())item.win.blur()
     item.win.setFocusable(expanded)
+    if(restore)promptFocus(restore)
     if(yieldFocus)syncMascot()
     if(expanded){item.reviewed=true;item.win.focus()}
   })
