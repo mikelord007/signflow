@@ -55,7 +55,7 @@ class LocateFixture {
             form.Activate();
             await Task.Delay(50);
         }
-        Check(GetForegroundWindow()==form.Handle,"Expected foreground Settings fixture");
+        Check(GetForegroundWindow()==form.Handle,"Expected foreground Settings fixture, visible="+form.Visible+" active="+(Form.ActiveForm==form)+" target="+form.Handle+" focused="+GetForegroundWindow()+" bounds="+form.Bounds);
     }
     static async Task ExerciseDesktop(string exe,string profile,string input){
         var settings=Add<Button>("Settings",15);
@@ -114,6 +114,7 @@ class LocateFixture {
         duplicate.Click+=(s,e)=>unexpected++;
         form.Activate();
         await Task.Delay(250);
+        await WaitForForeground();
         string snapshot=await Query("settings");
         var fields=snapshot.Split(',');
         Check(fields.Length==7,"Missing exact match or malformed reply");
@@ -152,7 +153,7 @@ class LocateFixture {
         helper=args[0];
         excluded=args[1];
         int code=1;
-        using(form=new Form {Text="SignFlow locator fixture",Width=450,Height=360,TopMost=true}){
+        using(form=new Form {Text="SignFlow locator fixture",Width=450,Height=360,TopMost=true,StartPosition=FormStartPosition.CenterScreen}){
             form.Shown+=async (s,e)=>{
                 try{
                     if(args[0]=="--ink")await ExerciseDesktop(args[1],args[2],args[3]);
@@ -183,7 +184,7 @@ class LocateFixture {
     }
     try {
         Copy-Item -LiteralPath "$PSScriptRoot\desktop-ink-smoke.cjs" -Destination $entry -Force
-        foreach ($mode in 'typed','signed') {
+        foreach ($mode in 'signed','typed') {
             New-Item -ItemType Directory -Path "$work\$mode" | Out-Null
             & "$work\Fixture.exe" --ink "$stage\SignFlow.exe" "$work\$mode" $mode
             if ($LASTEXITCODE) { throw "Staged $mode Flow Dive ink integration failed." }
