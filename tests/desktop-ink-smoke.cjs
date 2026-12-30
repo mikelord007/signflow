@@ -119,9 +119,13 @@ app.whenReady().then(async()=>{
     await until(mascot.visible)
     syncTypedShortcut()
     assert(globalShortcut.isRegistered('Ctrl+Shift+Alt+Space'))
-    assert(startDive('command',true))
-    await until(async()=>bar.isFocused()&&await phase()==='typing'&&
-      await run("document.activeElement.matches('.diveReview textarea')"))
+    writeFileSync(join(profile,'hotkey-ready'),'ready')
+    await until(async()=>await phase()==='typing')
+    stage='window focus'
+    await until(()=>bar.isFocused())
+    stage='textarea autofocus'
+    await until(()=>run("document.activeElement.matches('.diveReview textarea')"))
+    stage='keyboard input'
     await bar.webContents.insertText(phrase)
     await until(()=>run("document.querySelector('.diveReview textarea').value==="+JSON.stringify(phrase)))
     assert.equal(proposals,0)

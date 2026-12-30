@@ -11,7 +11,7 @@ $app = "$env:LOCALAPPDATA\Programs\SignFlow\SignFlow.exe"
 function Get-InstalledApp {
     Get-Process -Name SignFlow -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }
 }
-function Wait-Control($Process, $Property, $Value) {
+function Wait-Control($Process, $Property, $Value, $Type) {
     $condition = [PropertyCondition]::new($Property, $Value)
     $deadline = [DateTime]::UtcNow.AddSeconds(90)
     do {
@@ -20,8 +20,15 @@ function Wait-Control($Process, $Property, $Value) {
         if ($Process.HasExited) { throw 'Installer closed before Finish.' }
         if (!$Process.MainWindowHandle.ToInt64()) { continue }
         $dialog = [AutomationElement]::FromHandle($Process.MainWindowHandle)
-        $control = $dialog.FindFirst([TreeScope]::Descendants, $condition)
-        if ($control -and $control.Current.IsEnabled -and !$control.Current.IsOffscreen) { return $control }
+        # NSIS also uses ID 1 for children of the nested page dialog.
+        # Only the wizard's own forward button advances the installer.
+        $scope = if ($Type -eq [ControlType]::Button) { [TreeScope]::Children } else { [TreeScope]::Descendants }
+        foreach ($control in $dialog.FindAll($scope, $condition)) {
+            if ($control.Current.ControlType -eq $Type -and $control.Current.IsEnabled -and !$control.Current.IsOffscreen) {
+                Write-Output "Found $($control.Current.Name)" | Out-Host
+                return $control
+            }
+        }
     } while ([DateTime]::UtcNow -lt $deadline)
     throw "Installer did not show $Value."
 }
@@ -30,9 +37,9 @@ foreach ($open in $false,$true) {
     $installer = Start-Process -FilePath $Setup -PassThru
     try {
         # Standard NSIS forward button has IDOK (1) on both pages.
-        $install = Wait-Control $installer ([AutomationElement]::AutomationIdProperty) '1'
+        $install = Wait-Control $installer ([AutomationElement]::AutomationIdProperty) '1' ([ControlType]::Button)
         $install.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
-        $box = Wait-Control $installer ([AutomationElement]::NameProperty) 'Open SignFlow now'
+        $box = Wait-Control $installer ([AutomationElement]::NameProperty) 'Open SignFlow now' ([ControlType]::CheckBox)
         $toggle = $box.GetCurrentPattern([TogglePattern]::Pattern)
         if ($toggle.Current.ToggleState -ne [ToggleState]::On) { throw 'Expected Open SignFlow now checked by default.' }
         if (!$open) {
@@ -40,7 +47,7 @@ foreach ($open in $false,$true) {
             if ($toggle.Current.ToggleState -ne [ToggleState]::Off) { throw 'Cannot uncheck Open SignFlow now.' }
         }
         if (Get-InstalledApp) { throw 'SignFlow opened before Finish.' }
-        $finish = Wait-Control $installer ([AutomationElement]::AutomationIdProperty) '1'
+        $finish = Wait-Control $installer ([AutomationElement]::AutomationIdProperty) '1' ([ControlType]::Button)
         if ($finish.Current.Name.Replace('&','') -ne 'Finish') { throw 'Expected the Finish button.' }
         $finish.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
         if (!$installer.WaitForExit(15000) -or $installer.ExitCode) { throw 'Finish did not complete setup.' }

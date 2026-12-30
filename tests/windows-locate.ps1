@@ -8,7 +8,7 @@ $work = Join-Path $env:RUNNER_TEMP "SignFlowLocate-$PID"
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
     # Pump UIA messages in an independent WinForms UI thread. Only this
-    # disposable window is ever a target. Do not synthesize clicks or keys.
+    # disposable window is ever a target. Send the accelerator only while it has focus.
     @'
 using System;
 using System.Diagnostics;
@@ -21,6 +21,7 @@ using System.Windows.Forms;
 class LocateFixture {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd,uint flag);
     static string helper,excluded;
     static Form form;
     static int clicks,unexpected;
@@ -53,7 +54,9 @@ class LocateFixture {
         var settings=Add<Button>("Settings",15);
         bool background=false;
         settings.Click+=(s,e)=>{
-            if(GetForegroundWindow()!=form.Handle)background=true;
+            // UI Automation can activate the button itself. Check its root
+            // against this exact form, never just a matching process name.
+            if(GetAncestor(GetForegroundWindow(),2)!=form.Handle)background=true;
             clicks++;
             File.WriteAllText(Path.Combine(profile,"clicked"),"ok");
         };
@@ -71,13 +74,19 @@ class LocateFixture {
         start.EnvironmentVariables["SIGNFLOW_FIXTURE_INPUT"]=input;
         using(var child=Process.Start(start)){
             try{
+                if(input=="typed"){
+                    string ready=Path.Combine(profile,"hotkey-ready");
+                    for(int i=0;!child.HasExited && !File.Exists(ready) && i<160;i++)await Task.Delay(50);
+                    Check(File.Exists(ready) && GetForegroundWindow()==form.Handle,"Cannot test hotkey without foreground");
+                    SendKeys.SendWait("^%+ ");
+                }
                 Check(await Task.Run(()=>child.WaitForExit(50000)),"Staged ink integration timed out");
                 string result=Path.Combine(profile,"result.txt");
                 Check(File.Exists(result),"Missing staged ink result");
                 string report=File.ReadAllText(result);
-                Check(child.ExitCode==0,report);
-                Check(clicks==1 && !background,"Expected exactly one invocation while fixture was foreground");
                 Console.WriteLine(report);
+                Check(child.ExitCode==0,report);
+                Check(clicks==1 && !background,"Expected one foreground invocation. Count "+clicks+", background "+background);
             }finally{if(!child.HasExited)child.Kill();}
         }
     }
@@ -166,7 +175,7 @@ class LocateFixture {
     }
     try {
         Copy-Item -LiteralPath "$PSScriptRoot\desktop-ink-smoke.cjs" -Destination $entry -Force
-        foreach ($mode in 'signed','typed') {
+        foreach ($mode in 'typed','signed') {
             New-Item -ItemType Directory -Path "$work\$mode" | Out-Null
             & "$work\Fixture.exe" --ink "$stage\SignFlow.exe" "$work\$mode" $mode
             if ($LASTEXITCODE) { throw "Staged $mode Flow Dive ink integration failed." }

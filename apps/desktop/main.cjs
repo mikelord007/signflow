@@ -455,8 +455,10 @@ async function diveRun(item,id){
           // Wait for the transparent overlay to leave hit testing.
           await new Promise(done=>setTimeout(done,80))
           signal.throwIfAborted()
+          // Click review already leaves the bar nonactivating. Reapplying
+          // setFocusable(false) would ask Windows to change foreground
+          // while the target still has its invoke event queued.
           await require('./ink.cjs').locate(v.control,signal,saved.snapshot)
-          item.win.setFocusable(false)
         }else{
           const snapshot=v.kind==='mark'?await require('./ink.cjs').locate(v.control,signal):undefined
           await drawingSurface().show(v,snapshot,signal)
@@ -660,6 +662,7 @@ function configureBar(){
     // in Z order. Keep our own topmost mascot out of that handoff.
     const yieldFocus=item.typed&&!expanded&&mascot?.visible()
     if(yieldFocus)mascot.hide()
+    if(item.typed&&!expanded&&item.win.isFocused())item.win.blur()
     item.win.setFocusable(expanded)
     if(yieldFocus)syncMascot()
     if(expanded){item.reviewed=true;item.win.focus()}

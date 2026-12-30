@@ -37,6 +37,7 @@ function fixture(t,proxy,initial) {
     hide(){this.visible=false;this.focused=false;events.push('hide')}
     showInactive(){this.visible=true;events.push('showInactive')}
     isFocused(){return !!this.focused}
+    blur(){this.focused=false;this.emit('blur')}
     setFocusable(enabled){this.focusable=enabled}
     focus(){assert(this.focusable);this.focused=true}
   }
@@ -986,7 +987,7 @@ test('Hidden keyboard entry cannot open the camera, mint a signing session or by
   assert.equal(helpers.length,0)
   assert.equal(interpret.mock.callCount(),0)
   await invoke(win,'bar-resize',{width:164,height:44})
-  assert(!win.focusable)
+  assert(!win.focusable&&!win.isFocused())
   const action=await plan()
   assert(action.review)
   assert.deepEqual(interpret.mock.calls[0].arguments.slice(0,2),['Search Gmail for flights','command'])
