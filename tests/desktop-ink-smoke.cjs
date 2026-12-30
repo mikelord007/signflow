@@ -1,19 +1,20 @@
 // Disposable stage only. Model and remote peer are simulated. The shipped
 // renderer, IPC, native locator, overlay and reviewed invocation are real.
 'use strict'
-const {app,session}=require('electron')
+const {app,session,globalShortcut}=require('electron')
 const {once}=require('node:events')
 const {writeFileSync,existsSync}=require('node:fs')
 const {join}=require('node:path')
 const assert=require('node:assert/strict')
-const {configure}=require('./main.cjs')
+const {configure,initMascot}=require('./main.cjs')
 const dive=require('./dive.cjs')
 const ink=require('./ink.cjs')
 const wait=ms=>new Promise(done=>setTimeout(done,ms))
 const profile=app.getPath('userData')
 const clicked=join(profile,'clicked')
 const phrase='Click Settings'
-let stage='startup',external=0,proposals=0
+const typed=process.env.SIGNFLOW_FIXTURE_INPUT==='typed'
+let stage='startup',external=0,proposals=0,signingRequests=0
 function finish(code,detail){
   writeFileSync(join(profile,'result.txt'),detail)
   app.exit(code)
@@ -26,6 +27,7 @@ async function until(check){
   throw Error('Timed out')
 }
 async function broker(request,visible){
+  signingRequests++
   const route=new URL(request.url).pathname
   if(route==='/api/session/release')return new Response(null,{status:204})
   if(visible&&route==='/api/local/status')return Response.json({remaining:1,expires:Date.now()+60000})
@@ -104,19 +106,36 @@ app.whenReady().then(async()=>{
     if(win.webContents.session===barSession)standby=once(win,'ready-to-show').then(()=>win)
     if(win.webContents.session===inkSession)overlay=win
   })
-  const {startDive,pickTarget}=configure(broker)
+  const {startDive,pickTarget,syncTypedShortcut}=configure(broker)
   stage='standby'
   await until(()=>!!standby)
   const bar=await standby
   const run=js=>bar.webContents.executeJavaScript(js)
   const phase=()=>run("document.querySelector('.quickBar')?.dataset.phase")
-  assert(await run('('+installPeer+')('+JSON.stringify(phrase)+')'))
-  await wait(200)
-  stage='local recognition'
-  assert(startDive())
-  await until(async()=>await phase()==='signing'&&await run('window.started'))
-  assert(!bar.isFocused())
-  pickTarget()
+  if(typed){
+    stage='keyboard prompt'
+    const mascot=initMascot()
+    mascot.show()
+    await until(mascot.visible)
+    syncTypedShortcut()
+    assert(globalShortcut.isRegistered('Ctrl+Shift+Alt+Space'))
+    assert(startDive('command',true))
+    await until(async()=>bar.isFocused()&&await phase()==='typing'&&
+      await run("document.activeElement.matches('.diveReview textarea')"))
+    await bar.webContents.insertText(phrase)
+    await until(()=>run("document.querySelector('.diveReview textarea').value==="+JSON.stringify(phrase)))
+    assert.equal(proposals,0)
+    bar.webContents.sendInputEvent({type:'keyDown',keyCode:'Enter'})
+    bar.webContents.sendInputEvent({type:'keyUp',keyCode:'Enter'})
+  }else{
+    assert(await run('('+installPeer+')('+JSON.stringify(phrase)+')'))
+    await wait(200)
+    stage='local recognition'
+    assert(startDive())
+    await until(async()=>await phase()==='signing'&&await run('window.started'))
+    assert(!bar.isFocused())
+    pickTarget()
+  }
   stage='locate WinForms Settings and enter review'
   await until(async()=>await phase()==='review')
   assert.equal(await run("document.querySelector('.diveReview li')?.textContent"),phrase,await run('document.body.innerText'))
@@ -138,5 +157,6 @@ app.whenReady().then(async()=>{
   assert.equal(proposals,1)
   assert.equal(external,0)
   await until(()=>existsSync(clicked))
-  finish(0,'Verified staged Flow Dive reviewed a visible Settings overlay and kept focus on WinForms before invoking once.')
+  if(typed)assert.equal(signingRequests,0)
+  finish(0,'Verified staged '+(typed?'typed':'signed')+' Flow Dive reviewed a visible Settings overlay and had focus on WinForms before invoking once.')
 }).catch(error=>finish(1,stage+' '+error.message))

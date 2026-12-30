@@ -35,7 +35,7 @@ async function fixture(){
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-function install({dive,holdPlanAt,holdRun,runResult,preview,autoFrame,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
+function install({dive,typed,holdPlanAt,holdRun,runResult,preview,autoFrame,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
   if(panel)window.platform={localLive}
   window.focusedField=label
   let captured=''
@@ -52,6 +52,9 @@ function install({dive,holdPlanAt,holdRun,runResult,preview,autoFrame,savePrevie
     }
     if(holdStatus)await new Promise(done=>{window.resume=done})
     calls.checks++
+    const failure=window.statusFailures?.shift()
+    if(failure==='expired')return Response.json({remaining,expires:Date.now()-1})
+    if(failure==='down')return Response.json({error:'private error'},{status:503})
     const wait=waiting&&calls.checks===1?{waiting,retryAt:Date.now()+30000}:{}
     return Response.json({remaining,expires:Date.now()+100000,...wait})
   }
@@ -73,7 +76,7 @@ function install({dive,holdPlanAt,holdRun,runResult,preview,autoFrame,savePrevie
   }
   const planSizes=new Map()
   window.quickBar={
-    localLive,sounds:async()=>sounds,ready:async()=>({dive,label:holdTarget?'':label,autoStart,dismissSeconds,preview,autoFrame}),resize:window.fit,
+    localLive,sounds:async()=>sounds,ready:async()=>({dive,typed,label:holdTarget?'':label,autoStart,dismissSeconds,preview,autoFrame}),resize:window.fit,
     onConfirmClick:callback=>{window.confirmButton=callback;return ()=>{delete window.confirmButton}},
     divePlan:async value=>{
       const seq=calls.plans.push(value)
@@ -220,6 +223,7 @@ async function open(options={}){
   await page.setContent('<!doctype html><div id="root"></div>')
   await page.addStyleTag({content:css})
   await page.evaluate(install,{aslSample,label:'Sample - text field',autoStart:true,localLive:true,remaining:null,accepted:true,preview:'off',...options})
+  if(options.statusFailures)await page.evaluate(values=>{window.statusFailures=values},options.statusFailures)
   await page.addScriptTag({content:code})
 }
 const button=name=>page.getByRole('button',{name,exact:true})
@@ -293,6 +297,44 @@ async function diveChecks(){
   const finishDive='Finish signing a Flow Dive command'
   const instruction=()=>page.getByRole('textbox',{name:'Flow Dive instruction'})
   const receive=value=>page.evaluate(text=>camera.final(text),value)
+  const typeRequest=async(value,options={})=>{
+    await open({dive:'command',typed:true,...options})
+    await button('Send').waitFor()
+    assert(await button('Send').isDisabled())
+    assert(await instruction().evaluate(el=>el===document.activeElement))
+    await page.keyboard.press('Enter')
+    await page.keyboard.insertText(value)
+    const log=await calls()
+    assert.equal(log.starts+log.checks,0)
+    for(const key of ['plans','runs','lookups','insert','unexpected'])assert.deepEqual(log[key],[])
+  }
+  await typeRequest(command,{holdPlanAt:1})
+  await page.keyboard.press('Enter')
+  await page.getByText('Thinking…').waitFor()
+  await page.waitForFunction(()=>!!window.releasePlan)
+  await page.keyboard.press('Enter')
+  await page.evaluate(()=>window.releasePlan())
+  await page.getByText('Open Gmail in Chrome').waitFor()
+  assert.deepEqual((await calls()).plans,[command])
+  assert.deepEqual((await calls()).runs,['plan-1'])
+  assert.equal((await calls()).starts,0)
+
+  const typedQuery='Find coffee shops on Google Maps'
+  await typeRequest(typedQuery)
+  await click('Send')
+  await button('Run').waitFor()
+  await instruction().press('Enter')
+  assert.deepEqual((await calls()).runs,[])
+  assert.deepEqual((await calls()).plans,[typedQuery])
+  await click('Run')
+  await page.locator('.diveReceipt').waitFor()
+  assert.deepEqual((await calls()).runs,['plan-1'])
+
+  await typeRequest('Choose settings')
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(()=>calls.close===1)
+  assert.deepEqual((await calls()).plans,[])
+
   const start=async(options={})=>{
     await open({dive:'command',...options})
     await page.locator('.quickBar[data-dive][data-phase=signing]').waitFor()
@@ -1013,6 +1055,36 @@ try{
       assert.equal((await calls()).checks,1)
       if(panel)assert(await button('Start signing').isDisabled())
     }
+    assert.equal((await calls()).starts,0)
+  }
+  // On wake the free status check can be stale. Recover before starting
+  // video, stop after one recheck and never blame the user's internet.
+  await open({statusFailures:['expired']})
+  await compact()
+  assert.equal((await calls()).checks,2)
+  await click('Cancel')
+  await open({statusFailures:['down','down']})
+  await button('Open editor').waitFor()
+  assert.equal((await calls()).checks,2)
+  assert.equal((await calls()).starts,0)
+  assert.doesNotMatch(await page.innerText('body'),/connection|internet|private|quit/i)
+  await open({panel:true,clock:true,statusFailures:['expired']})
+  await button('Check again').waitFor()
+  assert(await button('Start signing').isDisabled())
+  await page.clock.fastForward(1000)
+  await page.locator('.capture button.primary:enabled').waitFor()
+  assert.equal((await calls()).checks,2)
+  assert.equal((await calls()).starts,0)
+  for(const event of ['online','pageshow','visibilitychange','manual']){
+    await open({panel:true,clock:true,statusFailures:['down','down','down','down']})
+    await button('Check again').waitFor()
+    for(const ms of [1000,4000,15000,30000])await page.clock.fastForward(ms)
+    assert.equal((await calls()).checks,4)
+    assert(await button('Start signing').isDisabled())
+    if(event==='manual')await button('Check again').evaluate(button=>button.click())
+    else await page.evaluate(name=>(name==='visibilitychange'?document:window).dispatchEvent(new Event(name)),event)
+    await page.locator('.capture button.primary:enabled').waitFor()
+    assert.equal((await calls()).checks,5)
     assert.equal((await calls()).starts,0)
   }
   for(const options of [{remaining:0},{localLive:false}]){

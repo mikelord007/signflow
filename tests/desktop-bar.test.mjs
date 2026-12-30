@@ -82,7 +82,7 @@ function fixture(t,proxy,initial) {
     rmSync(profile,{recursive:true,force:true})
   })
   if(initial)writeFileSync(resolve(profile,'quick-sign.txt'),initial)
-  const {panel,pickTarget}=require(entry).configure(proxy)
+  const {panel,pickTarget,syncTypedShortcut}=require(entry).configure(proxy)
   function open(){
     pickTarget()
     const child=helpers.at(-1)
@@ -94,7 +94,7 @@ function fixture(t,proxy,initial) {
   const preference=value=>writeFileSync(resolve(profile,'quick-sign.txt'),value)
   const permit=(win,...mediaTypes)=>new Promise(done=>sessions.get('signflow-bar')
     .permission(win.webContents,'media',done,{isMainFrame:true,mediaTypes}))
-  return {open,close,invoke,pickTarget,panel,keys,events,windows,helpers,preference,permit,sessions,profile}
+  return {open,close,invoke,pickTarget,panel,keys,events,windows,helpers,preference,permit,sessions,profile,syncTypedShortcut}
 }
 
 test('shortcut waits for first paint, keeps 150% display caret focus, commits once',async t=>{
@@ -951,6 +951,58 @@ async function commandBar(t,mode='command',onLaunch=async()=>{}){
   assert.deepEqual(requests,[])
   return {...context,win,launched,requests,planner}
 }
+
+test('Hidden keyboard entry cannot open the camera, mint a signing session or bypass planner approval',async t=>{
+  const f=fixture(t,()=>assert.fail('Unexpected signing request'))
+  const {windows,invoke,keys,permit,helpers,sessions,syncTypedShortcut}=f
+  const typedKey='Ctrl+Shift+Alt+Space'
+  f.preference('no')
+  syncTypedShortcut()
+  assert(!keys.has(typedKey))
+  f.preference('yes')
+  syncTypedShortcut()
+  const enter=keys.get(typedKey)
+  const win=windows.at(-1)
+  win.emit('ready-to-show')
+  const ready=invoke(win,'bar-ready')
+  await new Promise(resolve=>setImmediate(resolve))
+  assert(enter())
+  assert(!enter(),'A repeated shortcut cannot replace the active session')
+  assert.deepEqual(await ready,{dive:'command',typed:true,label:'',autoStart:true,dismissSeconds:5,preview:'always',autoFrame:true})
+  assert.equal(await permit(win,'video'),false)
+  const session=sessions.get('signflow-bar')
+  for(const url of ['/api/session','/api/local/status']){
+    const response=await session.protocol.request({url:'app://signflow'+url,method:'POST'})
+    assert.equal(response.status,403)
+  }
+  const planner=require('../apps/desktop/dive.cjs')
+  const interpret=t.mock.method(planner,'interpret',model)
+  const launch=t.mock.method(planner,'launch',async()=>{})
+  const plan=()=>invoke(win,'bar-dive-plan','Search Gmail for flights')
+  assert.equal(await plan(),null)
+  await invoke(win,'bar-resize',{width:356,height:220})
+  assert(win.focusable&&win.isFocused())
+  assert.equal(await invoke(win,'bar-insert','Hi'),false)
+  assert.equal(helpers.length,0)
+  assert.equal(interpret.mock.callCount(),0)
+  await invoke(win,'bar-resize',{width:164,height:44})
+  assert(!win.focusable)
+  const action=await plan()
+  assert(action.review)
+  assert.deepEqual(interpret.mock.calls[0].arguments.slice(0,2),['Search Gmail for flights','command'])
+  const run=()=>invoke(win,'bar-dive-run',action.id)
+  await assert.rejects(run(),/Unavailable/)
+  assert.equal(launch.mock.callCount(),0)
+  await invoke(win,'bar-resize',{width:356,height:220})
+  assert.deepEqual(await run(),{count:1})
+  await assert.rejects(run(),/Unavailable/)
+  assert.equal(launch.mock.callCount(),1)
+  f.close(win)
+  f.preference('no')
+  syncTypedShortcut()
+  assert(!keys.has(typedKey))
+  assert(!enter())
+})
 
 test('Flow Dive uses only the latest validated plan from this finished bar and runs it once',async t=>{
   const {invoke,panel,win,helpers,launched,close}=await commandBar(t)

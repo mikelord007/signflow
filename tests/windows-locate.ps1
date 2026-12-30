@@ -49,7 +49,7 @@ class LocateFixture {
         form.Controls.Add(c);
         return c;
     }
-    static async Task ExerciseDesktop(string exe,string profile){
+    static async Task ExerciseDesktop(string exe,string profile,string input){
         var settings=Add<Button>("Settings",15);
         bool background=false;
         settings.Click+=(s,e)=>{
@@ -68,6 +68,7 @@ class LocateFixture {
             WorkingDirectory=profile,UseShellExecute=false,CreateNoWindow=true
         };
         start.EnvironmentVariables["SIGNFLOW_FIXTURE_PID"]=Process.GetCurrentProcess().Id.ToString();
+        start.EnvironmentVariables["SIGNFLOW_FIXTURE_INPUT"]=input;
         using(var child=Process.Start(start)){
             try{
                 Check(await Task.Run(()=>child.WaitForExit(50000)),"Staged ink integration timed out");
@@ -137,7 +138,7 @@ class LocateFixture {
         using(form=new Form {Text="SignFlow locator fixture",Width=450,Height=360,TopMost=true}){
             form.Shown+=async (s,e)=>{
                 try{
-                    if(args[0]=="--ink")await ExerciseDesktop(args[1],args[2]);
+                    if(args[0]=="--ink")await ExerciseDesktop(args[1],args[2],args[3]);
                     else await Exercise();
                     code=0;
                 }
@@ -163,11 +164,13 @@ class LocateFixture {
         (Get-FileHash -LiteralPath $entry).Hash -ne (Get-FileHash -LiteralPath $original).Hash) {
         throw 'Expected an unmodified disposable desktop stage.'
     }
-    New-Item -ItemType Directory -Path "$work\profile" | Out-Null
     try {
         Copy-Item -LiteralPath "$PSScriptRoot\desktop-ink-smoke.cjs" -Destination $entry -Force
-        & "$work\Fixture.exe" --ink "$stage\SignFlow.exe" "$work\profile"
-        if ($LASTEXITCODE) { throw 'Staged Flow Dive ink integration failed.' }
+        foreach ($mode in 'signed','typed') {
+            New-Item -ItemType Directory -Path "$work\$mode" | Out-Null
+            & "$work\Fixture.exe" --ink "$stage\SignFlow.exe" "$work\$mode" $mode
+            if ($LASTEXITCODE) { throw "Staged $mode Flow Dive ink integration failed." }
+        }
     } finally {
         Copy-Item -LiteralPath $original -Destination $entry -Force
     }

@@ -101,11 +101,25 @@ app.whenReady().then(async () => {
     key:'fixture-offline-only',confirmed:true,takes:'6'
   })))
   assert.equal(profile.setup(),'configured')
-  const installed=await launchService(profile.read())
+  let serviceTime=Date.now(),renewals=0
+  const installed=await launchService(profile.read(),()=>{
+    renewals++
+    return profile.read()
+  },undefined,()=>serviceTime)
   try{
-    const status=await installed.proxy(new Request('app://signflow/api/local/status',{method:'POST'}),false)
-    assert.equal(status.status,200)
-    assert.equal((await status.json()).remaining,6)
+    const check=async()=>{
+      const status=await installed.proxy(new Request('app://signflow/api/local/status',{method:'POST'}),false)
+      assert.equal(status.status,200)
+      const body=await status.json()
+      assert.equal(body.remaining,6)
+      return body
+    }
+    // Simulate resuming after the helper expired. Editor and bar share
+    // one fresh helper, with the same ledger and no paid requests.
+    serviceTime=(await check()).expires+1
+    assert.equal(renewals,0)
+    await Promise.all([check(),check()])
+    assert.equal(renewals,1)
   }finally{installed.stop()}
   assert.equal(await wc.executeJavaScript('window.platform.liveSetup(null)'),'saved')
   assert.equal(profile.setup(),'shared-disabled')

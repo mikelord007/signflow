@@ -1,6 +1,6 @@
 # Desktop platform direction
 
-Keep one Electron application and use a small native adapter on each operating system. The Windows installer is the only desktop build in 0.6.0. The macOS and Linux entries below describe proposed work.
+Keep one Electron application and use a small native adapter on each operating system. The Windows installer is the only desktop build in 0.6.1. The macOS and Linux entries below describe proposed work.
 
 The shared renderer owns signing, video-only capture, translation, review, settings, and explicit Copy. The main process owns the shortcut, permissions, non-activating bar and lifetime of one captured destination. A native helper keeps the sensitive field snapshot in memory and exposes only a display label and bounds. When the user chooses Finish, SignFlow discards the opening target and captures the focused field and selection again while translation finishes. The helper checks this final target before writing, attempts at most one edit, verifies the result, and exits. If no field is available, review keeps an editable translation. Alt+Shift+Z authorizes one new capture at the selected destination. Copy is always explicit. Closing or canceling the bar invalidates the capture.
 

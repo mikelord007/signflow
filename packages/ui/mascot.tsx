@@ -1,3 +1,4 @@
+import {Pip} from './pip'
 import {useEffect,useMemo,useRef,useState,type CSSProperties,type PointerEvent} from 'react'
 import type {MascotStatus} from './platform'
 
@@ -34,25 +35,6 @@ function Reply({text}:{text:string}){
       <span className="mascotTyped">{text.slice(0,end)}</span><span style={{visibility:'hidden'}}>{text.slice(end)}</span>
     </div>
   </div>
-}
-
-function Face({state}:{state:MascotStatus['state']}){
-  const busy=state==='working'||state==='waiting'
-  return <span className="mascotJade" aria-hidden="true">
-    <svg viewBox="0 0 48 48" width="48" height="48" fill="none" stroke="currentColor" strokeLinecap="round">
-      <path d="M10 13Q15 6 24 6" stroke="white" strokeOpacity=".76" strokeWidth="2"/>
-      <g className="mascotFace">
-        <g className="mascotEyes">
-          {state==='done'?<path d="M13 24q3-6 6 0m10 0q3-6 6 0" strokeWidth="3.3"/>:
-            [16,32].map(x=><g key={x}>
-              <path d={`M${x} 20v5`} strokeWidth="5.5"/>
-              <circle cx={x-.6} cy="20" r=".95" stroke="none" fill="#e2fff9"/>
-            </g>)}
-        </g>
-        <path strokeWidth="2.2" d={state==='error'?'M21 33q3-4 6 0':busy?'M23 31h2':'M20 30q4 5 8 0'}/>
-      </g>
-    </svg>
-  </span>
 }
 
 export function Mascot(){
@@ -97,7 +79,7 @@ export function Mascot(){
       onPointerCancel={finish} onLostPointerCapture={finish}
       onClick={event=>{if(!event.detail||!dragged.current)bridge.press()}}
       onContextMenu={event=>{event.preventDefault();bridge.hide()}}>
-      <Face state={state}/>
+      <span className="mascotJade"><Pip state={state}/></span>
     </button>
     <span className="mascotStatus" role="status" aria-atomic="true">{text}</span>
     {text&&<div className="mascotAnchor" style={{'--tip':tip+'%'} as CSSProperties}>

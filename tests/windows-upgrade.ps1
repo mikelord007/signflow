@@ -1,5 +1,4 @@
-# Disposable hosted runner only. Use synthetic settings and the offline status
-# endpoint only. Never launch the app, legacy launcher, or a signing session.
+# Disposable hosted runner only. Use synthetic settings and offline checks.
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'This install test is for a fresh GitHub-hosted runner only.'
@@ -48,6 +47,7 @@ function Assert-NativePayload([switch]$LocalMode) {
 function Install-TestBuild {
     $installer = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
     if ($installer.ExitCode -ne 0) { throw 'Silent install failed.' }
+    if (Get-Process -Name SignFlow -ErrorAction SilentlyContinue) { throw 'Silent install unexpectedly opened SignFlow.' }
     if (@(Get-ChildItem -LiteralPath $programs -Filter 'SignFlow*.lnk').Count -ne 1) { throw 'Expected one shortcut.' }
     $saved = $shell.CreateShortcut($link)
     if ($saved.TargetPath -ne "$dest\SignFlow.exe" -or $saved.Arguments) { throw 'Expected the installed app in Start.' }
@@ -180,3 +180,9 @@ if ((Get-FileHash -LiteralPath "$project\.env").Hash -ne $envHash -or (Get-FileH
     throw 'Upgrade or service startup modified legacy settings or usage.'
 }
 Write-Output 'Fresh and upgraded service startup, single Start link, original launcher metadata, legacy ledger and preferences passed.'
+
+# Exercise the actual Finish page after the silent install checks. Disable all
+# signing services before opening the app. Windows PowerShell includes UI Automation.
+Set-Content -LiteralPath "$profile\signing.dat" -Value 'off' -NoNewline
+& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$PSScriptRoot\windows-finish.ps1" -Setup $setup
+if ($LASTEXITCODE) { throw 'Installer Finish page checks failed.' }

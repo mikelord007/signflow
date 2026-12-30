@@ -329,7 +329,7 @@ input[type=checkbox]{accent-color:var(--green);height:18px;width:18px}
 .panel .tabs .openDive:hover{background:#fff}
 .diveSheet{font-size:14px}
 .diveSheet h2{display:flex;align-items:center;gap:8px}
-.diveSheet h2 svg{color:var(--green);width:24px;height:24px}
+.diveSheet h2 .pip{width:36px;height:36px}
 .diveSheet p{margin:12px 0;line-height:1.5}
 .diveSheet .diveChoices{display:flex;gap:6px;margin-top:18px}
 .diveChoices button{flex:1;min-width:0;font-size:14px;padding:10px 4px;gap:5px}

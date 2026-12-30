@@ -4,7 +4,7 @@ Open **/try** on the supplied site. In a local build, run `npm run dev` and open
 
 ### Try the changing invitation in 30 seconds
 
-Open `SignFlow-0.6.0-Practice.html` and choose **Try the demo** and **Skip tour**. This optional walkthrough uses scripted text and no camera or credits.
+Open `SignFlow-0.6.1-Practice.html` and choose **Try the demo** and **Skip tour**. This optional walkthrough uses scripted text and no camera or credits.
 
 1. **0–10 seconds** — Choose **Start scripted take**, then **New message arrives**. Maya has offered a different pair of times in the same conversation.
 2. **10–20 seconds** — Compare the highlighted options. The original second choice is still Thursday at 3 PM. Choose **Use new options** and inspect **Monday at noon** to see the exact source.
@@ -12,7 +12,7 @@ Open `SignFlow-0.6.0-Practice.html` and choose **Try the demo** and **Skip tour*
 
 Choose **Reset** and repeat with **Reply to original** to keep Thursday. An edit after approval requires another review. **Cancel** keeps a draft available to copy.
 
-### More to try in 0.6.0
+### More to try in 0.6.1
 
 At the first greeting, try the [guided practice](onboarding.md) or select **Skip tour** to go straight to the editor. The first lesson has three ASL prompts. Only a configured session can translate a real take.
 
@@ -20,7 +20,7 @@ At the first greeting, try the [guided practice](onboarding.md) or select **Skip
 2. In **Scripted practice**, choose **Try a translation change**. “I can’t do Tuesday” and “I can do Tuesday” disagree. Try editing another sentence. Choose **Use earlier** and **Apply readings**. Preview a missing thought and undo it.
 3. Choose **Support form**. Check the five empty fields. **Pin order line** supplies SF-1048. Inspect the damaged-product inference, “yesterday,” the replacement and the instruction to email and avoid calls. Remove the pin to see the order number disappear. Re-pin, choose **Fill selected fields**, then **Undo fill**. No submission occurs.
 
-For an offline walkthrough, open `SignFlow-0.6.0-Practice.html` and choose **Try the demo**. It requires no account and contains no signing footage. The automated checks use simulated recognition. Separate tests with licensed recordings of people signing ASL found translation errors. Review the text before sending it.
+For an offline walkthrough, open `SignFlow-0.6.1-Practice.html` and choose **Try the demo**. It requires no account and contains no signing footage. The automated checks use simulated recognition. Separate tests with licensed recordings of people signing ASL found translation errors. Review the text before sending it.
 
 ### 1. Reply to Maya
 
@@ -44,7 +44,7 @@ The offline preview has no live camera path. Scripted practice and typed edits c
 
 ### Optional client checks
 
-- **Chrome on Mac or Windows** — Extract `SignFlow-0.6.0-Chrome.zip`. If allowed, open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the folder containing `manifest.json`. Place the caret in an ordinary webpage text box, invoke the SignFlow toolbar action and choose **Target field**. Type or paste a draft in the offline preview, then choose **Insert at cursor**. On unsupported pages, use **Copy draft**. To remove it, select **Remove** on the extensions page.
+- **Chrome on Mac or Windows** — Extract `SignFlow-0.6.1-Chrome.zip`. If allowed, open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the folder containing `manifest.json`. Place the caret in an ordinary webpage text box, invoke the SignFlow toolbar action and choose **Target field**. Type or paste a draft in the offline preview, then choose **Insert at cursor**. On unsupported pages, use **Copy draft**. To remove it, select **Remove** on the extensions page.
 - **Real tabs in Chrome** — Select a product name and price on an ordinary webpage, invoke the extension there, expand **Context**, choose **Preview selection**, check it and pin A. Repeat for B on the other tab. Target a plain field on the destination tab. In the offline preview type “Compare these two products.” and choose **Apply context**. Review before inserting. No product page instruction should be treated as an action.
 - **Windows preview** — The per-user installer is unsigned. Verify the supplied checksum and follow device policy. Focus a supported standard Win32 Edit field and double-tap **Caps Lock**. Check the captured destination and insert a reviewed draft. Use **Settings & privacy** to remap a conflicting shortcut. Rich editors may require Copy. Closing the overlay hides it. Choose **Quit SignFlow** in the tray before uninstalling through Windows Installed apps.
 

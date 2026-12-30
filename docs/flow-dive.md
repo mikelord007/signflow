@@ -4,22 +4,24 @@ Flow Dive turns a signed instruction into a tool request using OpenAI GPT-5.4. T
 
 ## Try it
 
-1. Open SignFlow and finish the tour. Click the little green face or use **Ctrl + Alt + Space**. You can also select **Flow Dive → Sign a command** in the editor. The app needs live signing and camera shortcuts enabled.
-2. Wait for **Sign now**, then sign. Click the face again, use ✓ or repeat the shortcut to finish. The camera stops. Escape cancels. A submitted model request can still count toward the allowance.
-3. Read the caption beside the face. A simple app launch can happen immediately. For a click, search, uncertain translation or follow-up using recent context, review the proposed action in the bar. Choose **Run** or cancel. Editing the instruction requires a new model request and a fresh review.
-4. Drag the face wherever you like. Right-click to hide it while idle. Restore it in **Settings & privacy → Show the floating Flow Dive mascot**. The idle face uses no camera or model calls. **Double Caps Lock** starts ordinary dictation when no bar is active. Dictating an instruction never runs it.
+1. Open SignFlow and finish the tour. Click Pip, the floating butterfly, or use **Ctrl + Alt + Space**. You can also select **Flow Dive → Sign a command** in the editor. The app needs live signing and camera shortcuts enabled.
+2. Wait for **Sign now**, then sign. Click Pip again, use ✓ or repeat the shortcut to finish. The camera stops. Escape cancels. A submitted model request can still count toward the allowance.
+3. Read the caption beside Pip. A simple app launch can happen immediately. For a click, search, uncertain translation or follow-up using recent context, review the proposed action in the bar. Choose **Run** or cancel. Editing the instruction requires a new model request and a fresh review.
+4. Drag Pip wherever you like. Right-click to hide it while idle. Restore it in **Settings & privacy → Show the floating Flow Dive mascot**. The idle butterfly uses no camera or model calls. **Double Caps Lock** starts ordinary dictation when no bar is active. Dictating an instruction never runs it.
 
 | Try signing | Expected behavior |
 | --- | --- |
 | “Go to Chrome, open Gmail.” | Open the Gmail inbox in installed Chrome, using the browser’s existing profile. The website may ask you to sign in. |
 | “Open Calendar there.” | The model can refer to the previous site and browser for one minute. Check the resolved browser before running. |
 | “Find beginning ASL lessons on YouTube.” | Review the search before any words go to YouTube. Alternatively choose **Flow Dive → Search**, select a service and sign just the query. |
-| “Show me where the exit button is.” | Draw a red circle or arrow around a unique, visible control in the foreground window. Exit can resolve to the window’s close button. It stays open. |
+| “Circle the Close button in this window.” | Draw a red circle or arrow around a unique, visible control in the foreground window. If the model asks which app you mean, try the exact button label. The window stays open. |
 | “Click Settings.” | Show the matching button first. Choose **Run** or press **Ctrl + Alt + Enter** when shown. SignFlow rechecks the same window, process, control, location and visibility. Invoke the button once if those checks pass. |
 | “Draw an engine.” | Animate the model’s original line segments on a click-through surface. Escape dismisses the overlay. Illustrations can contain mistakes. |
 | “What does a carburetor do?” | Display the model’s short answer beside the mascot. |
 
 The examples illustrate intentions. They are not stored phrase mappings. Sign-Speak can misunderstand a sign, and OpenAI can misinterpret an accurate translation. Check the result before taking further action.
+
+Pip’s wings move together in a nod to the [ASL sign for butterfly](https://www.lifeprint.com/asl101/pages-signs/b/butterfly.htm). Captions and status indicators stay visible with reduced motion or sound turned off.
 
 ## Capabilities and limits
 
@@ -32,7 +34,7 @@ The examples illustrate intentions. They are not stored phrase mappings. Sign-Sp
 
 ## Who receives what
 
-Sign-Speak receives signing video under the same terms as dictation. Only in Flow Dive, the desktop sends the final or edited text, command/search mode and optional recent site/browser names through the shared Cloudflare service to OpenAI. The model request uses `store: false`. Provider retention policies still apply. This feature does not send microphone audio, screenshots, local control names found by Windows or accessibility trees. An approved web search shares the visible query with the selected site.
+Sign-Speak receives signing video under the same terms as dictation. Only in Flow Dive, the desktop sends the final, typed or edited text, command/search mode and optional recent site/browser names through the shared Cloudflare service to OpenAI. The model request uses `store: false`. Provider retention policies still apply. This feature does not send microphone audio, screenshots, local control names found by Windows or accessibility trees. An approved web search shares the visible query with the selected site.
 
 The [owner updater](shared-signing.md#connect-flow-dive) enables the model once for connected installations. The shared endpoint is anonymous. Server-side quotas constrain use. No desktop installer contains either provider key.
 

@@ -37,7 +37,7 @@ function start() {
         const packet=profile.read()
         if (packet?.sharedOrigin) proxy=require('./local-proxy.cjs').connectShared(packet.sharedOrigin)
         else if (packet) {
-          service=await launchService(packet)
+          service=await launchService(packet,profile.read)
           if (quitting) return service.stop()
           proxy=service.proxy
         }
@@ -332,8 +332,9 @@ function divePhase(event,phase){
   // Use fixed status captions, validated model answers and tool labels.
   // Avoid forwarding the raw transcript or an approved search query.
   switch(phase){
+    case 'typing':if(bar.typed)mascot?.say('Type a request in the bar.','waiting');break
     case 'signing':mascot?.say('Sign now. Click me when you’re done.','signing');break
-    case 'finishing':if(!bar.planning)mascot?.say('Translating your signs…','working');break
+    case 'finishing':if(!bar.typed&&!bar.planning)mascot?.say('Translating your signs…','working');break
     case 'inserting':mascot?.say('Opening…','working');break
     case 'review':mascot?.say(bar.reply||'Check the signing bar before I continue.','review');break
     case 'error':mascot?.say(bar.reply||'I couldn’t finish. See the signing bar.','error');break
@@ -342,6 +343,22 @@ function divePhase(event,phase){
 }
 const diveKey='Ctrl+Alt+Space'
 let diveRegistered=false
+// Unlisted keyboard entry is an alternate input, never a privilege. Only
+// this main-process shortcut can create a command bar without a camera.
+const typedKey='Ctrl+Shift+Alt+Space'
+let typedRegistered=false
+function syncTypedShortcut(){
+  const enabled=!!localProxy&&!quitting&&!restartPending&&autoSign()
+  if(enabled===typedRegistered)return
+  if(!enabled){
+    globalShortcut.unregister(typedKey)
+    typedRegistered=false
+    return
+  }
+  try{
+    typedRegistered=globalShortcut.register(typedKey,()=>startDive('command',true))
+  }catch{ /* Never take over a shortcut another app already owns. */ }
+}
 // The token can only resolve a single built-in destination and browser.
 // It holds no transcript. Searches, multi-step requests and failures clear it.
 let previousDive,forgetDive
@@ -351,20 +368,23 @@ function rememberDive(step){
   if(previousDive)forgetDive=setTimeout(()=>{previousDive=undefined},60000).unref()
 }
 const diveModes=['command','google','maps','youtube','gmail']
-function startDive(mode='command') {
+function startDive(mode='command',typed=false) {
   if(!diveModes.includes(mode)||editorCapturing||quitting||inserting||restartPending)return false
   if(bar?.dismissed||bar?.diveComplete)disposeBar(bar)
   if(bar||!localProxy||!autoSign())return false
   reset()
   watchEscape()
-  const opened=!!openBar(undefined,mode)
-  if(opened)mascot?.say('Getting the camera ready…','waiting')
+  const opened=!!openBar(undefined,mode,typed)
+  if(opened&&!typed)mascot?.say('Getting the camera ready…','waiting')
   return opened
+}
+function commandReady(item){
+  return item.dive && (item.typed ? item.reviewed : item.finishRequested)
 }
 // Only a dedicated command session can produce a launch. Never accept URLs,
 // executable paths or steps from the renderer. Consume each plan at most once.
 async function divePlan(item,text){
-  if(!item.dive||!item.ready||!item.finishRequested||item.diveRan||!item.win.isVisible()||quitting)return null
+  if(!commandReady(item)||!item.ready||item.diveRan||!item.win.isVisible()||quitting)return null
   releaseConfirm(item)
   item.plan=item.reply=undefined
   item.planning?.abort()
@@ -418,7 +438,7 @@ async function divePlan(item,text){
 }
 async function diveRun(item,id){
   const saved=item.plan
-  if(!item.dive||!item.finishRequested||!saved||saved.id!==id||item.diveRan||
+  if(!commandReady(item)||!saved||saved.id!==id||item.diveRan||
     !item.win.isVisible()||quitting||saved.action.review&&!item.expanded)throw Error('Unavailable')
   releaseConfirm(item)
   rememberDive()
@@ -462,7 +482,7 @@ async function diveRun(item,id){
     return {count,error:item.reply}
   }finally{item.diveComplete=true}
 }
-function openBar(target,dive) {
+function openBar(target,dive,typed=false) {
   if (bar||quitting||inserting||editorCapturing) return reset()
   const {screen}=require('electron')
   const area=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
@@ -485,6 +505,7 @@ function openBar(target,dive) {
   catch { reset(); return }
   const win=item.win
   item.dive=dive
+  item.typed=typed
   item.target=target
   target?.found.then(field=>{
     if(!field||bar!==item||item.canceled||capture!==target)return
@@ -606,7 +627,7 @@ function configureBar(){
     item.win.webContents.invalidate()
     item.dismissSeconds=dismissSeconds()
     item.preview=preview()?'always':'off'
-    return {...(item.dive?{dive:item.dive}:{}),label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
+    return {...(item.dive?{dive:item.dive}:{}),...(item.typed?{typed:true}:{}),label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
   })
   handle('sounds',()=>sounds())
   handle('preview',(item,action)=>{
@@ -634,8 +655,13 @@ function configureBar(){
     // A command receipt must not steal focus back from the app it opened.
     // Review a click without moving focus away from its target. The
     // read-only card has a pointer button and a temporary keyboard command.
-    if(expanded&&(item.diveRan||item.plan?.snapshot))return
+    if(expanded&&(item.diveRan||item.plan?.snapshot||item.plan?.visual?.kind==='mark'))return
+    // Electron on Windows relinquishes focus to the next visible window
+    // in Z order. Keep our own topmost mascot out of that handoff.
+    const yieldFocus=item.typed&&!expanded&&mascot?.visible()
+    if(yieldFocus)mascot.hide()
     item.win.setFocusable(expanded)
+    if(yieldFocus)syncMascot()
     if(expanded){item.reviewed=true;item.win.focus()}
   })
   handle('pending',pending)
@@ -774,7 +800,7 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
   const ses=session.fromPartition('persist:signflow',{cache:false})
   configureSession(ses,()=>panel)
   configureSession(session.fromPartition('signflow-bar',{cache:false}),
-    ()=>bar?.ready&&!bar.canceled&&!bar.dismissed?bar.win:undefined,autoSign)
+    ()=>bar?.ready&&!bar.typed&&!bar.canceled&&!bar.dismissed?bar.win:undefined,autoSign)
   configureBar()
   panel = new BrowserWindow({
     title: 'SignFlow', icon, width: 464, height: 780, minWidth: 348, minHeight: 440,
@@ -801,6 +827,7 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
     const result=profile.setup(input)
     if(result==='saved'){
       restartPending=true
+      if(shortcuts)syncTypedShortcut()
       syncMascot()
       setupFailed=false
       // Stop accepting new starts immediately, including if restart is deferred.
@@ -831,6 +858,7 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
     const enabled=autoSign(value)
     if(!enabled){rememberDive();discardStandby()}
     else if(localProxy&&value===true)prepareBar()
+    if(shortcuts&&typeof value==='boolean')syncTypedShortcut()
     if(typeof value==='boolean')syncMascot()
     return enabled
   })
@@ -848,7 +876,7 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
   })
 
   if(localProxy)prepareBar()
-  return {panel, page, openBar, pickTarget, prepareBar, startDive}
+  return {panel, page, openBar, pickTarget, prepareBar, startDive, syncTypedShortcut}
 }
 
 function activate() {
@@ -868,6 +896,7 @@ function activate() {
   let saved = doubleCaps
   try { saved = shortcutName(readFileSync(pref, 'utf8')) || saved } catch {}
   void shortcuts.register(saved)
+  syncTypedShortcut()
   try{
     diveRegistered=globalShortcut.register(diveKey,()=>{
       if(bar?.dive&&!bar.diveComplete)pickTarget()

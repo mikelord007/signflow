@@ -47,6 +47,9 @@ try{
   await page.waitForFunction(()=>!!window.resolveReady)
   assert.deepEqual(await orb.boundingBox(),{x:0,y:0,width:56,height:56})
   assert.match(await orb.getAttribute('title'),/Drag to move .* Right-click to hide/)
+  const art=orb.locator('svg.pip')
+  assert.equal(await art.getAttribute('aria-hidden'),'true')
+  assert.deepEqual(await art.boundingBox(),{x:4,y:4,width:48,height:48})
   await shot('idle')
   await orb.click()
   await page.mouse.down()
@@ -73,6 +76,7 @@ try{
   await orb.evaluate(e=>e.blur())
   const signing='Sign now. Click me when you’re done.'
   await say('signing',signing)
+  assert.equal(await art.locator('.pipWings').evaluate(e=>getComputedStyle(e).animationName),'pipFlutter')
   // A late IPC ready snapshot must not replace an update already displayed.
   await page.evaluate(()=>resolveReady({state:'idle',side:'right',text:''}))
   const first=await page.locator('.mascotTyped').textContent()

@@ -3,9 +3,9 @@ import {Hand,Check,Copy,EyeOff,X} from 'lucide-react'
 import {Live} from '../media/live'
 import {useQuickSounds} from './quick-sounds'
 import {checkOutput,Provisional,restarts} from '../core/review'
-import {desktopLiveError,type DiveMode,type DivePlan} from './platform'
+import {desktopLiveError,signingStatus,type DiveMode,type DivePlan} from './platform'
 
-type Phase='opening'|'starting'|'signing'|'finishing'|'inserting'|'review'|'error'|'done'
+type Phase='opening'|'typing'|'starting'|'signing'|'finishing'|'inserting'|'review'|'error'|'done'
 
 // Show motion across the video, not a simulated microphone level. Only a
 // small, in-memory sample of the previous frame is needed. Holding still is
@@ -60,19 +60,17 @@ function Motion({stream,live,video}:{stream?:MediaStream,live?:Live,video:React.
   </span>
 }
 
-async function localIssue(){
-  try{
-    const response=await fetch('app://signflow/api/local/status',{method:'POST',redirect:'error',
-      cache:'no-store',signal:AbortSignal.timeout(4000)})
-    if(response.ok){
-      const info=await response.json()
-      if(info.remaining===0)return 'You’ve reached your live signing limit.'
-      if(info.retryAt>Date.now())return info.waiting==='rate'?
-        'Update your local SignFlow service or try again later.':'Another signing session is still active.'
-      if(info.expires>Date.now())return ''
-    }
+async function localIssue(canceled:()=>boolean){
+  // A suspended renderer can resume with a stale local response. Recheck
+  // readiness once before giving up, without retrying a camera or paid call.
+  for(let attempt=0;attempt<2&&!canceled();attempt++)try{
+    const info=await signingStatus()
+    if(info.remaining===0)return 'You’ve reached your live signing limit.'
+    if(info.retryAt>Date.now())return info.waiting==='rate'?
+      'Update your local SignFlow service or try again later.':'Another signing session is still active.'
+    return ''
   }catch{ /* Never display a raw response or exception. */ }
-  return 'SignFlow couldn’t connect to live signing. Check your connection and try again.'
+  return 'SignFlow couldn’t check live signing. Try again or open the editor.'
 }
 
 const animateBar=()=>!document.hidden&&matchMedia('(prefers-reduced-motion: no-preference)').matches
@@ -160,6 +158,7 @@ export function QuickBar(){
     renderPhase(next)
   }
   const mode=useRef<DiveMode>()
+  const typed=useRef(false)
   const [plan,setPlan]=useState<DivePlan|null>(null)
   const [reply,setReply]=useState(false)
   const [planning,planBusy]=useState(false)
@@ -202,7 +201,7 @@ export function QuickBar(){
   useEffect(()=>{
     if(phase==='review'&&plan?.click&&plan.confirmKey)return bar.onConfirmClick?.(()=>void runDive(plan))
   },[phase,plan])
-  const expanded=phase==='review'||phase==='error'||phase==='done'
+  const expanded=phase==='typing'||phase==='review'||phase==='error'||phase==='done'
   const capturing=!!stream&&(phase==='starting'||phase==='signing')
   const visible=capturing&&preview
   const hint=capturing&&hiddenNote
@@ -210,7 +209,7 @@ export function QuickBar(){
   useLayoutEffect(()=>{
     const node=root.current
     if(!node||!expanded){
-      if(phase!=='opening'&&phase!=='inserting')void bar.resize(164,height).catch(()=>{})
+      if(phase!=='opening'&&phase!=='inserting'&&!(typed.current&&phase==='finishing'))void bar.resize(164,height).catch(()=>{})
       return
     }
     const resize=()=>{void bar.resize(356,Math.min(358,node.offsetHeight+4)).catch(()=>{})}
@@ -358,6 +357,10 @@ export function QuickBar(){
     setReply(false)
     planBusy(true)
     try{
+      if(typed.current){
+        await bar.resize(164,44)
+        if(closed.current||seq!==checked.current)return
+      }
       const action=await bar.divePlan(value)
       if(closed.current||seq!==checked.current)return
       if(action&&'message' in action){
@@ -375,6 +378,17 @@ export function QuickBar(){
     }catch{if(!closed.current&&seq===checked.current)failed('Flow Dive couldn’t check this command.')}
     finally{if(seq===checked.current)planBusy(false)}
   }
+  function submitDive(){
+    if(closed.current||planning||!hasText||!['typing','review'].includes(current.current))return
+    if(plan)return void runDive(plan)
+    if(typed.current){
+      // Collapse before inspection so Windows returns focus to the app
+      // underneath. A second Enter must never approve the resulting plan.
+      setPhase('finishing')
+      return void prepareDive(text.trim().replace(/\s+/g,' '),phase==='typing')
+    }
+    void prepareDive(text)
+  }
   function start(autoFrame:boolean){
     // Live normally reports setup failures through its hooks. Also handle a
     // rejected startup promise without exposing exception or session data.
@@ -389,7 +403,7 @@ export function QuickBar(){
     if(started.current||closed.current)return
     started.current=true
     setPhase('starting')
-    const issue=await localIssue()
+    const issue=await localIssue(()=>closed.current)
     if(issue)return failed(issue)
     if(closed.current)return
     if(document.hidden)return cancel()
@@ -461,7 +475,7 @@ export function QuickBar(){
     })
     window.addEventListener('keydown',key)
     document.addEventListener('visibilitychange',hide)
-    void bar.ready().then(({autoStart,dismissSeconds=5,preview='always',autoFrame=true,dive})=>{
+    void bar.ready().then(({autoStart,dismissSeconds=5,preview='always',autoFrame=true,dive,typed:keyboard})=>{
       mode.current=dive
       if(closed.current)return
       // Standby windows can wait offscreen for hours. Open only on activation.
@@ -474,6 +488,10 @@ export function QuickBar(){
       setDismissSeconds(dismissSeconds)
       if(!bar.localLive)return failed('Live signing is off. Open Settings & privacy to check availability.')
       if(!autoStart)return failed('The shortcut won’t start your camera. You can turn it on in Settings & privacy.')
+      if(keyboard&&dive==='command'){
+        typed.current=true
+        return setPhase('typing')
+      }
       if(!dive)destination.current=bar.destination().catch(()=>'')
       start(autoFrame)
     }).catch(()=>failed('Couldn’t connect to SignFlow. Reopen the bar to try again.'))
@@ -523,13 +541,18 @@ export function QuickBar(){
         <b>{/^(Draw |Point to |Click )/.test(receipt[0])?'Flow Dive action':'Sent to Windows'}</b>{receipt.map((label,i)=><span key={i}><Check/>{label}</span>)}
       </div>}
       {message&&<p role="status">{message}</p>}
-      {phase==='done'?null:phase==='review'&&dive?<form className="diveReview" onSubmit={e=>{
+      {phase==='done'?null:(phase==='typing'||phase==='review')&&dive?<form className="diveReview" onSubmit={e=>{
         e.preventDefault()
-        if(plan)void runDive(plan)
-        else void prepareDive(text)
+        submitDive()
       }}>
         {plan?.click?<p>{plan.confirmKey?'Choose Run or press Ctrl + Alt + Enter.':'Choose Run to confirm the highlighted button.'}</p>:
-        <textarea aria-label="Flow Dive instruction" rows={2} maxLength={384} value={text} onChange={e=>{
+        <textarea aria-label="Flow Dive instruction" rows={2} maxLength={384} value={text}
+          autoFocus={phase==='typing'} spellCheck={false} placeholder={typed.current?'What would you like me to do?':undefined}
+          onKeyDown={e=>{
+            if(!typed.current||e.key!=='Enter'||e.shiftKey||e.nativeEvent.isComposing)return
+            e.preventDefault()
+            if(!plan&&!e.repeat)submitDive()
+          }} onChange={e=>{
           checked.current++
           setReply(false)
           setText(e.target.value)
@@ -537,11 +560,12 @@ export function QuickBar(){
           setMessage('')
           planBusy(false)
         }}/> }
+        {phase==='typing'&&<p>Enter sends your request to OpenAI. Apps may open right away.</p>}
         {plan&&<ol>{plan.labels.map((label,i)=><li key={i}>{label}</li>)}</ol>}
         <div className="quickActions">
           <button type="button" onClick={cancel}>Cancel</button>
           <button type="submit" className="quickPrimary" disabled={!text.trim()||planning}>
-            {planning?'Checking…':plan?'Run':'Check command'}
+            {planning?'Checking…':plan?'Run':phase==='typing'?'Send':'Check command'}
           </button>
         </div>
       </form>:phase==='review'?<>

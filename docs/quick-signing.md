@@ -1,4 +1,4 @@
-# SignFlow 0.6.0 · Quick signing on Windows
+# SignFlow 0.6.1 · Quick signing on Windows
 
 For commands, select **[Flow Dive](flow-dive.md)** or click the floating mascot. The ordinary dictation shortcut never interprets a new take as an action.
 
@@ -17,6 +17,8 @@ SignFlow looks for one face on your device, leaving space for your upper body an
 | Gray bar with **Loading…** | One tick on opening | Wait for green. You can cancel with × or Escape. |
 | Green glow, **Sign now** and a hand icon | Two quick ticks | Sign, then double-tap Caps Lock again or choose ✓. |
 | Dark bar with a spiral and **Translating…** | A lower tick when you finish | Wait for insertion or review. You can still cancel before insertion starts. |
+
+On older owner profiles, the installed app automatically renews its connection to the local signing service after an hour or a long sleep. This step does not use a recognition credit or repeat an interrupted take. Shared Cloudflare installations use a separate connection.
 
 If the camera light comes on but the bar says **Couldn’t connect the video call**, SignFlow couldn’t establish the video connection. This can happen while other websites work. The camera turns off. Try again, or try another network if the problem repeats.
 
@@ -64,11 +66,11 @@ Double-tapping Caps Lock again or clicking ✓ captures the currently focused de
 
 Use the same installer on Windows 10 or 11 for Intel or AMD x64, ARM64, or 32-bit x86 Windows 10. It includes all three versions and installs only the one for your operating system. You do not need to choose a processor type. Setup requires a Windows account allowed to install unsigned desktop apps. Windows in S mode is unsupported.
 
-1. Download the private **SignFlow-0.6.0-Windows** artifact and extract it. Compare the checksum against both the independent release digest and the included checksum file.
+1. Download the private **SignFlow-0.6.1-Windows** artifact and extract it. Compare the checksum against both the independent release digest and the included checksum file.
    ```powershell
-   Get-FileHash .\SignFlow-0.6.0-Setup.exe -Algorithm SHA256
+   Get-FileHash .\SignFlow-0.6.1-Setup.exe -Algorithm SHA256
    ```
-2. Quit SignFlow from the tray if it is running. Install in the same Windows account and open **SignFlow** from Start. The installer updates both the client and signing service. Do not uninstall first.
+2. Quit SignFlow from the tray if it is running. Install in the same Windows account. **Open SignFlow now** is checked by default. Choose **Finish** to launch, or clear the box to open it later from Start. Silent installations leave the app closed. The installer updates both the client and signing service. Do not uninstall first.
 3. On a new PC, a connected installer needs no login or key. Only the owner configures the [shared service](shared-signing.md). See [first installation](onboarding.md#private-windows-live-preview). The installer includes its own Node runtime. No system Node installation or project directory is needed.
 4. On an older live setup, keep the existing project folder for its settings and ledger. Setup preserves the old launcher for metadata and rollback. It updates the single shortcut to use the installed service. No separate patch is required. If the old settings are unavailable, restore the original files and reopen SignFlow. Missing or invalid settings never authorize a live request.
 5. To roll back, quit SignFlow and run the previous verified installer. Earlier versions cannot use the new encrypted configuration. For a previous local setup, open the retained `SignFlowLauncher.exe` in the install folder with its original Node and project files. To restore the previous Start target, run the old matching checkout’s `./scripts/install-local.ps1 -Install` with its original verified stage and installer. Keep the usage ledger and preferences. Older versions may enforce the former cooldown.

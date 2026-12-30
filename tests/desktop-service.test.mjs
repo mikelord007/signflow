@@ -88,7 +88,7 @@ test('installed service bundle needs no source, uses the correct ledger and cons
   ledger.exec("CREATE TABLE uses(pool TEXT, issued INTEGER); INSERT INTO uses VALUES ('general',1)")
   ledger.close()
   for(const [packet,remaining] of [[{profile:user,...setup},7],[{legacyRoot:root},4]]){
-    const {proxy,stop}=await launchService(packet,dir)
+    const {proxy,stop}=await launchService(packet,()=>packet,dir)
     try{
       const status=()=>proxy(new Request('app://signflow/api/local/status',{method:'POST'}),false)
       for(let i=0;i<4;i++){
@@ -99,5 +99,60 @@ test('installed service bundle needs no source, uses the correct ledger and cons
     }finally{stop()}
   }
   assert(existsSync(resolve(user,'usage.sqlite')))
-  await assert.rejects(launchService({profile:user,...setup,confirmed:false},dir),/Unavailable/)
+  await assert.rejects(launchService({profile:user,...setup,confirmed:false},assert.fail,dir),/Unavailable/)
+})
+
+test('tray idle renews a single bundled helper before signing, never replays a mint and honors opt-out',async t=>{
+  if(process.platform==='win32')return t.skip('Exercised with the staged Windows runtime')
+  const {root,user}=fixture(t)
+  const dir=resolve(root,'resources/service')
+  mkdirSync(dir)
+  symlinkSync(process.execPath,resolve(dir,'node.exe'))
+  // Keep the installed helper and SQLite broker intact. Only the upstream
+  // provider is offline, including in replacement processes.
+  writeFileSync(resolve(dir,'service.mjs'),`
+    globalThis.fetch=async()=>Response.json({client_secret:{value:'fixture-only'},ice_servers:[]})
+  `+serviceBundle())
+  const settings={profile:user,...setup}
+  let clock=Date.now(),reads=0,profile=settings
+  const read=()=>{reads++;return profile}
+  const {proxy,stop}=await launchService(settings,read,dir,()=>clock)
+  t.after(stop)
+  const post=(path,token)=>proxy(new Request('app://signflow/api/'+path,{method:'POST',
+    headers:token?{Authorization:'Bearer '+token}:{}}),true)
+  const status=async()=> (await post('local/status')).json()
+  const initial=await status()
+  assert.equal(initial.remaining,7)
+  assert.equal(reads,0)
+  clock=initial.expires+8*3600000
+  const [a,b]=await Promise.all([status(),status()])
+  assert.deepEqual(a,b)
+  assert.equal(a.remaining,7)
+  assert.equal(reads,1)
+
+  // A shortcut near expiry can finish and release its lease on one helper.
+  clock=a.expires-90000
+  const session=await (await post('session')).json()
+  assert.equal(session.secret,'fixture-only')
+  assert.equal(reads,2)
+  const busy=await status()
+  assert.equal(busy.waiting,'busy')
+  assert.equal(busy.remaining,6)
+  assert.equal((await post('session/release',session.lease)).status,204)
+  assert.equal((await status()).waiting,undefined)
+  assert.equal(reads,2)
+
+  clock=busy.expires+1
+  for(profile of [undefined,{sharedOrigin:'https://fixture.example'},{legacyRoot:root}]){
+    assert.equal((await post('session')).status,503)
+  }
+  profile=settings
+  const ready=await status()
+  assert.equal(ready.remaining,6)
+  clock=ready.expires+1
+  const pending=status()
+  stop()
+  assert.deepEqual(await pending,{error:'unavailable'})
+  assert.equal((await post('session')).status,503)
+  assert.equal(reads,7)
 })

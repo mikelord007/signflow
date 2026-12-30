@@ -48,7 +48,7 @@ type QuickBarBridge={
   divePhase?:(value:string)=>void
   divePlan:(text:string)=>Promise<DivePlan|{message:string}|null>
   diveRun:(id:string)=>Promise<{count:number,error?:string}>
-  ready:()=>Promise<{dive?:DiveMode,label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off',autoFrame?:boolean}>
+  ready:()=>Promise<{dive?:DiveMode,typed?:boolean,label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off',autoFrame?:boolean}>
   preview:(action:'hide')=>Promise<boolean>
   dismiss:()=>Promise<boolean>
   sounds:()=>Promise<boolean>
@@ -71,8 +71,21 @@ export function desktopLiveError(message:string){
   const kept=' Your completed translation is still here.'
   const suffix=message.endsWith(kept)?kept:''
   if(/access code|account access|renew your session/i.test(message))
-    return 'SignFlow couldn’t connect to live signing. Check your connection and try again.'+suffix
+    return 'SignFlow couldn’t connect to live signing. Try again in a moment.'+suffix
   if(/Sign-Speak (credits|usage limit)|live signing limit/i.test(message))
     return 'The signing service has reached its usage limit. Try again later.'+suffix
   return message
+}
+
+
+// Both Windows paths check local readiness before opening the camera. This
+// endpoint never starts a session, including on shared installations.
+export async function signingStatus(){
+  const response=await fetch('app://signflow/api/local/status',{method:'POST',redirect:'error',
+    cache:'no-store',signal:AbortSignal.timeout(4000)})
+  if(!response.ok)throw Error()
+  const info=await response.json()
+  if(!Number.isSafeInteger(info?.expires)||info.expires<=Date.now()||
+    info.remaining!==null&&(!Number.isSafeInteger(info.remaining)||info.remaining<0))throw Error()
+  return info
 }

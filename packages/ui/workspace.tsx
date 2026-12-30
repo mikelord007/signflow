@@ -181,7 +181,7 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
       if(res.ok){
         const {remaining}=await res.json()
         setUsage(remaining===null?'':remaining+' live sessions remaining.')
-      }else setUsage('Reopen SignFlow to reconnect.')
+      }else setUsage('Couldn’t check live signing. Try again in the editor.')
     }catch{setUsage('Couldn’t check live signing.')}
   }
   useEffect(()=>{void showSettings()},[])

@@ -352,7 +352,7 @@ export class Live {
       if(!result.ok){
         const code=data.error
         if(origin==='app://signflow'&&['configuration','access'].includes(code))
-          return this.fail('Quit SignFlow from the tray and reopen it from Start to renew your session.')
+          return this.fail('SignFlow couldn’t connect to live signing. Try again in a moment.')
         return this.fail(typeof code==='string'&&Object.hasOwn(errors,code)?errors[code]:errors.unavailable)
       }
       if(typeof data.lease==='string')this.lease=data.lease

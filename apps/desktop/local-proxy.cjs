@@ -40,7 +40,10 @@ function connectLocal(pipe, request=fetch) {
         buffer=''
         received=true
         clearTimeout(timer)
-        resolve(sessionProxy(connection,request))
+        const proxy=sessionProxy(connection,request)
+        // Main-process only. A broken pipe invalidates the capability early.
+        Object.defineProperty(proxy,'expires',{get:()=>connection.endpoint?connection.expires:0})
+        resolve(proxy)
       }catch{close()}
     })
   })

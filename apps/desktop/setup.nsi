@@ -7,12 +7,12 @@ OutFile "${OUT}"
 !define ROOT "$LOCALAPPDATA\Programs\SignFlow"
 !define ENTRY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SignFlow"
 InstallDir "${ROOT}"
-VIProductVersion "0.6.0.0"
+VIProductVersion "0.6.1.0"
 VIAddVersionKey /LANG=1033 "ProductName" "SignFlow"
 VIAddVersionKey /LANG=1033 "FileDescription" "SignFlow per-user installer"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "SignFlow contributors"
-VIAddVersionKey /LANG=1033 "FileVersion" "0.6.0"
-VIAddVersionKey /LANG=1033 "ProductVersion" "0.6.0"
+VIAddVersionKey /LANG=1033 "FileVersion" "0.6.1"
+VIAddVersionKey /LANG=1033 "ProductVersion" "0.6.1"
 !include "MUI2.nsh"
 !include "WinVer.nsh"
 !include "x64.nsh"
@@ -21,11 +21,13 @@ VIAddVersionKey /LANG=1033 "ProductVersion" "0.6.0"
 !endif
 !define MUI_ICON "${STAGE}\resources\app\icon.ico"
 !define MUI_UNICON "${STAGE}\resources\app\icon.ico"
-!define MUI_WELCOMEPAGE_TEXT "SignFlow 0.6.0 is an unsigned Windows preview.$\r$\n$\r$\nIt installs for this user. If SignFlow is running, quit it from the notification area before continuing."
+!define MUI_WELCOMEPAGE_TEXT "SignFlow 0.6.1 is an unsigned Windows preview.$\r$\n$\r$\nIt installs for this user. If SignFlow is running, quit it from the notification area before continuing."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
-; The application starts its private service itself when configured.
-!define MUI_FINISHPAGE_TEXT "Open SignFlow from the Start menu."
+; Run only when the interactive Finish page is accepted with the box checked.
+!define MUI_FINISHPAGE_TEXT "SignFlow is installed. You can also open it from the Start menu."
+!define MUI_FINISHPAGE_RUN "${ROOT}\SignFlow.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Open SignFlow now"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -94,7 +96,7 @@ Section "SignFlow"
   Abort
   linkReady:
   WriteRegStr HKCU "${ENTRY}" "DisplayName" "SignFlow"
-  WriteRegStr HKCU "${ENTRY}" "DisplayVersion" "0.6.0"
+  WriteRegStr HKCU "${ENTRY}" "DisplayVersion" "0.6.1"
   WriteRegStr HKCU "${ENTRY}" "Publisher" "SignFlow"
   WriteRegStr HKCU "${ENTRY}" "InstallLocation" "${ROOT}"
   WriteRegStr HKCU "${ENTRY}" "DisplayIcon" "${ROOT}\resources\app\icon.ico"

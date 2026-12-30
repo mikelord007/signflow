@@ -744,7 +744,7 @@ for(const [step,options,message,releases] of [
   ['session service',{mint:interrupt},/reach SignFlow/,0],
   ['malformed session',{mint:()=>new Response('private detail')},/Reopen SignFlow/,0],
   ['provider rejection',{mint:()=>Response.json({error:'provider'},{status:502})},/account access/,0],
-  ['expired local access',{mint:()=>Response.json({error:'configuration'},{status:503})},/reopen it from Start/,0],
+  ['expired local access',{mint:()=>Response.json({error:'configuration'},{status:503})},/couldn’t connect to live signing/,0],
   ['ICE configuration',{ice:interrupt},/connect the camera/,1],
   ['local offer',{offer:interrupt},/start video/,1],
   ['unreachable call service',{call:interrupt},/reach Sign-Speak/,1],

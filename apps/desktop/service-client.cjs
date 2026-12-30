@@ -71,7 +71,7 @@ function liveProfile(profile,storage,appDir=__dirname){
 
 // The service is always the pinned version installed alongside this client.
 // No PATH lookup, inherited Node options, key in argv, or public listener.
-async function launchService(packet,directory=resolve(__dirname,'../service')){
+async function startHelper(packet,directory){
   const env={}
   for(const name of ['SystemRoot','WINDIR','TEMP','TMP','USERPROFILE','APPDATA','LOCALAPPDATA']){
     if(process.env[name])env[name]=process.env[name]
@@ -99,5 +99,45 @@ async function launchService(packet,directory=resolve(__dirname,'../service')){
     service.kill()
     throw Error('Unavailable: '+phase)
   }
+}
+
+// A bundled helper and its private pipe last at most an hour. Keep that
+// boundary even if Electron stays in the tray for days. Re-read the same
+// profile on demand instead of retaining a decrypted key for the next hour.
+async function launchService(packet,read,directory=resolve(__dirname,'../service'),now=Date.now){
+  const {legacyRoot,profile}=packet
+  let active=await startHelper(packet,directory)
+  packet=undefined
+  let stopped=false,renewing
+  function stop(){
+    stopped=true
+    active.stop()
+  }
+  async function renew(){
+    const next=read()
+    if(!next||next.profile!==profile||next.legacyRoot!==legacyRoot)throw Error('Profile changed')
+    const fresh=await startHelper(next,directory)
+    if(stopped)return fresh.stop()
+    active.stop()
+    active=fresh
+  }
+  const unavailable=()=>Response.json({error:'unavailable'},{status:503,headers:{'Cache-Control':'no-store'}})
+  async function proxy(req,...args){
+    if(stopped)return unavailable()
+    const status=req.url==='app://signflow/api/local/status'
+    const start=req.url==='app://signflow/api/session'
+    // Leave room for a complete 135 s lease plus setup before a mint.
+    // Never replace a healthy helper during a take or replay a paid POST.
+    if((start||status)&&req.method==='POST'&&
+        (renewing||now()+(start?150000:1000)>=active.proxy.expires)){
+      try{
+        renewing??=renew().finally(()=>{renewing=undefined})
+        await renewing
+      }catch{return unavailable()}
+      if(stopped)return unavailable()
+    }
+    return active.proxy(req,...args)
+  }
+  return {proxy,stop}
 }
 module.exports={liveProfile,launchService}

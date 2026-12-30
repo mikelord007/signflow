@@ -1,7 +1,7 @@
 import {useRef,useEffect,useState} from 'react'
 import {Camera, Square, FlipHorizontal, Video, SlidersHorizontal} from 'lucide-react'
 import {Live} from '../media/live'
-import {desktopLiveError} from './platform'
+import {desktopLiveError,signingStatus} from './platform'
 import {PhoneWriter} from './phone'
 import {KeepTake,type ReviewController} from './review'
 import {framing} from '../core/writing'
@@ -36,36 +36,47 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
   const [remaining,setRemaining]=useState<number|null>()
   useEffect(()=>{
     if(!localLive||busy)return
-    let request=0
+    let request=0,failures=0
     let timer:ReturnType<typeof setTimeout>
     const refresh=async()=>{
       const current=++request
+      clearTimeout(timer)
       try{
-        clearTimeout(timer)
-        const response=await fetch('app://signflow/api/local/status',{method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(4000)})
-        if(!response.ok)throw Error()
-        const info=await response.json()
+        const info=await signingStatus()
         if(current!==request)return
+        failures=0
         const now=Date.now()
-        if(!Number.isSafeInteger(info.expires)||info.expires<=now)throw Error()
         setRemaining(info.remaining)
         const delay=info.retryAt-now
         const blocked=delay>0&&info.remaining!==0
         const legacy=info.waiting==='rate'
         setWaiting(!blocked?'':legacy?'Update your local SignFlow service or try again later.':
           'Another signing session is still active.')
-        // Shared service status rolls forward. Recheck the free endpoint
-        // instead of assuming expiry means a disconnected account. Starting
-        // a take always requires another click.
         const recheck=legacy?delay+100:Math.min(1500,delay+100)
         const lifetime=info.expires-now
-        timer=setTimeout(refresh,Math.min(2147483647,lifetime,blocked?recheck:lifetime))
-      }catch{if(current===request)setRemaining(-1)}
+        timer=setTimeout(recheckVisible,Math.min(2147483647,lifetime,blocked?recheck:lifetime))
+      }catch{
+        if(current!==request)return
+        setWaiting('')
+        setRemaining(-1)
+        // Recover after a transient timeout or wake. Only retry the free
+        // status check, never start the camera or repeat a session request.
+        const delay=[1000,4000,15000][failures++]
+        if(delay)timer=setTimeout(recheckVisible,delay)
+      }
     }
+    function recheckVisible(){if(!document.hidden)void refresh()}
+    function resume(){failures=0;recheckVisible()}
     void refresh()
-    window.addEventListener('focus',refresh)
-    window.addEventListener('signflow:allowance',refresh)
-    return ()=>{request++;clearTimeout(timer);window.removeEventListener('focus',refresh);window.removeEventListener('signflow:allowance',refresh)}
+    const events=['focus','online','pageshow','signflow:allowance']
+    events.forEach(event=>window.addEventListener(event,resume))
+    document.addEventListener('visibilitychange',resume)
+    return ()=>{
+      request++
+      clearTimeout(timer)
+      events.forEach(event=>window.removeEventListener(event,resume))
+      document.removeEventListener('visibilitychange',resume)
+    }
   },[busy])
   useEffect(()=>{
     if(!busy&&!checking)return
@@ -178,7 +189,8 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
   }
   return <div className="capture" data-active={busy||checking}>
     {localLive&&!busy&&locked&&remaining!==undefined&&<p role="status">
-      {remaining===-1?'To reconnect, quit SignFlow from the tray and reopen it from Start.':waiting||'You’ve reached your live signing limit. You can still preview your camera.'}
+      {remaining===-1?<>Couldn’t check live signing. <button className="link"
+        onClick={()=>window.dispatchEvent(new Event('signflow:allowance'))}>Check again</button></>:waiting||'You’ve reached your live signing limit. You can still preview your camera.'}
     </p>}
     {confirm&&<div className="cameraConsent" role="group" aria-label="Camera privacy">
       <strong>Sign with your camera?</strong>

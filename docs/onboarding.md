@@ -1,4 +1,4 @@
-# SignFlow 0.6.0 · First run
+# SignFlow 0.6.1 · First run
 
 Open SignFlow on Windows, the Chrome panel, or the practice inbox at `/try`. The greeting appears on the first visit. **Skip tour** and **Open editor** remember completion for this client. **Quick tour** reopens it. The homepage stays accessible without a modal. Tour examples never read your screen or insert text into another app.
 
@@ -21,7 +21,7 @@ Use your preferred hand. For an easy first phrase, try **Yes, thank you**. Pause
 
 ## Private Windows live preview
 
-Run the private installer and open **SignFlow** from Start. The installer includes the signing service and a private copy of its runtime. A new PC needs no prior version, source checkout, Node.js installation or command line.
+Run the private installer. Leave **Open SignFlow now** checked and choose **Finish**, or open **SignFlow** later from Start. The installer includes the signing service and a private copy of its runtime. A new PC needs no prior version, source checkout, Node.js installation or command line.
 
 **First installation**
 
@@ -31,11 +31,11 @@ To disable the shared service, open **Settings & privacy → Live signing**. You
 
 **Existing live installation**
 
-Quit from the tray, run the same installer and open **SignFlow** from Start. The new shortcut runs the installed app. The app reads the existing launcher's project path as metadata. The bundled service uses the original private `.env` and usage ledger, including any custom ledger path. Keep those files in place. No project patch, Git pull or runtime update is needed. Disabling this setup leaves its private files untouched. See the [upgrade and rollback guide](quick-signing.md#install-or-roll-back-the-private-build).
+Quit from the tray, run the same installer and choose **Finish**. The new shortcut runs the installed app. The app reads the existing launcher's project path as metadata. The bundled service uses the original private `.env` and usage ledger, including any custom ledger path. Keep those files in place. No project patch, Git pull or runtime update is needed. Disabling this setup leaves its private files untouched. See the [upgrade and rollback guide](quick-signing.md#install-or-roll-back-the-private-build).
 
 An existing encrypted configuration from 0.5.7 continues to work on the same Windows profile. Turning that connection off removes its key and keeps the usage ledger.
 
-For local owner configurations the editor and shortcut share one active session and the same usage history. There is no local per-minute start limit. Canceled and failed starts can still count. Provider charges and limits apply. The service supplies one-use credentials over a restricted local connection. Phone pairing and avatars are unavailable in local mode. Quit from the tray and reopen from Start to renew the one-hour local session.
+For local owner configurations the editor and shortcut share one active session and the same usage history. There is no local per-minute start limit. Canceled and failed starts can still count. Provider charges and limits apply. The service supplies one-use credentials over a restricted local connection. Phone pairing and avatars are unavailable in local mode. The installed app renews its one-hour local connection automatically as needed. Renewal does not start your camera or request a paid session.
 
 ## Verification
 
