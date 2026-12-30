@@ -67,7 +67,7 @@ internal sealed class Target {
 
     IntPtr window, field;
     uint pid;
-    int start, end, style;
+    int start, end, style, promptOffset;
     bool rich;
     string title, value, name, automationId, labelName, labelId, placement;
     int[] identity, document;
@@ -181,12 +181,14 @@ internal sealed class Target {
         return text=="\uFFFC" || text=="\u200B" || text=="\r" || text=="\n" || text=="\r\n";
     }
     // Chromium includes CSS-generated prompts in accessible text. An empty
-    // ProseMirror paragraph still has one caret, just before its trailing break.
+    // ProseMirror paragraph has one writable position. UIA reports it on
+    // either side of the generated hint depending on when its tree loaded.
+    // Remember which endpoint it reported and recheck it before writing.
     internal static bool EmptyPrompt(string hint,string full,int start,int end) {
         return !String.IsNullOrWhiteSpace(hint) && hint.Length<=512 &&
             !Regex.IsMatch(hint,@"[\p{Cc}\u2028\u2029\uFFFC\u200B]") &&
             !Sensitive(hint) && !Recipient(hint) &&
-            full==hint+"\n" && start==hint.Length && end==start;
+            full==hint+"\n" && (start==0 || start==hint.Length) && end==start;
     }
     // A single editable paragraph can appear as Group (no ARIA role) or
     // Edit (role=textbox). Older Chromium represents the paragraph as Text
@@ -248,6 +250,7 @@ internal sealed class Target {
         if (placeholder!=null) {
             if (!EmptyPrompt(placeholder,full,start,end)) return false;
             value="";
+            promptOffset=start;
             start=end=0;
         }
         if (value=="\n" && start==0 && end==0) value="";
@@ -454,7 +457,8 @@ internal sealed class Target {
             identity.SequenceEqual(other.identity);
     }
     bool Unchanged(Target other) {
-        return SameElement(other) && placeholder==other.placeholder && value==other.value && start==other.start && end==other.end;
+        return SameElement(other) && placeholder==other.placeholder && promptOffset==other.promptOffset &&
+            value==other.value && start==other.start && end==other.end;
     }
     static bool AtBoundary(string value, int offset) {
         return offset==0 || offset==value.Length ||

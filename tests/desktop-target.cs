@@ -34,7 +34,10 @@ internal static class DesktopTargetTests {
         foreach (var actual in new [] {"A","A\n","\uFFFC!","placeholder","0",null}) Check(!Target.EmptyMarker(actual));
         Check(Target.EmptyPrompt("Ask anything","Ask anything\n",12,12));
         Check(Target.EmptyPrompt("Type a reply","Type a reply\n",12,12));
-        Check(!Target.EmptyPrompt("Ask anything","Ask anything\n",0,0));
+        Check(Target.EmptyPrompt("Ask anything","Ask anything\n",0,0));
+        Check(!Target.EmptyPrompt("Ask anything","Ask anything\n",1,1));
+        Check(!Target.EmptyPrompt("Ask anything","Ask anything\n",13,13));
+        Check(!Target.EmptyPrompt("Ask anything","Ask anything\n",0,12));
         Check(!Target.EmptyPrompt("Ask anything","Ask anything\n",12,13));
         Check(!Target.EmptyPrompt("Ask anything","Ask anything!\n",12,12));
         Check(!Target.EmptyPrompt("Ask anything","Ask anything",12,12));

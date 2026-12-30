@@ -292,7 +292,18 @@ async function exercise(page,app){
       assert(await attempt(id,null,'empty'),app+' '+id+' generated placeholder declined')
       assert(await attempt(id,()=>page.locator('#other').focus(),'empty'),app+' '+id+' generated placeholder stale focus')
     }
-    console.log(app+' generated placeholders replaced in both composer roles and stale focus rejected.')
+    // The same editor can change modes while signing. Neither its DOM
+    // text nor its collapsed selection changes when only the prompt changes.
+    const id='prompt-textarea'
+    let override
+    try{
+      assert(await attempt(id,async()=>{
+        override=await page.addStyleTag({content:'#prompt-textarea p::before{content:"Say anything"!important}'})
+        assert.equal(await page.locator('#prompt-textarea p').evaluate(p=>getComputedStyle(p,'::before').content),'"Say anything"')
+        await wait(350)
+      },'empty'),app+' expected generated prompt capture')
+    }finally{if(override)await override.evaluate(style=>style.remove())}
+    console.log(app+' generated placeholders replaced in both composer roles and stale focus or changed prompts rejected.')
   }
   const unsafe=await page.evaluate(()=>{
     const blocked=[]
