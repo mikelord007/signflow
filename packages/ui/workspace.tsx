@@ -623,7 +623,10 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
     else{
       approveSource(q);share(q?.body||'');ask(undefined);bind(undefined);approve(-1)
     }
-    const preserve=!items.length&&!!approved&&text!==practice(original,approved.options).text
+    // Keep what the signer typed or corrected by hand. Turning context on
+    // used to rebuild the draft from the first translation and drop edits.
+    const untouched=approved?practice(original,approved.options).text:corrected||original
+    const preserve=!!text&&!!original&&text!==untouched&&(!!items.length||!!approved)
     const raw=preserve?text:corrected||original||text
     if(!original)setOriginal(raw)
     setContext(items)
@@ -664,8 +667,13 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   }
   function fix(){
     if(!text)return
-    const a=Math.max(0,text.lastIndexOf('. ')+2)
-    const range=active?selection!:{a:a===1?0:a,b:text.length,revision:history.revision}
+    // The last sentence starts after the final ., ? or ! that still has
+    // words after it. Looking only for a full stop replaced the whole draft
+    // when earlier sentences were questions.
+    let a=0
+    const body=text.trimEnd()
+    for(const end of body.matchAll(/[.?!]["”’)]*\s+/g))if(end.index+end[0].length<body.length)a=end.index+end[0].length
+    const range=active?selection!:{a,b:text.length,revision:history.revision}
     if(sample)revise(range,correction)
     else setPiece(range)
   }

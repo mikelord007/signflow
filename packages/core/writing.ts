@@ -1,11 +1,16 @@
 export type ExactWord={term:string,source:string}
 const common=new Set('The A An I We It My Your Can Are Could You And Or Please This That Order Number Dear Hi From To Hello Thank Thanks Yesterday Tuesday Monday Wednesday Thursday Friday Saturday Sunday Ask May Just Our Did When Which Where What How They Their Will Should Don'.split(' '))
+const openers=/^(?:would|could|should|will|shall|do|does|did|is|are|was|were|have|has|had|what|where|when|why|how|who|whom|whose|if|let|lets|there|here|so|but|then|also|not|no|yes|sorry|sure|ok|okay|great|good|see|they|he|she|his|her|their|its|these|those|some|any|all|for|with|at|on|in|by|as|of|be|been|want|need|prefer|meet|call|email|reply|after|before|once|while|since|because|although|however|maybe|perhaps|both|either|neither|each|every|many|most|more|one|two|next|last|today|tomorrow|tonight|now|still|only|even|sent|let's)$/i
 export function terms(sources:{quote:string,source:string}[]):ExactWord[]{
   const result=new Map<string,ExactWord>()
   for(const {quote,source} of sources){
     for(const match of quote.matchAll(/\b(?:[A-Z][\w]*(?:[-.][a-zA-Z0-9]+)*|[a-z]+[A-Z][a-zA-Z0-9]*|[a-z]+-\d+)\b/g)){
       const term=match[0]
       if(term.length<2||term.length>45||common.has(term)||result.has(term))continue
+      // A function word capitalised because it opens a sentence is not a
+      // name, and neither is AM or PM. Both produced junk such as “Use Would”.
+      const opens=/(?:^|[.?!:]\s+|\n\s*)["“‘(]*$/.test(quote.slice(0,match.index))
+      if(/^(?:AM|PM)$/i.test(term)||opens&&openers.test(term))continue
       result.set(term,{term,source})
     }
   }

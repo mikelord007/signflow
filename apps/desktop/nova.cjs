@@ -206,7 +206,12 @@ async function suggest(task,frame,signal,request=fetch){
   if(typeof data?.answer==='string'&&data.answer.trim()){
     const answer=data.answer.trim()
     trace('model answer',answer)
-    return {done:answer.replace(/^\[DONE\]\s*/,'').slice(0,600)||'Finished.',completed:answer.startsWith('[DONE]')}
+    const text=answer.replace(/^\[DONE\]\s*/,'').slice(0,1200)||'Finished.'
+    // The model can claim success right after Windows refused its last
+    // step (for example typing into a password field). Don't pass that on.
+    if(answer.startsWith('[DONE]')&&task.stuck)
+      return {done:'Not finished. Windows refused the last step, so check the screen. Nova reported: '+text,completed:false}
+    return {done:text,completed:answer.startsWith('[DONE]')}
   }
   if(!Array.isArray(data?.actions)||!data.actions.length||data.actions.length>8)
     fail('Nova couldn’t verify the next steps.')

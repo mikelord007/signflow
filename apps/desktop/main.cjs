@@ -411,7 +411,7 @@ function taskCard(item,task,label,review){
 // step is chosen by the model from a fresh screenshot. Only the drawing and
 // search overlays, which are not screen control, stay with the catalog.
 async function planComputer(item,text,signal){
-  if(!item.redirect&&/^(?:draw|circle|mark|point to|search)\b/i.test(text))return
+  if(!item.redirect&&/^(?:draw|circle|mark|highlight|point (?:to|at)|search)\b/i.test(text))return
   const enabled=await nova.available(signal)
   signal.throwIfAborted()
   nova.trace('goal',text,enabled?'screen control':'service has no Nova')
@@ -956,7 +956,20 @@ function configureBar(){
     item.win.setFocusable(expanded)
     if(restore)promptFocus(restore)
     if(yieldFocus)syncMascot()
-    if(expanded){item.reviewed=true;item.win.focus()}
+    if(expanded){
+      item.reviewed=true
+      item.win.focus()
+      // Windows can refuse the foreground change, for example while Start or
+      // Search is open. A typing box without the keyboard sends every key to
+      // the other app, so ask once more and otherwise close the box.
+      if(item.typed&&!mac)setTimeout(()=>{
+        const waiting=()=>bar===item&&!item.win.isDestroyed?.()&&item.expanded&&!item.planning&&!item.plan&&!item.diveRan&&!item.win.isFocused()
+        if(!waiting())return
+        item.win.show()
+        item.win.focus()
+        setTimeout(()=>{if(waiting())disposeBar(item)},300).unref?.()
+      },200).unref?.()
+    }
   })
   handle('pending',pending)
   handle('dismiss',dismissReview)

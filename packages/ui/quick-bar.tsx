@@ -303,7 +303,10 @@ export function QuickBar(){
   useEffect(()=>{
     const card=root.current
     if(!card||!autoDismiss)return
-    idle.current=countdown(card,dismissSeconds,()=>{
+    // A spoken-style answer from Nova needs reading time. Five seconds hid
+    // a paragraph before anyone could finish it.
+    const reading=dive&&message?Math.max(dismissSeconds,Math.min(90,Math.ceil(message.length/12))):dismissSeconds
+    idle.current=countdown(card,reading,()=>{
       if(closed.current||current.current!==phase||document.hidden||commit.current!=='ready')return
       if(replyOnly||phase==='error'||phase==='done')return cancel()
       if(!latest.current.trim())return
@@ -322,7 +325,7 @@ export function QuickBar(){
       return ()=>{if(!sent)restore?.()}
     })
     return ()=>{idle.current?.();idle.current=undefined}
-  },[phase,autoDismiss,dismissSeconds])
+  },[phase,autoDismiss,dismissSeconds,message])
 
   // A partial translation keeps the task open without suspending any steps.
   // Only a completed utterance can change the plan.
