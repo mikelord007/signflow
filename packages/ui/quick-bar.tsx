@@ -764,7 +764,7 @@ export function QuickBar(){
               Click a text box, then press <b className="recoveryKeys">{recoverKeys}</b> to insert your text.
             </>}
         </p>}
-        {parkable&&<p>After this prompt hides, you have up to 2 minutes to insert your text.</p>}
+        {parkable&&<p>After this prompt hides, you have up to 2 minutes to insert your text. A new take clears it.</p>}
         <div className="quickActions">
           <button disabled={!hasText||recovery.checking||copying} onClick={copy}>{copied?<Check/>:<Copy/>}{copied?'Copied':'Copy text'}</button>
           {!blocked&&target&&commit.current==='ready'&&<button className="quickPrimary" disabled={!text.trim()} onClick={()=>void insert(text)}>

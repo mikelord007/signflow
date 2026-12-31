@@ -1,5 +1,7 @@
 # SignFlow
 
+[Install and verify the private 0.7.0 desktop preview](docs/redesign.md) for Windows and macOS. First launch opens the illustrated ASL tour. Returning users open directly to the signing status and draft.
+
 **[Flow Dive](docs/flow-dive.md)** on Windows and macOS lets you sign commands to a floating mascot, locate controls and draw on screen. The owner connects OpenAI once through the shared service.
 
 **Sign in ASL. Write where you work.**
@@ -22,7 +24,7 @@ In scripted practice, choose **Start scripted take** and **New message arrives**
 
 ### Start with the guided tour
 
-**SignFlow 0.6.3** introduces webcam signing, selected context, spelling suggestions, meaning review and insertion one step at a time. Choose **Quick tour** to start again. The [first-run guide](docs/onboarding.md) includes three starter signs, setup for a private Windows live session and instructions for enabling it in the existing SignFlow app.
+**SignFlow 0.7.0** introduces webcam signing, selected context, spelling suggestions, meaning review and insertion one step at a time. Choose **Quick tour** to start again. The [first-run guide](docs/onboarding.md) includes three starter signs, setup for a private Windows live session and instructions for enabling it in the existing SignFlow app.
 
 ### Try it locally
 

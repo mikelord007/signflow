@@ -1,9 +1,9 @@
 import {CameraChoice} from './sign-status'
-import {FileText,ClipboardList,MousePointer2,BookMarked,ScanText as ContextIcon} from 'lucide-react'
+import {FileText,ClipboardList,MousePointer2,BookMarked} from 'lucide-react'
 import {ScreenSettings,ContextReview,type SourceReview} from './screen-context'
 import {useTakeReport} from './take-report'
 import {useState,useRef,useEffect} from 'react'
-import {Undo2,Redo2,RotateCcw,ArrowRight,Mail,MessagesSquare,Check,Copy,Link2,Pin,Reply,ArrowDownLeft,ScanText,ChevronDown,Pencil,Hand,Trash2,Eye,Video,RefreshCw,Settings2,Keyboard,X,BookOpen} from 'lucide-react'
+import {Undo2,Redo2,RotateCcw,ArrowRight,Mail,MessagesSquare,Check,Copy,Link2,Pin,Reply,ArrowDownLeft,ScanText,ChevronDown,Pencil,Hand,Trash2,Eye,Video,RefreshCw,Settings as SettingsIcon,Keyboard,X,BookOpen} from 'lucide-react'
 import {compose,direct,History,times,pin,replace,changes,removedLocks,comparison,invitation,correction,type Draft,type Evidence} from '../core/draft'
 import {LockDecision} from './lock-decision'
 import {question,differs,opening,updateText,edited,rebind,type Question} from '../core/conversation'
@@ -215,8 +215,8 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
       {app.signingModel&&!pending&&<SigningModel app={app}/>}
       {(app.shortcut||app.currentShortcut)&&<section><h3 id="setting1" tabIndex={-1}>Quick signing</h3>
         {app.name==='macOS'&&!current?<p>Signing shortcut unavailable. Choose another combination under Change shortcut.</p>:
-        <p>{current==='Double Caps Lock'?'Tap Caps Lock twice or press '+signingShortcut(app.name):current?'Press '+current:'Use your shortcut'} to open the signing bar. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Repeating while you wait cancels. You can also cancel with × or Escape.</p>}
-        <p>Sign when the bar turns green. While connecting, SignFlow holds video in memory and sends it in order once connected.</p>
+        <p>{current==='Double Caps Lock'?'Tap Caps Lock twice or press '+signingShortcut(app.name):current?'Press '+current:'Use your shortcut'} to open the Flowbar. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Repeating while you wait cancels. You can also cancel with × or Escape.</p>}
+        <p>Sign when you see the hand and “Sign now”. While connecting, SignFlow holds video in memory and sends it in order once connected.</p>
         {app.autoSign&&<label className="autoChoice">
           <input type="checkbox" disabled={automatic===undefined} checked={!!automatic} onChange={async e=>{
             try{setAuto(await app.autoSign!(e.target.checked))}catch{notify('Couldn’t save your choice.')}
@@ -260,7 +260,7 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
         {app.sounds&&<label className="autoChoice">
           <input type="checkbox" disabled={sounds===undefined} checked={!!sounds} onChange={async e=>{
             try{setSounds(await app.sounds!(e.target.checked))}catch{notify('Couldn’t save your sound setting.')}
-          }}/>Play sounds for the signing bar</label>}
+          }}/>Play sounds for the Flowbar</label>}
         {app.dismissSeconds&&<label className="dismissChoice">Hide idle prompts and errors after
           <select value={dismissSeconds??5} disabled={dismissSeconds===undefined} aria-describedby="dismissHint"
             onChange={async e=>{
@@ -332,11 +332,11 @@ export function Workspace(){
   }
   const tourButton=<button className="link tourButton" onClick={launchTour}>{app&&<BookOpen/>}Quick tour</button>
   return <div id="workspace" className={'workspace '+(app?'panel '+app.name.toLowerCase():'demo')}>
-    {app?<><header className="panelHeader"><Brand/><span className="row">{tourButton}<IconButton label="Settings & privacy" onClick={()=>setSettings(true)}><Settings2/></IconButton></span></header>
+    {app?<><header className="panelHeader"><Brand/><span className="row">{tourButton}<IconButton label="Settings & privacy" onClick={()=>setSettings(true)}><SettingsIcon/></IconButton></span></header>
       {dive&&<FlowDive app={app} pending={pendingRestart} close={()=>setDive(false)}/>}
       {settings&&<Settings app={app} current={shortcut} update={update} close={()=>setSettings(false)} pending={pendingRestart} saved={setPendingRestart}/>}
       {app.liveSetup&&!tour&&(!enabled||pendingRestart)&&<div className="setupPrompt">
-        <span>{pendingRestart?'Restart needed':'Practice mode'}</span>
+        <span>{pendingRestart?'Restart needed':'Live signing is off'}</span>
         <button className="link" onClick={()=>setSettings(true)}>{pendingRestart?'Review changes':'Live signing settings'}<ArrowRight/></button>
       </div>}
       <div className="tabs"><button aria-pressed={!form} onClick={()=>setForm(false)}><FileText/>Dictation</button>
@@ -666,7 +666,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
         else if(live)previewSource(approved?{scope:'window',original:{source:approved.source,quote:approved.body},pins:[]}:
           {scope:'pins',pins:context.map(e=>({source:e.source,quote:e.quote}))})
       }}>
-        <summary>{app&&<ContextIcon/>}Resolve references in this draft</summary>
+        <summary>{app&&<ScanText/>}Resolve references in this draft</summary>
         <ContextReview key={sourceKey} bridge={app} text={text} accessCode={accessCode} snapshot={referencePreview}
           disabled={!editable} revision={history.revision} pending={looking}
           original={needsReview?()=>{hold(false);notify('Original kept.')} :undefined} apply={result=>{
@@ -771,7 +771,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
       {app&&!live&&!text&&<div className="hint">
         {!text&&<button className="link" onClick={()=>{const s=context.some(e=>e.id==='A')?comparison:invitation;setOriginal(s);commit(direct(s))}}>Use an example</button>}
       </div>}
-      {report.panel(draft,done)}
+      {!app&&report.panel(draft,done)}
       {scriptPending&&<div className="notice" role="status">Scripted take · Final text pending…</div>}
       {original&&!scriptPending&&(!app||text!==original||!!choices.length)&&<div className="transcript">
         <div className="sectionTitle"><div className="eyebrow">{sample?<Hand/>:<Video/>}{review.last?.raw&&review.last.raw!==original?'Reviewed text':sample?'Sample translation':live?'Translation':'Original text'}</div>
@@ -828,6 +828,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
         <IconButton label="Copy draft" disabled={blockedDraft||held||!text||!!choices.length||busy||review.blocked||!!piece} onClick={copyDraft}><Copy/></IconButton></>}
       </div>
       {app&&<>
+        {report.panel(draft,done)}
         {app.context&&<ScreenSettings app={app} clear={()=>{
           previewSource(undefined);remount(n=>n+1);setContext([]);setManual('');forgetQuestion()
         }}/>}

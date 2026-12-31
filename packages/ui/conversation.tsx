@@ -19,7 +19,7 @@ export function QuestionChange({from,to,choose,cancel,disabled,canSwitch}:Change
     <small>New message · {to.source}</small><Quote value={to} other={from}/>
     <div className="row">
       <button disabled={disabled} onClick={()=>choose(false)}>Reply to original</button>
-      <button disabled={disabled||!canSwitch} onClick={()=>choose(true)}>Use new options</button>
+      <button disabled={disabled||!canSwitch} onClick={()=>choose(true)}>Use the new meeting options</button>
       <button className="link" disabled={disabled} onClick={cancel}>Cancel</button>
     </div>
     {disabled?<small>Finish reviewing this take before choosing.</small>:!canSwitch&&<small>Your time is no longer linked to a choice. Keep your edited reply or cancel and copy it.</small>}

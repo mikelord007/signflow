@@ -14,6 +14,7 @@ try{
    window.calls=[]
    let setting={scope:'off'}
    window.platform={name:'Windows',context:async s=>{
+     if(!s&&window.delayPins)await new Promise(resolve=>{window.releasePins=resolve})
      if(s==='clear'){setting={scope:'off'};pins.length=0}
      else if(s)setting=s
      return {setting,once:!!setting.once,base:'off',pins,displays:[{id:135,label:'Left monitor · 1600 × 900'},{id:33,label:'Primary · 1280 × 800'}]}
@@ -43,9 +44,14 @@ try{
  const draft=page.getByLabel('Your draft',{exact:true})
  const raw="I can't do the second one. Can we move it?"
  await draft.fill(raw)
+ await page.evaluate(()=>window.delayPins=true)
  await page.getByText('Resolve references in this draft').click()
  const excerpt=page.getByLabel('Excerpt to share')
  await excerpt.fill('Unrelated\nTuesday at 10 AM or Thursday at 3 PM')
+ // The paste must survive late pin metadata.
+ await page.waitForFunction(()=>!!window.releasePins)
+ await page.evaluate(()=>window.releasePins())
+ await page.locator('.contextReview>strong').waitFor()
  await excerpt.evaluate(e=>{e.focus();e.setSelectionRange(10,e.value.length)})
  await click('Keep selected lines only')
  assert.deepEqual(await page.evaluate(()=>window.calls),[])

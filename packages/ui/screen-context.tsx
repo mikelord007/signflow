@@ -84,7 +84,13 @@ export function ContextReview({bridge,snapshot,text,revision,apply,original,acce
     }
   }
   useEffect(()=>()=>cancel(),[revision,snapshot,disabled])
-  useEffect(()=>{if(snapshot){edit(snapshot.original?.quote||'');switchTo(false);select([]);ask([]);say('')}},[snapshot])
+  useEffect(()=>{
+    if(!snapshot)return
+    // Pin metadata can arrive after the user has already pasted text.
+    // Only a new, revision-bound source supplies an initial excerpt.
+    if(snapshot.scope!=='pins')edit(snapshot.original?.quote||'')
+    switchTo(false);select([]);ask([]);say('')
+  },[snapshot])
   const selected=snapshot?.pins.filter((_,i)=>pins.includes(i))||[]
   const lines=[...selected]
   if(excerpt.trim())lines.push({quote:excerpt.trim(),source:source?.quote.includes(excerpt.trim())?source.source:'Edited excerpt'})

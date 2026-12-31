@@ -16,7 +16,7 @@ foreach ($path in $dest,$userDir,$link) {
 $proof = (New-Item -ItemType Directory -Path 'release/installed-proof' -Force).FullName
 $fw = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $inspect = Join-Path $env:RUNNER_TEMP "inspect-installed-$PID.exe"
-& "$fw\csc.exe" /nologo /target:exe /platform:x64 /r:System.Drawing.dll /r:System.Windows.Forms.dll "/r:$fw\WPF\WindowsBase.dll" "/r:$fw\WPF\UIAutomationClient.dll" "/r:$fw\WPF\UIAutomationTypes.dll" "/out:$inspect" tests/windows-installed.cs
+& "$fw\csc.exe" /nologo /target:exe /platform:x64 /r:System.Drawing.dll /r:System.Windows.Forms.dll "/r:$fw\WPF\WindowsBase.dll" "/r:$fw\WPF\UIAutomationClient.dll" "/r:$fw\WPF\UIAutomationTypes.dll" "/out:$inspect" "$PSScriptRoot\windows-installed.cs"
 if ($LASTEXITCODE) { throw 'Could not compile the installed window probe.' }
 
 function Install-Setup([string]$Folder, [string]$Release, [string]$Source) {

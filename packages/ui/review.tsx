@@ -435,15 +435,22 @@ export function ReviewPanel({onExample,review,text,revision,busy,practice,live,o
         }
         if(pair||check&&!p.earlier)return null
         if(!p.earlier&&(reading.pairs.length||reading.checks.length))return <p key={p.id}>{p.value}</p>
+        const compareDirectly=window.platform&&p.earlier&&!p.detail
         return <div className={'reading'+(p.earlier&&!p.decision?' dispute':'')} key={p.id}>
         <small>Sentence {i+1}{p.decision?' · Reviewed':''}</small>
-        {p.detail?<MissingDetail row={p}/>:p.earlier&&<>
+        {compareDirectly?<div className="sfReadings" role="group" aria-label="Choose the sentence you meant">
+          {(['earlier','final'] as const).map(id=><button key={id} disabled={busy||!!repair}
+            aria-pressed={p.decision===id} onClick={()=>review.choose(p,id)}>
+            <span>{id==='earlier'?'Earlier':'Later'}</span>
+            <span><Highlight value={id==='earlier'?p.earlier!:p.final} other={id==='earlier'?p.final:p.earlier!}/></span>
+          </button>)}
+        </div>:p.detail?<MissingDetail row={p}/>:p.earlier&&<>
           <p>Earlier · <Highlight value={p.earlier} other={p.final}/></p>
           <p>Final · <Highlight value={p.final} other={p.earlier}/></p>
         </>}
         {(!p.earlier||p.decision)&&<strong>{p.decision==='exclude'?'Excluded':p.value}</strong>}
         <div className="row">
-          {p.earlier&&<>
+          {p.earlier&&!compareDirectly&&<>
             <button disabled={busy||!!repair} aria-pressed={p.decision==='earlier'} onClick={()=>review.choose(p,'earlier')}>Use earlier</button>
             <button disabled={busy||!!repair} aria-pressed={p.decision==='final'} onClick={()=>review.choose(p,'final')}>{p.detail?'Keep final':'Use final'}</button>
           </>}

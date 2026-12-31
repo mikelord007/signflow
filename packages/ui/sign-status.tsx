@@ -1,3 +1,5 @@
+import {useEffect,useState} from 'react'
+import {selectedCamera,saveCamera} from '../media/camera-choice'
 import {CameraOff,Hand,Scan,Check,LoaderCircle,Video,TriangleAlert} from 'lucide-react'
 
 // Shared frame corners mark where a take starts and where its words land.
@@ -5,25 +7,27 @@ export function SignMark({children}:{children?:React.ReactNode}){
   return <span className="signMark" aria-hidden="true"><Scan/>{children||<Hand/>}</span>
 }
 
-export function SignStatus({status,stream,checking,busy,blocked,live,locked,done,hasText}:{
-  status:string,stream:boolean,checking:boolean,busy:boolean,blocked:boolean,live:boolean,locked:boolean,done?:boolean,hasText?:boolean
+export function SignStatus({status,stream,checking,busy,blocked,live,locked,unavailable,done,hasText}:{
+  status:string,stream:boolean,checking:boolean,busy:boolean,blocked:boolean,live:boolean,locked:boolean,unavailable:boolean,done?:boolean,hasText?:boolean
 }){
   const signing=busy&&status.startsWith('Signing')
   const translating=busy&&status.includes('finalizing')
   const connecting=busy&&!signing&&!translating
   const problem=!busy&&!checking&&status.startsWith('Camera off · ')&&
     !['Translation ready','Canceled','Preview closed'].some(s=>status.endsWith(s))
+  const denied=problem&&/allow camera|access denied/i.test(status)
   const title=checking?(stream?'Camera preview':'Opening camera…'):
     signing?'Signing':translating?'Translating…':connecting?(stream?'Connecting…':'Opening camera…'):
-    problem?'Signing stopped':locked?'Checking live signing…':done?'Inserted':blocked?'Review your take':
+    denied?'Camera access blocked':problem?'Signing stopped':done?'Inserted':blocked?'Review your take':
+    unavailable?'Live signing unavailable':locked?'Checking live signing…':
     !live?'Practice mode':hasText?'Review your draft':'Ready to start'
   const detail=checking?(stream?'Local only · No translation':'Waiting for permission'):
     signing?(status.includes('second turn')?'Sign now · second turn':'Sign now · Video only'):
     translating?(status.includes('unavailable')?'Camera off · Finishing the first take only':'Camera off · Waiting for text'):
     connecting?(stream?'Camera on · Wait to sign':'Wait to sign'):
     problem?status:done?'Camera off · Nothing sent':!live?'Camera off · Try an example or type':
-    locked?'Camera off':status==='Camera off'?'Camera off · Live dictation':status
-  const Icon=signing?Hand:checking&&stream?Video:busy||checking?LoaderCircle:problem?TriangleAlert:
+    locked?'Camera off · You can still type':status==='Camera off'?'Camera off · Live dictation':status
+  const Icon=signing?Hand:checking&&stream?Video:busy||checking?LoaderCircle:problem||unavailable?TriangleAlert:
     done?Check:CameraOff
   return <div className="sfStatus" data-state={signing?'sign':problem?'error':'idle'}>
     <SignMark><Icon/></SignMark>
@@ -59,8 +63,6 @@ export function WelcomeArt(){
   </svg>
 }
 
-import {useEffect,useState} from 'react'
-import {selectedCamera,saveCamera} from '../media/camera-choice'
 export function CameraChoice(){
   const [choices,set]=useState<MediaDeviceInfo[]>([])
   const [value,choose]=useState(selectedCamera)

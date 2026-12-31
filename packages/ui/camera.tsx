@@ -1,7 +1,7 @@
 import {cameraConstraints} from '../media/camera-choice'
 import {SignStatus} from './sign-status'
 import {useRef,useEffect,useState} from 'react'
-import {Camera,Hand, Square, FlipHorizontal, Video, SlidersHorizontal} from 'lucide-react'
+import {Camera,Hand,Eye,EyeOff, Square, FlipHorizontal, Video, SlidersHorizontal} from 'lucide-react'
 import {Live} from '../media/live'
 import {desktopLiveError,signingStatus} from './platform'
 import {PhoneWriter} from './phone'
@@ -27,6 +27,7 @@ export function CameraPanel({done,hasText,onCode,busy,setBusy,onText,replacing,a
   const [status,setStatus]=useState('Camera off')
   const [interim,setInterim]=useState('')
   const [code,setCode]=useState('')
+  const [concealed,conceal]=useState(false)
   const [mirror,setMirror]=useState(true)
   const [options,showOptions]=useState(false)
   const [confirm,ask]=useState(false)
@@ -97,12 +98,18 @@ export function CameraPanel({done,hasText,onCode,busy,setBusy,onText,replacing,a
     offerContinuation(false)
     live.current?.cancel()
     live.current=undefined
+    conceal(false)
     setStream(null)
     setStatus('Camera off · '+message)
     setInterim('')
     setBusy(false)
   }
-  function fail(message:string){review?.cancel();end(message)}
+  function fail(message:string){
+    review?.cancel()
+    if(window.platform&&message.startsWith('Camera access denied.'))
+      message='Allow camera access in '+(window.platform.name==='macOS'?'System Settings → Privacy & Security → Camera.':'Windows Settings → Camera.')
+    end(message)
+  }
   function cancel(){fail('Canceled');abort()}
   useEffect(()=>{
     const hide=()=>{if(document.hidden&&(live.current||local.current))cancel()}
@@ -223,20 +230,23 @@ export function CameraPanel({done,hasText,onCode,busy,setBusy,onText,replacing,a
       </svg>
       <span>Keep your face, hands and upper body in view.</span>
     </div>}
-    {stream&&<div className="frame"><video autoPlay muted playsInline ref={video} style={{transform:mirror?'scaleX(-1)':'none'}}/></div>}
+    {stream&&<div className="frame" hidden={concealed}><video autoPlay muted playsInline ref={video} style={{transform:mirror?'scaleX(-1)':'none'}}/></div>}
     <div className="cameraState">
     {desktop?<SignStatus status={status} busy={busy} checking={checking} stream={!!stream} live={enabled}
-      blocked={!!blocked} locked={locked} done={done} hasText={hasText}/>:status!=='Camera off'&&<p role="status">{status}</p>}
+      blocked={!!blocked} locked={locked} unavailable={locked&&remaining!==undefined} done={done} hasText={hasText}/>:status!=='Camera off'&&<p role="status">{status}</p>}
     {checking&&<p>{cue||'Keep your face, hands and upper body in view.'}</p>}
-    {interim&&!stable&&<p className="latest">Provisional · {interim.slice(-180)}</p>}
+    {!desktop&&interim&&!stable&&<p className="latest">Provisional · {interim.slice(-180)}</p>}
     {busy&&canContinue&&<p>You can start another line while this one finishes.</p>}
-    {!confirm&&<div className="row cameraActions">
+    {!confirm&&!(desktop&&blocked&&!checking&&!busy)&&<div className="row cameraActions">
       {busy&&canContinue&&<button className="primary" onClick={()=>void live.current?.continueSigning()}><Camera/>Continue signing</button>}
       {busy?<><button className="primary" disabled={!status.startsWith('Signing')} onClick={()=>live.current?.stop()}><Square/>Finish</button><button onClick={cancel}>Cancel</button></>:
-        <>{enabled&&<button className="primary" disabled={!!done||!credential||blocked||checking&&!stream||locked} onClick={requestStart}><Hand/>{replacing||review?.replacing?'Sign replacement':'Start signing'}</button>}
+        <>{enabled&&<button className="primary" disabled={!credential||blocked||checking&&!stream||locked} onClick={requestStart}><Hand/>{replacing||review?.replacing?'Sign replacement':'Start signing'}</button>}
         {checking?<button onClick={()=>end('Preview closed')}>Close preview</button>:<button className={enabled?'':'primary'} disabled={blocked} onClick={preview} title="Preview camera" aria-label="Preview camera"><Video/>Preview camera</button>}</>}
+      {desktop&&busy&&stream&&<button className="cameraOptionsButton" aria-label={concealed?'Show preview':'Hide preview'}
+        title={concealed?'Show preview':'Hide preview'} onClick={()=>conceal(!concealed)}>{concealed?<Eye/>:<EyeOff/>}</button>}
       <button className="cameraOptionsButton" aria-label="Camera options" title="Camera options" aria-expanded={options} onClick={()=>showOptions(!options)}><SlidersHorizontal/></button>
     </div>}
+    {desktop&&interim&&!stable&&<p className="latest">Provisional · {interim.slice(-180)}</p>}
     {options&&!confirm&&<div className="cameraOptions">
       <div className="row">
         <button onClick={()=>setMirror(!mirror)} aria-pressed={mirror}><FlipHorizontal/>Mirror</button>

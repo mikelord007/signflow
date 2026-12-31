@@ -76,7 +76,7 @@ try{
     await preview.waitFor()
     assert.match(await preview.textContent(),/Thursday at 3 PM/)
     await p.locator('#workspace').screenshot({path:'.work/question-choice.png'})
-    await click(original?'Reply to original':'Use new options')
+    await click(original?'Reply to original':'Use the new meeting options')
     assert.match(await metric('Stages'),original?/Final received → Original/:/Final received → Updated/)
     assert.match(await metric('Time to final'),/^[0-9]+\.[0-9] s$/)
     const expected=original?'Thursday at 3 PM':'Monday at noon'
@@ -115,7 +115,7 @@ try{
   await click('Edit')
   await draft.fill((await draft.inputValue())+' Thank you!')
   await click('New message arrives')
-  await click('Use new options')
+  await click('Use the new meeting options')
   assert.match(await preview.textContent(),/Monday at noon.*Thank you!/)
   await click('Approve reply')
   await field.fill('another reply')

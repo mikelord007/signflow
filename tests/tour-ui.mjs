@@ -105,7 +105,7 @@ try{
   async function start(){
     await tour.getByLabel('SignFlow access code').fill('tour-test')
     await click('Start signing')
-    await status('Signing')
+    await status(/^Signing/)
     await fit()
   }
   async function cleanup(){
