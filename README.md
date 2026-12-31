@@ -43,6 +43,8 @@ Choose **Try a translation change** to resolve a simulated disagreement or **Add
 
 ### Run checks and package
 
+On x64 Windows, double-click [Build SignFlow.cmd](Build%20SignFlow.cmd) to build the latest Windows branch in a separate checkout. See [first-run setup and output folders](docs/windows-local-build.md).
+
 ```sh
 npm run check
 npm run test:packaged-camera

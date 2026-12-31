@@ -19,3 +19,7 @@ The existing `tests/mac-ui.mjs` editor comparison assumes identical screenshots 
 ## Testing the Windows UI without Actions
 
 The private `cloud/signflow-windows-preview` branch carries a Windows testing kit for renderer commit `9ab6aae`. Its launcher copies a compatible installed Windows runtime and native helpers into a separate user folder. The preview uses an isolated profile and the same desktop renderer as the Windows workspace. Its optional HTML file uses a simulated bridge for offline practice. The kit changes no app behavior, production packaging, Mac code or platform permissions. There is no corresponding Mac feature to implement.
+
+## One-click local Windows installer build
+
+`Build SignFlow.cmd` downloads the Windows branch into a fresh checkout on the user's x64 Windows PC. `scripts/build-windows-local.ps1` checks dependencies, offers WinGet setup, runs the existing Windows packager and checks the resulting installer digest. Builds and their commit IDs stay in separate local folders. This is Windows developer tooling only. No renderer, saved preference, macOS packaging or installer behavior changed. See [Windows build instructions](windows-local-build.md).
