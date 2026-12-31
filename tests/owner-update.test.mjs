@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {existsSync,writeFileSync} from 'node:fs'
 import {PassThrough} from 'node:stream'
-import {updateModels,connectDive,readProjectKey} from '../apps/signing/owner.mjs'
+import {updateModels,connectDive,connectContext,readProjectKey} from '../apps/signing/owner.mjs'
 
 const projectKey='sk-'+'proj-'+'x'.repeat(63)
 const endpoint='https://signflow-signing.signflow.workers.dev'
@@ -65,7 +65,8 @@ function mock({login=false,domain='signflow',enabled=true,names=required,binding
       assert.equal(options.body,undefined)
       assert.match(options.headers['X-SignFlow-Client'],/^[0-9a-f-]{36}$/)
       const headers=reports.length&&lag--<=0?{'X-SignFlow-Models':header}:{}
-      if(marker&&uploads.length)headers['X-SignFlow-Dive']='1'
+      if(marker&&(uploads.length||names.includes('OPENAI_FLOW_DIVE_KEY')))headers['X-SignFlow-Dive']='1'
+      if(marker&&uploads[0]?.SIGNFLOW_CONTEXT_LIMIT)headers['X-SignFlow-Context']='1'
       return Response.json({remaining:null},{headers,status:ready?200:503})
     }
     assert.equal(options.method,'GET')
@@ -89,7 +90,12 @@ function mock({login=false,domain='signflow',enabled=true,names=required,binding
       readKey:async()=>{events.push('hidden');return key}
     })
   }
-  return {events,calls,reports,questions,uploads,connect,update:()=>updateModels(options)}
+  function context(limit='2',confirmation='DEPLOY'){
+    const answers=[limit,confirmation]
+    return connectContext({...options,prompt:async message=>{questions.push(message);return answers.shift()},
+      readKey:async()=>assert.fail('Do not ask for a project key')})
+  }
+  return {events,calls,reports,questions,uploads,connect,context,update:()=>updateModels(options)}
 }
 
 test('owner update pins an existing Worker, preserves variables, and only polls status',async()=>{
@@ -197,4 +203,22 @@ test('Flow Dive checks the secret names, status marker and model list, suppressi
     assert.equal(f.uploads.length,1)
     assert(!existsSync(f.reports[0]))
   }
+})
+
+test('context activation requires configured Flow Dive and explicit owner approval, updates only the sublimit',async()=>{
+  const names=[...required,'OPENAI_FLOW_DIVE_KEY','FLOW_DIVE_LIMIT']
+  const f=mock({names})
+  assert.equal(await f.context(),endpoint)
+  assert.deepEqual(f.uploads,[{SIGNFLOW_CONTEXT_LIMIT:'2'}])
+  assert.match(f.questions[0],/Flow Dive/)
+  assert.match(f.questions[1],/DEPLOY/)
+  const canceled=mock({names})
+  assert.equal(await canceled.context('2',''),undefined)
+  assert.equal(canceled.reports.length,0)
+  for(const missing of [{},{names,marker:false}]){
+    const g=mock(missing)
+    await assert.rejects(g.context(),/Connect Flow Dive/)
+    assert.equal(g.questions.length+g.reports.length,0)
+  }
+  await assert.rejects(mock({names}).context('unlimited'),/positive whole number/)
 })

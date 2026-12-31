@@ -4,9 +4,9 @@ Open the supplied practice HTML directly or use **/try** on the supplied site. T
 
 ### Try the changing invitation in 30 seconds
 
-Open `SignFlow-0.6.3-Practice.html` and choose **Try the demo** and **Skip tour**. This optional walkthrough uses scripted text and no camera or credits.
+Open `SignFlow-0.6.3-Practice.html` and choose **Try the demo** and **Skip tour**. Follow along with the silent `SignFlow-0.6.3-Maya.mp4`. The demo uses scripted text and no camera or credits.
 
-1. **0–10 seconds** — Leave **Use context** off and find “the second one” in the draft. Turn it on, then click **Thursday at 3 PM** to see Maya’s second option.
+1. **0–10 seconds** — Find “the second one” in the draft. Choose **Try another wording** to switch to “the later one.” Turn on **Use context** and choose **Thursday at 3 PM** to inspect Maya’s exact words.
 2. **10–20 seconds** — Click **New message arrives**. The draft still says Thursday. Choose **Reply to original**, then **Re-sign last sentence**. The scripted correction asks for the meeting link. Inspect the time again to verify its source.
 3. **20–30 seconds** — Choose **Approve reply**, then **Insert into Maya’s reply**. Check for one copy with Thursday and the link request. Nothing is sent.
 

@@ -40,7 +40,7 @@ async function exercise(page,app){
     '<div contenteditable="true" role="textbox" id="blank-edit" aria-label="Reply"></div>'+
     '<input id="picker" role="combobox" aria-label="Pick one" aria-expanded="false">'+
     '<input id="cc" aria-label="Bcc"><input id="pin" aria-label="One-time code">'+
-    '<input id="notes" aria-label="Message body"><textarea id="reply" aria-label="Reply body"></textarea>'+
+    '<input id="notes" aria-label="Message body"><div role="group" aria-label="Maya" id="thread"><textarea id="reply" aria-label="Reply body"></textarea></div>'+
     '<input id="other" aria-label="Other notes"><input id="addressee" aria-label="To">'+
     '<input id="protected" type="password"><input id="locked" readonly>'+
     '<input data-case="unnamed"><textarea data-case="empty" placeholder="Message body"></textarea>'+
@@ -116,12 +116,12 @@ async function exercise(page,app){
     },{id,mode})
     await wait(200)
   }
-  async function attempt(id,change,mode='selection'){
+  async function attempt(id,change,mode='selection',context=false){
     await prepare(id,mode)
     const rich=composers.includes(id)
     const text=rich?'Zoë':'Kai'
     const initial=await snapshot()
-    const proc=spawn(helper,[String(process.pid)],{windowsHide:true,stdio:['pipe','pipe','inherit']})
+    const proc=spawn(helper,[String(process.pid),...(context?['--context']:[])],{windowsHide:true,stdio:['pipe','pipe','inherit']})
     // Initial activation can start the runner's UIA service. Production
     // continues to use the shorter deadline and falls back to explicit Copy.
     const timer=setTimeout(()=>proc.kill(),id==='protected'?30000:10000)
@@ -212,6 +212,28 @@ async function exercise(page,app){
         await prepare(id) // Restore exact selection and value after moving away.
       }
     ])assert(await attempt(id,mutate),'Expected repeat capture')
+    // Recheck visibility and writable state at submission of the edit.
+    for(const property of ['hidden','disabled']){
+      try{
+        assert(await attempt(id,async()=>{
+          await page.evaluate(key=>{document.activeElement[key]=true},property)
+          await wait(250)
+        }),'Expected repeat capture before '+property)
+      }finally{
+        await page.locator('#'+id).evaluate((field,key)=>{field[key]=false},property)
+      }
+    }
+    if(id==='reply'&&app!=='electron'){
+      // A single-page client can recycle the very same focused text box.
+      // Keep value, focus, selection and window constant. Only the exposed
+      // conversation changes. The context-bound write must be refused.
+      assert(await attempt(id,null,'selection',true),app+' strict capture')
+      assert(await attempt(id,async()=>{
+        await page.locator('#thread').evaluate(el=>el.setAttribute('aria-label','Kai'))
+        await wait(400)
+        assert(await page.locator('#reply').evaluate(el=>document.activeElement===el))
+      },'selection',true),app+' capture before conversation change')
+    }
     verified++
     console.log(app+' '+id+' caret append, selection, one edit, unchanged suffix, stale value, focus and selection checks passed.')
   }
@@ -233,6 +255,26 @@ async function exercise(page,app){
       ()=>page.locator('#other').focus()
     ])assert(await attempt(id,mutate)||mayDecline,label+' expected repeat capture')
     assert(await attempt(id,()=>page.locator('#other').focus(),'empty'),label+' expected empty capture')
+    // Recreate a lookalike editor with the same ID, label and selection.
+    // The old native snapshot cannot authorize an edit to its replacement.
+    try{
+      assert(await attempt(id,async()=>{
+        await page.evaluate(id=>{
+          const old=editors[id].dom
+          const fresh=old.cloneNode(true)
+          old.replaceWith(fresh)
+          fresh.focus()
+          const line=fresh.firstElementChild.firstChild
+          getSelection().setBaseAndExtent(line,6,line,10)
+        },id)
+        await wait(350)
+      },'selection',true)||mayDecline,label+' capture before rerender')
+    }finally{
+      await page.evaluate(id=>{
+        const old=editors[id].dom
+        if(!old.isConnected)document.getElementById(id).replaceWith(old)
+      },id)
+    }
   }
   if(app==='msedge'){
     // Real staged shell + UIA helper, mocked local WebRTC peer. Move focus

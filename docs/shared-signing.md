@@ -29,7 +29,7 @@ Before delivery, check the owner’s status result and the private Windows workf
 
 The desktop app creates a new random ID each time it opens. It can request one temporary session at a time. A Cloudflare Worker and one SQLite Durable Object enforce a combined allowance, eight simultaneous outstanding leases, 20 starts per minute per source address and 60 starts per minute across all users. Releases free slots without refunding the counter. Lost leases expire after 135 seconds. These limits cover issuance, not active WebRTC connections.
 
-Cloudflare sees the source IP and handles session credentials. The service keeps the cumulative count and a random salt. It stores temporary client IDs, lease hashes and salted address hashes for rate limiting, removing expired records on subsequent signing requests. The client sends no camera footage or draft to Cloudflare. Video goes directly to Sign-Speak, which may use it for training. Audio is off. Opening Settings and starting the app request no provider session.
+Cloudflare sees the source IP and handles session credentials. The service keeps the cumulative count and a random salt. It stores temporary client IDs, lease hashes and salted address hashes for rate limiting, removing expired records on subsequent signing requests. The camera session request includes no footage or draft. A separately approved [context lookup](context.md) sends the accepted text and chosen excerpts through Cloudflare to OpenAI. Video goes directly to Sign-Speak, which may use it for training. Audio is off. Opening Settings and starting the app request no provider session.
 
 ## Connect Flow Dive
 
@@ -40,4 +40,8 @@ This is a one-time update for the owner of the existing shared service. End user
 3. Choose a whole number for the lifetime Flow Dive request allowance. **250** is a reasonable starting point for a small demo. Enter the project key privately at the hidden prompt. Type **DEPLOY** only when ready. Existing signing credentials and the signing allowance stay in place.
 4. Wait for the model list and Flow Dive configuration check. The check makes no paid call and cannot confirm OpenAI billing. Test a command after setup. If installation has not been updated, ordinary dictation still works.
 
-The Worker caps request size and response tokens and enforces separate Flow Dive limits of 8 requests per minute per client, 20 per network and 60 globally. The lifetime counter is durable. Provider failures count. Raising the ceiling keeps previous usage. The update supplies the key via standard input to Cloudflare secret storage. Never send it in chat or include it in the installer. Rotate the key in Cloudflare or revoke it in OpenAI to suspend access. See [Flow Dive](flow-dive.md) for data flow and limitations.
+The Worker caps request size and response tokens and enforces shared OpenAI limits of 8 requests per minute per client, 20 per network and 60 globally. The lifetime counter is durable. Provider failures count. Raising the ceiling keeps previous usage. The update supplies the key via standard input to Cloudflare secret storage. Never send it in chat or include it in the installer. Rotate the key in Cloudflare or revoke it in OpenAI to suspend access. See [Flow Dive](flow-dive.md) for data flow and limitations.
+
+## Connect Context
+
+See [Screen context and text resolution](context.md) for the separate owner opt-in, data flow and budget. Enabling context shares the existing OpenAI lifetime allowance and adds a context-specific limit. Updating signing models alone leaves context disabled on an unconfigured Worker.

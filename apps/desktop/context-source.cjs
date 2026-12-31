@@ -38,7 +38,7 @@ function decode(raw,source,previous){
 // Called only for the chosen scope at invocation or an explicit recheck.
 // No clipboard, file, command shell, image IPC or ability to pick another
 // window on a failed recheck. An unavailable source never broadens scope.
-async function captureSource(options,signal,previous){
+async function captureSource(options,signal,previous,run=execFile){
   try{
     const {scope,display,crop,ocr}=options
     if(!['selection','window','display'].includes(scope)||signal?.aborted||
@@ -50,7 +50,7 @@ async function captureSource(options,signal,previous){
     const args=[String(process.pid),scope,monitor?.rect||'-',[x,y,w,h].join(','),
       ocr===true?'ocr':'auto',previous?.identity||'-']
     const output=await new Promise(resolve=>{
-      execFile(join(__dirname,'SignFlowSource.exe'),args,
+      run(join(__dirname,'SignFlowSource.exe'),args,
         {windowsHide:true,shell:false,signal,timeout:7000,maxBuffer:196608,encoding:'utf8'},
         (error,stdout)=>resolve(error?null:stdout))
     })

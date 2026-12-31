@@ -18,6 +18,7 @@ const browser=await chromium.launch({headless:true,
 try {
   const p=await browser.newPage({serviceWorkers:'block'})
   p.setDefaultTimeout(4500)
+  const resolutions=[]
   const errors=[], sessions=[], offers=[], removed=[], released=[]
   p.on('pageerror',err=>errors.push(err.message))
   await p.route('**/*',async route=>{
@@ -29,6 +30,14 @@ try {
     if(url===origin+'/app.js')return route.fulfill({contentType:'text/javascript',body:js})
     for(const file of ['style.css','inter.woff2','icon32.png']){
       if(url===origin+'/'+file)return route.fulfill({path:'dist/web/'+file})
+    }
+    if(url===origin+'/api/context'&&method==='POST'){
+      resolutions.push(req.postDataJSON())
+      assert.equal(req.headers().authorization,'Bearer test-access')
+      return route.fulfill({json:{decision:'resolved',intent:'refer',candidates:[
+        {id:'first',source:'s1',quote:'Tuesday at 10 AM',occurrence:0},
+        {id:'second',source:'s1',quote:'Thursday at 3 PM',occurrence:0}
+      ],fragments:[{replace:'The second one',ids:['second']}]}})
     }
     if(url===origin+'/api/session'&&method==='POST'){
       sessions.push([req.headers().authorization,req.postData()])
@@ -149,8 +158,8 @@ try {
   const field=p.getByLabel('Reply to Maya')
   const toggle=p.getByRole('switch')
   const raw='The second one works for me. Ask if we can meet online.'
-  const prefix='Hi Maya, Thursday at 3 PM works for me. '
-  const question='Could we meet online?'
+  const prefix='Thursday at 3 PM works for me. '
+  const question='Ask if we can meet online.'
   const replacement='Could you send a meeting link?'
   assert.equal(await toggle.getAttribute('aria-checked'),'false')
   await start()
@@ -161,8 +170,13 @@ try {
   assert.equal(await toggle.getAttribute('aria-checked'),'true')
   await start()
   await finish(raw)
+  assert.equal(resolutions.length,0)
+  assert(await button(insert).isDisabled())
+  await click('Approve & resolve')
   const preview=p.locator('.preview')
   assert.equal(await preview.textContent(),prefix+question)
+  assert.equal(resolutions.length,1)
+  assert.equal(resolutions[0].text,raw)
   assert.ok((await p.locator('.transcript').textContent()).includes(raw))
   await click('Thursday at 3 PM')
   assert.match(await p.locator('.editor').innerText(),/Maya · 2\. Thursday at 3 PM/)

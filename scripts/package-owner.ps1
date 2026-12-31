@@ -4,7 +4,7 @@ $root = (Resolve-Path "$PSScriptRoot/..").Path
 $version = (Get-Content "$root/package.json" -Raw | ConvertFrom-Json).version
 $dest = Join-Path $root "release/SignFlow-$version-Owner-Setup.zip"
 New-Item -Type Directory -Path "$root/release" -Force | Out-Null
-$files = @('apps/signing/Start Setup.cmd','apps/signing/Update Models.cmd','apps/signing/Connect Flow Dive.cmd','apps/api/mint.mjs','apps/signing/wrangler.jsonc',
+$files = @('apps/signing/Start Setup.cmd','apps/signing/Update Models.cmd','apps/signing/Connect Flow Dive.cmd','apps/signing/Connect Context.cmd','apps/api/mint.mjs','apps/signing/wrangler.jsonc',
   'apps/signing/package.json','apps/signing/package-lock.json','apps/signing/worker.mjs','apps/signing/interpret.mjs',
   'apps/signing/owner.mjs','apps/api/context.mjs','apps/desktop/context-protocol.mjs','docs/context.md','docs/shared-signing.md')
 $stream = [IO.File]::Create($dest)

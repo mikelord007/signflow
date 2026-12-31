@@ -63,11 +63,12 @@ function findSettings(){
   const file=join(result.stdout.trim(),'.env')
   if(existsSync(file))return file
 }
-export async function ready(url,request=fetch,models=false,dive=false){
+export async function ready(url,request=fetch,models=false,dive=false,context=false){
   const result=await request(url+'/desktop/status',{method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
     headers:{Origin:'app://signflow','X-SignFlow-Client':randomUUID()}})
   if(result.status!==200||(await result.json()).remaining!==null)return false
   if(dive&&result.headers.get('X-SignFlow-Dive')!=='1')return false
+  if(context&&result.headers.get('X-SignFlow-Context')!=='1')return false
   if(!models)return true
   const names=result.headers.get('X-SignFlow-Models')?.split(',').map(value=>value.trim())
   return names?.length===4&&['glimpse','glance','view','gaze'].every(name=>names.includes('iris.5.'+name))
@@ -78,9 +79,11 @@ class UpdateError extends Error{}
 
 // Only the existing owner's account may receive this update. The public
 // health check alone cannot prove that Wrangler controls that subdomain.
-export function updateModels(options){return updateExisting(options,false)}
-export function connectDive(options){return updateExisting(options,true)}
-async function updateExisting({run=wrangler,request=fetch,sleep=delay,prompt=ask,readKey=readProjectKey}={},dive){
+export function updateModels(options){return updateExisting(options,'models')}
+export function connectDive(options){return updateExisting(options,'dive')}
+export function connectContext(options){return updateExisting(options,'context')}
+async function updateExisting({run=wrangler,request=fetch,sleep=delay,prompt=ask,readKey=readProjectKey}={},mode){
+  const dive=mode==='dive',context=mode==='context'
   let failure='Sign in to Cloudflare with the account that owns '+existing+'.'
   const read=(args,settings=env)=>JSON.parse(run(args,{env:settings,encoding:'utf8',
     stdio:['ignore','pipe','ignore'],timeout:30000}))
@@ -129,6 +132,17 @@ async function updateExisting({run=wrangler,request=fetch,sleep=delay,prompt=ask
     failure='The existing signing service is not ready. No deployment was attempted.'
     if(!await ready(existing,request))throw Error()
     let packet
+    if(context){
+      failure='Connect Flow Dive first to configure the shared project and budget. Nothing was deployed.'
+      if(!['OPENAI_FLOW_DIVE_KEY','FLOW_DIVE_LIMIT'].every(name=>list.some(item=>item.name===name))||
+        !await ready(existing,request,false,true))throw Error()
+      failure='Enter a positive whole number of up to nine digits. Nothing was deployed.'
+      const limit=await prompt('Enter the lifetime maximum for context requests across all installations. Each also consumes one Flow Dive request.')
+      if(!limit)return
+      if(!/^[1-9]\d{0,8}$/.test(limit))throw Error()
+      packet={SIGNFLOW_CONTEXT_LIMIT:limit}
+      if(await prompt('Type DEPLOY to enable OpenAI text resolution with this limit of '+limit+', or press Enter to cancel.')!=='DEPLOY')return
+    }
     if(dive){
       failure='Enter a positive whole number of up to nine digits. Nothing was deployed.'
       const limit=await prompt('Enter the lifetime maximum for Flow Dive requests across all installations (suggested 250).')
@@ -147,9 +161,9 @@ async function updateExisting({run=wrangler,request=fetch,sleep=delay,prompt=ask
       run(['deploy',...target,'--keep-vars'],{env:{...settings,WRANGLER_OUTPUT_FILE_PATH:report}})
       if(workerAddress(readFileSync(report,'utf8'))!==existing)throw Error()
     }finally{rmSync(report,{force:true})}
-    if(dive){
-      failure='The Worker was updated, but the Flow Dive secrets could not be confirmed. Check its settings in Cloudflare.'
-      // Wrangler sends only these two settings as a merge patch. No
+    if(packet){
+      failure='The Worker was updated, but the OpenAI settings could not be confirmed. Check its settings in Cloudflare.'
+      // Wrangler sends only the new settings as a merge patch. No
       // credentials in command arguments, environment, output or files.
       run(['secret','bulk',...target],{env:settings,input:JSON.stringify(packet)+'\n',
         stdio:['pipe','ignore','ignore'],timeout:60000})
@@ -157,10 +171,11 @@ async function updateExisting({run=wrangler,request=fetch,sleep=delay,prompt=ask
       const names=new Set(after.map(item=>item.name))
       if(![...list.map(item=>item.name),...Object.keys(packet)].every(name=>names.has(name)))throw Error()
     }
-    failure=dive?'The Worker was updated, but Flow Dive and the signing models could not be verified. Check '+existing+' in Workers & Pages.':
+    failure=context?'The Worker was updated, but context support could not be verified. Check the OpenAI settings in Cloudflare.':
+      dive?'The Worker was updated, but Flow Dive and the signing models could not be verified. Check '+existing+' in Workers & Pages.':
       'Cloudflare accepted the deployment but the four models could not be verified. Check '+existing+' in Workers & Pages.'
     for(let i=0;i<12;i++){
-      if(await ready(existing,request,true,dive).catch(()=>false))return existing
+      if(await ready(existing,request,true,dive||context,context).catch(()=>false))return existing
       if(i<11)await sleep(3000)
     }
   }catch{ /* Keep private command output and API responses out of errors. */ }
@@ -194,6 +209,14 @@ function prepareWindows(){
 
 async function main(){
   prepareWindows()
+  if(process.argv[2]==='--connect-context'){
+    console.log('Checking access to '+existing+' before enabling screen context.')
+    console.log('The public service will process approved text with OpenAI using the existing project and shared allowance.')
+    console.log('Failed and canceled attempts count. Changing the limit does not reset usage.')
+    if(await connectContext())console.log('Cloudflare reports context support configured. No paid calls were made.')
+    else console.log('Canceled. Nothing was deployed and no new settings were sent.')
+    return
+  }
   if(process.argv[2]==='--connect-dive'){
     console.log('Checking access to '+existing+' before connecting Flow Dive.')
     console.log('Anyone with this public address can use your OpenAI credits. Use a dedicated project with spending alerts.')

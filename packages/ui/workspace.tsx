@@ -396,6 +396,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   const sample=!app&&!live
   const [accessCode,code]=useState('')
   const [lookup,looking]=useState(false)
+  const [needsReview,hold]=useState(false)
   const [referencePreview,previewSource]=useState<SourceReview>()
   const [sourceKey,remount]=useState(0)
   const alternate='I can make the later one. Could we do it virtually?'
@@ -476,7 +477,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   const [baselines]=useState(()=>new WeakMap<Draft,{text:string,typing:boolean}>())
   const baseline=baselines.get(draft)?.text
   const changed=baseline&&baseline!==text?changes(baseline,text):[]
-  const blockedDraft=!!proposal||lookup
+  const blockedDraft=!!proposal||lookup||needsReview
   const active=!!selection&&selection.revision===history.revision&&selection.a<selection.b
   const editable=!(busy||writing||review.blocked||piece||held||proposal)
   const scope=app?destination.split(' - text field')[0]:webScope
@@ -492,6 +493,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
       const evidence=(capture.current??context).filter(e=>e.id!=='incoming'&&e.id!=='vocab')
       capture.current=undefined
       const next=practice(s,evidence)
+      if(!app&&live&&evidence.length)hold(true)
       if(removedLocks(history.current,next).length){
         propose(next,{source:s})
       }else{
@@ -590,6 +592,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   }
   function useContext(items:Evidence[],chosen?:string,q?:Question){
     search(false);askAbout('');setIncomingSource(undefined)
+    if(!sample)hold(!!items.length&&!app&&!!text)
     if(!items.length)forgetQuestion(binding==='copy'&&!!text.trim())
     else{
       threadBound.current=!!q
@@ -617,6 +620,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   }
   useEffect(()=>app?.onTarget?.(aim),[])
   function clear(){
+    hold(false)
     previewSource(undefined);remount(n=>n+1)
     review.clear()
     report.clear()
@@ -798,16 +802,24 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
       {searching&&incoming&&!held&&!done&&<Find body={incoming} prompt={prompt} ask={askAbout}
         disabled={!editable||!!choices.length} live={live} practice={sample} apply={line=>{includeLine(line);search(false);askAbout('')}}/>}
       {scene===3&&used&&!searching&&!done&&<button className="link" disabled={!editable} onClick={()=>findIn(policy)}>Find another answer</button>}
-      {(app||live)&&!done&&<details className="textLookup" onToggle={e=>{
+      {(app||live)&&!done&&<details className="textLookup" open={needsReview||undefined} onToggle={e=>{
         if(!e.currentTarget.open){remount(n=>n+1);return}
         if(app?.context)void app.context().then(c=>previewSource({scope:'pins',pins:c.pins})).catch(()=>{})
-        else if(live)previewSource({scope:'pins',pins:context.map(e=>({source:e.source,quote:e.quote}))})
+        else if(live)previewSource(approved?{scope:'window',original:{source:approved.source,quote:approved.body},pins:[]}:
+          {scope:'pins',pins:context.map(e=>({source:e.source,quote:e.quote}))})
       }}>
         <summary>Resolve references in this draft</summary>
         <ContextReview key={sourceKey} bridge={app} text={text} accessCode={accessCode} snapshot={referencePreview}
-          disabled={!editable} revision={history.revision} pending={looking} apply={result=>{
+          disabled={!editable} revision={history.revision} pending={looking}
+          original={needsReview?()=>{hold(false);notify('Original kept.')} :undefined} apply={result=>{
+            hold(false)
             if(!original)setOriginal(text)
-            setContext(result.evidence);propose(result.draft);notify('Review the highlighted details before using the draft.')
+            const matches=result.evidence.map(e=>approved?.options.find(o=>o.lock===e.lock&&o.order===e.order&&e.quote===approved.body))
+            const bound=matches.every(Boolean)&&matches.length===approved?.options.length
+            if(!bound)setContext(result.evidence)
+            propose(bound?{...result.draft,spans:result.draft.spans.map(span=>({...span,
+              id:matches[result.evidence.findIndex(e=>e.id===span.id)]!.id}))}:result.draft)
+            notify('Review the highlighted details before using the draft.')
           }}/>
       </details>}
       {live&&<CameraPanel onCode={code} hide={held&&!busy&&!review.blocked} inhibit={!!proposal||held} key={'camera-'+epoch} allowContinuation={!searching} onFinal={report.finish}

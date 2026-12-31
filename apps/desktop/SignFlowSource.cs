@@ -27,6 +27,7 @@ internal sealed class SignFlowSource {
     }
     delegate bool Visit(IntPtr hwnd, IntPtr data);
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder text,int size);
     [DllImport("user32.dll")] static extern bool EnumWindows(Visit visit,IntPtr data);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Box box);
@@ -223,7 +224,9 @@ internal sealed class SignFlowSource {
         area=Rectangle.Intersect(region,window.Client);
         if(area.Width<2||area.Height<2||Visible(area,screens,covered).Length==0)return;
         var root=client.ElementFromHandle(window.hwnd);
-        string cls=root.CurrentClassName??"";
+        var name=new StringBuilder(256);
+        if(GetClassName(window.hwnd,name,name.Capacity)==0)return;
+        string cls=name.ToString();
         if(root.CurrentProcessId!=window.pid||root.CurrentIsOffscreen!=0||root.CurrentIsPassword!=0||
             Regex.IsMatch(cls,@"^(?:Progman|WorkerW|Shell_.*TrayWnd|#32770)$") ||
             FieldPolicy.Sensitive(root.CurrentName??""))return;

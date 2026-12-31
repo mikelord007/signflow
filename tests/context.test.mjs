@@ -197,3 +197,25 @@ test('weekday order requires one explicit shared week and no ambiguous week boun
     if(expected==='resolved')assert.equal(result.draft.text,'Thursday at 3 PM works.')
   }
 })
+
+test('manual evaluation requires explicit limits outside CI and reports only aggregate data and timings',async()=>{
+  const {approvedCalls,measure}=await import('./context-live.mjs')
+  const args=['--owner-approved','--max-calls=8']
+  assert.equal(approvedCalls(args,{}),8)
+  for(const rejected of [[],['--owner-approved'],['--max-calls=1'],[args[0],'--max-calls=9'],[...args,'extra']])
+    assert.equal(approvedCalls(rejected,{}),0)
+  for(const env of [{CI:'true'},{GITHUB_ACTIONS:'true'},{TF_BUILD:'true'}])assert.equal(approvedCalls(args,env),0)
+  let calls=0
+  const result=await measure(8,async input=>{
+    calls++
+    if(calls===3)throw Error('private')
+    if(calls===2)return {decision:'literal',intent:'none',fragments:[],candidates:[]}
+    const candidates=input.sources[0].quote.split('• ').slice(1).map(t=>t.trim())
+    return proposal('the second slot',1,candidates)
+  })
+  assert.equal(calls,3)
+  assert.deepEqual(result.totals,{correct:1,safeClarification:0,wrong:0,literal:1,unavailable:1})
+  assert(result.rows.every(r=>Number.isInteger(r.ms)&&r.ms>=0))
+  assert(!JSON.stringify(result).includes('2027-'))
+  await assert.rejects(measure(9,async()=>{}))
+})

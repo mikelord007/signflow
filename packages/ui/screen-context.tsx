@@ -41,9 +41,9 @@ export function ScreenSettings({app,clear}:{app:Platform,clear:()=>void}){
       {current.scope==='display'&&<label>Screen <select value={current.display} onChange={e=>change({...current,display:Number(e.target.value)})}>
         {config?.displays.map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select></label>}
       {(current.scope==='window'||current.scope==='display')&&<>
-        {current.scope==='window'&&<label><input type="checkbox" checked={!!current.ocr} onChange={e=>change({...current,ocr:e.target.checked})}/> Prefer local OCR</label>}
+        <label><input type="checkbox" checked={!!current.ocr} onChange={e=>change({...current,ocr:e.target.checked})}/> Prefer local OCR</label>
         <details><summary>Limit capture area {current.crop?'· cropped':''}</summary>
-          <p>Percent of the window or screen. A crop uses local OCR.</p>
+          <p>Percent of the window or screen. Only complete lines inside the crop are kept.</p>
           <div className="cropInputs">{['Left','Top','Width','Height'].map((name,i)=><label key={name}>{name}
           <input type="number" min={0} max={100} value={crop[i]} onChange={e=>region(crop.map((v,j)=>i===j?Number(e.target.value):v))}/></label>)}</div>
           <button onClick={()=>change({...current,crop:{x:crop[0]/100,y:crop[1]/100,width:crop[2]/100,height:crop[3]/100}})}>Apply crop</button>
@@ -81,7 +81,7 @@ export function ContextReview({bridge,snapshot,text,revision,apply,original,acce
     }
   }
   useEffect(()=>()=>cancel(),[revision,snapshot,disabled])
-  useEffect(()=>{if(snapshot){edit(snapshot.original?.quote||'');switchTo(false);select([])}},[snapshot])
+  useEffect(()=>{if(snapshot){edit(snapshot.original?.quote||'');switchTo(false);select([]);ask([]);say('')}},[snapshot])
   const selected=snapshot?.pins.filter((_,i)=>pins.includes(i))||[]
   const lines=[...selected]
   if(excerpt.trim())lines.push({quote:excerpt.trim(),source:source?.quote.includes(excerpt.trim())?source.source:'Edited excerpt'})

@@ -92,9 +92,13 @@ foreach ($contract in 'Windows.Foundation.FoundationContract','Windows.Foundatio
     if (!$file) { throw "Missing $contract" }
     $sourceRefs += "/r:$($file.FullName)"
 }
-foreach ($facade in 'System.Runtime','System.Collections','System.Runtime.InteropServices.WindowsRuntime') {
-    $file = "$fw\Facades\$facade.dll"
-    if (Test-Path -LiteralPath $file) { $sourceRefs += "/r:$file" }
+# csc.exe from the installed runtime does not resolve the SDK facades
+# implicitly. Use the reference assemblies from the .NET targeting pack.
+$frameworkRefs = "${env:ProgramFiles(x86)}\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8\Facades"
+foreach ($facade in 'System.Runtime','System.Collections','System.Runtime.InteropServices.WindowsRuntime','System.Threading.Tasks','System.Runtime.InteropServices') {
+    $file = Join-Path $frameworkRefs "$facade.dll"
+    if (!(Test-Path -LiteralPath $file)) { throw "Install .NET Framework 4.8 targeting pack for $facade." }
+    $sourceRefs += "/r:$file"
 }
 & "$fw\csc.exe" @common @sourceRefs /platform:anycpu "/out:$work\SignFlowSource.exe" "$src\SignFlowSource.cs" "$src\FieldPolicy.cs"
 if ($LASTEXITCODE) { throw 'Could not build Windows source reader.' }
