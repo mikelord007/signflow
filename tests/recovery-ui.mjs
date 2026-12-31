@@ -56,6 +56,11 @@ try{
     assert.ok(await button('Continue to draft').isDisabled())
     await noOverflow()
   }
+  await example('Try a missing detail')
+  assert.equal(await page.locator('mark').first().innerText(),'blue door')
+  await click('Use earlier')
+  await click('Apply readings')
+  assert.equal(await draft(),'Meet me at the blue door after lunch')
   await example('Try a restart')
   assert.equal(await button('Keep both').getAttribute('aria-pressed'),'true')
   await click('Keep first')

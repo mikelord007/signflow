@@ -2,7 +2,9 @@ import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Hand,Check,Copy,EyeOff,X} from 'lucide-react'
 import {Live} from '../media/live'
 import {useQuickSounds} from './quick-sounds'
-import {checkOutput,Provisional,restarts} from '../core/review'
+import {weekdayConflicts} from '../core/calendar'
+import {MissingDetail} from './detail'
+import {checkOutput,Provisional,restarts,sentences,type Phrase} from '../core/review'
 import {desktopLiveError,signingStatus,type DiveMode,type DivePlan} from './platform'
 
 type Phase='opening'|'typing'|'starting'|'signing'|'finishing'|'inserting'|'review'|'error'|'done'
@@ -172,6 +174,15 @@ export function QuickBar(){
     latest.current=value
     renderText(value)
   }
+  const [details,showDetails]=useState<Phrase[]>([])
+  const [dates,showDates]=useState<ReturnType<typeof weekdayConflicts>>([])
+  const [editing,editReading]=useState(false)
+  const [backup,remember]=useState('')
+  const reviewLock=useRef(false)
+  const acceptedDate=useRef<string>()
+  const retry=useRef(false)
+  const framing=useRef(true)
+  const provisional=useRef<Provisional>()
   const destination=useRef(Promise.resolve(''))
   const [hotkey,setHotkey]=useState<'loading'|'ready'|'unavailable'>('loading')
   const [recovery,setRecovery]=useState({checking:false})
@@ -242,18 +253,18 @@ export function QuickBar(){
   // shortcut. A failed attempt needs a fresh keypress, never a timed retry.
   const hasText=!!text.trim()
   useEffect(()=>{
-    if(dive||phase!=='review'||recovery.checking||closed.current)return
+    if(dive||phase!=='review'||reviewLock.current||recovery.checking||closed.current)return
     let active=true
     setHotkey('loading')
     void bar.pending(hasText).catch(()=>false).then(ok=>{
       if(active&&!closed.current)setHotkey(ok?'ready':'unavailable')
     })
     return ()=>{active=false}
-  },[phase,recovery,hasText])
+  },[phase,recovery,hasText,details,dates])
 
   // Hide only an ordinary no-destination prompt. A warning, an early
   // final or an unverified write always needs explicit review.
-  const parkable=!dive&&phase==='review'&&dismissSeconds>0&&!target&&!message&&hasText&&
+  const parkable=!reviewLock.current&&!dive&&phase==='review'&&dismissSeconds>0&&!target&&!message&&hasText&&
     hotkey==='ready'&&!recovery.checking&&confirmed.current&&commit.current==='ready'
   const replyOnly=!!dive&&phase==='review'&&reply&&!planning&&!plan
   const autoDismiss=dismissSeconds>0&&!copying&&(replyOnly||phase==='error'||phase==='done'||parkable)
@@ -285,6 +296,7 @@ export function QuickBar(){
     idle.current?.()
     closeSound()
     closed.current=true
+    provisional.current?.cancel()
     take.current?.cancel()
     take.current=undefined
   }
@@ -311,10 +323,21 @@ export function QuickBar(){
     take.current=undefined
     setStream(undefined)
     setMessage(reason)
-    setPhase('error')
+    setPhase(retry.current&&latest.current?'review':'error')
   }
   async function insert(value:string,recover=false){
-    if(mode.current||closed.current||commit.current==='writing'||commit.current==='recovering')return
+    if(reviewLock.current||mode.current||closed.current||commit.current==='writing'||commit.current==='recovering')return
+    if(current.current==='review'&&value!==acceptedDate.current){
+      const conflicts=weekdayConflicts(value)
+      if(conflicts.length){
+        reviewLock.current=true
+        void bar.pending(false).catch(()=>{})
+        showDates(conflicts)
+        setMessage('')
+        if(recover)setTarget('')
+        return
+      }
+    }
     if(recover){
       if(current.current!=='review')return
       idle.current?.()
@@ -379,7 +402,7 @@ export function QuickBar(){
     finally{if(seq===checked.current)planBusy(false)}
   }
   function submitDive(){
-    if(closed.current||planning||!hasText||!['typing','review'].includes(current.current))return
+    if(reviewLock.current||closed.current||planning||!hasText||!['typing','review'].includes(current.current))return
     if(plan)return void runDive(plan)
     if(typed.current){
       // Collapse before inspection so Windows returns focus to the app
@@ -402,12 +425,13 @@ export function QuickBar(){
   async function begin(autoFrame:boolean){
     if(started.current||closed.current)return
     started.current=true
+    framing.current=autoFrame
     setPhase('starting')
     const issue=await localIssue(()=>closed.current)
     if(issue)return failed(issue)
     if(closed.current)return
     if(document.hidden)return cancel()
-    const review=new Provisional()
+    const review=provisional.current=new Provisional()
     let began=0,duration:number|undefined
     const elapsed=()=>(performance.now()-began)/1000
     const live=new Live({
@@ -433,7 +457,7 @@ export function QuickBar(){
         el.style.transform=span===1?'':`translate(${dx*100}%,${dy*100}%) scale(${-1/span},${1/span})`
         el.dataset.zoom=(1/span).toFixed(3)
       },
-      delta:(value,id)=>review.delta(value,id,elapsed()),
+      delta:(value,id)=>{if(!closed.current&&take.current===live)review.delta(value,id,elapsed())},
       final:async(value,id,_segments,_turns,notice)=>{
         if(closed.current||take.current!==live)return
         take.current=undefined
@@ -446,6 +470,20 @@ export function QuickBar(){
         if(closed.current)return
         // Command sessions have no captured destination. Never execute an
         // interim hypothesis, an automatic timeout or a flagged translation.
+        const missing=rows.filter(row=>row.detail)
+        const conflict=weekdayConflicts(value)
+        if(missing.length||conflict.length||retry.current){
+          if(mode.current&&!confirmed.current)return failed('Signing ended before you finished. No command ran.')
+          reviewLock.current=!!(missing.length||conflict.length)
+          showDetails(missing)
+          showDates(conflict)
+          editReading(false)
+          setMessage(notice||(!reviewLock.current?'Review your new take.':''))
+          setTarget(label)
+          setText(value)
+          setPhase('review')
+          return
+        }
         if(mode.current){
           if(!confirmed.current)return failed('Signing ended before you finished. No command ran.')
           setText(value)
@@ -458,7 +496,7 @@ export function QuickBar(){
         setMessage(notice||(flagged?'Check the wording before inserting.':confirmed.current?'':'Your camera stopped. Review the text before inserting.'))
         setPhase('review')
       },
-      failed:reason=>{if(take.current===live)failed(desktopLiveError(reason))}
+      failed:reason=>{review.cancel();if(take.current===live)failed(desktopLiveError(reason))}
     })
     take.current=live
     await live.start('app://signflow','local',undefined,true,autoFrame)
@@ -514,6 +552,36 @@ export function QuickBar(){
     setPhase('finishing')
     take.current.stop()
   }
+  function chooseReading(value:string,keepDate=false){
+    if(retaking.current||!reviewLock.current||!value.trim()||closed.current)return
+    if(value!==text)remember(text)
+    setText(value)
+    showDetails([])
+    editReading(false)
+    acceptedDate.current=keepDate?value:undefined
+    const conflicts=keepDate?[]:weekdayConflicts(value)
+    showDates(conflicts)
+    reviewLock.current=!!conflicts.length
+    setMessage(conflicts.length?'':'Check the text before using it.')
+  }
+  const retaking=useRef(false)
+  async function signAgain(){
+    if(!reviewLock.current||closed.current||take.current||retaking.current)return
+    retaking.current=true
+    const ok=await bar.retake().catch(()=>false)
+    retaking.current=false
+    if(closed.current||!reviewLock.current)return
+    if(!ok)return setMessage('Unable to start a new take. Your translation is still here.')
+    setTarget('')
+    destination.current=Promise.resolve('')
+    acceptedDate.current=undefined
+    started.current=false
+    confirmed.current=false
+    retry.current=true
+    remember(text)
+    setMessage('')
+    start(framing.current)
+  }
   async function copy(){
     idle.current?.()
     setCopying(true)
@@ -541,7 +609,38 @@ export function QuickBar(){
         <b>{/^(Draw |Point to |Click )/.test(receipt[0])?'Flow Dive action':'Sent to Windows'}</b>{receipt.map((label,i)=><span key={i}><Check/>{label}</span>)}
       </div>}
       {message&&<p role="status">{message}</p>}
-      {phase==='done'?null:(phase==='typing'||phase==='review')&&dive?<form className="diveReview" onSubmit={e=>{
+      {backup&&phase==='review'&&!reviewLock.current&&!plan&&!planning&&!recovery.checking&&<button onClick={()=>{
+        acceptedDate.current=undefined
+        const conflicts=weekdayConflicts(backup)
+        if(conflicts.length)void bar.pending(false).catch(()=>{})
+        setText(backup);remember('');showDates(conflicts);reviewLock.current=!!conflicts.length
+        setCopied(false)
+      }}>Undo</button>}
+      {phase==='review'&&reviewLock.current?<div className="quickReading">
+        {message&&<p role="status">{message}</p>}
+        {details.map(row=><MissingDetail key={row.id} row={row}/>)}
+        {dates.map(d=><p key={d.start}><mark>{d.source}</mark> falls on {d.expected}, not {d.weekday}. Check the date.</p>)}
+        {!details.length&&!editing&&<p>{text}</p>}
+        {editing?<ReadingEdit initial={text} save={chooseReading} cancel={()=>editReading(false)}/>:<>
+          <div className="quickActions">
+            <button className="quickPrimary" onClick={()=>chooseReading(text,!details.length)}>Keep final</button>
+            {!!details.length&&<button onClick={()=>{
+              let offset=0
+              const parts=sentences(text)
+              let result=''
+              for(const row of details){
+                const part=parts[Number(row.id.split('/').at(-1))]
+                if(!part||part.text!==row.final)return
+                result+=text.slice(offset,part.start)+row.earlier
+                offset=part.end
+              }
+              chooseReading(result+text.slice(offset))
+            }}>Use earlier</button>}
+          </div>
+          <div className="quickActions"><button onClick={()=>editReading(true)}>Edit</button>
+          <button onClick={signAgain}>Re-sign</button></div>
+        </>}
+      </div>:phase==='done'?null:(phase==='typing'||phase==='review')&&dive?<form className="diveReview" onSubmit={e=>{
         e.preventDefault()
         submitDive()
       }}>
@@ -569,7 +668,7 @@ export function QuickBar(){
           </button>
         </div>
       </form>:phase==='review'?<>
-        <textarea aria-label="Translation" rows={3} value={text} readOnly={recovery.checking} onChange={e=>{setText(e.target.value);setCopied(false)}}/>
+        <textarea aria-label="Translation" rows={3} value={text} readOnly={recovery.checking} onChange={e=>{acceptedDate.current=undefined;setText(e.target.value);setCopied(false)}}/>
         <p className="quickTarget" role="status">
           {target&&!recovery.checking&&<>Selected field · {target}<br/></>}
           {recovery.checking?'Checking the selected text box…':!hasText?'Enter text to insert.':
@@ -609,4 +708,11 @@ export function QuickBar(){
     {hint&&<p role="status">{previewError?'Preview hidden for now. Check Settings.':
       'Preview hidden. Turn it back on in Settings.'}</p>}
   </div>}</>
+}
+
+function ReadingEdit({initial,save,cancel}:{initial:string,save:(s:string)=>void,cancel:()=>void}){
+  const [value,change]=useState(initial)
+  return <><textarea aria-label="Edit translation" autoFocus value={value} onChange={e=>change(e.target.value)}/>
+    <div className="quickActions"><button onClick={cancel}>Cancel edit</button>
+      <button className="quickPrimary" disabled={!value.trim()} onClick={()=>save(value)}>Apply edit</button></div></>
 }

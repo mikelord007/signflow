@@ -14,6 +14,7 @@ const harness={name:'avatar-fixture',setup(b){
   b.onLoad({filter:/.*/,namespace:'fixture'},()=>({loader:'tsx',contents:`
     import {createRoot} from 'react-dom/client'
     import {AvatarReader} from '../packages/ui/avatar'
+    import {SupportForm} from '../packages/ui/form'
     const root=createRoot(document.querySelector('#root'))
     window.valid=true
     window.replies=0
@@ -22,6 +23,26 @@ const harness={name:'avatar-fixture',setup(b){
     URL.revokeObjectURL=url=>{window.revocations++; revoke(url)}
     window.show=text=>root.render(<AvatarReader text={text} verify={async()=>window.valid}
       onReply={()=>{window.replies++}}/>)
+    window.showForm=()=>{
+      let fields=[
+        {id:'order',kind:'order',label:'Order number',previous:'SF-3456'},
+        {id:'description',kind:'description',label:'Description',multiline:true,previous:'',required:true}
+      ]
+      window.checked=[]
+      window.filled=[]
+      window.signflowForm={
+        capture:async()=>({field:fields.shift(),origin:'https://support.invalid'}),
+        check:async id=>{
+          window.checked.push(id)
+          return {revision:id+'-a',error:id==='description'?'Please describe the damage to item XYZ.':undefined}
+        },
+        verifyError:async(id,revision)=>id==='description'&&revision==='description-a'&&window.valid,
+        write:async(id,value)=>{window.filled.push([id,value]);return true},
+        reset:()=>{}
+      }
+      root.render(<SupportForm live app={{name:'Chrome',reset:()=>{}}} camera={p=>p.replacing?
+        <button onClick={()=>p.onText('A corner cracked.')}>Simulate answer</button>:null}/>)
+    }
     show(${JSON.stringify(source)})
   `}))
 }}
@@ -161,6 +182,74 @@ try{
   await click('View in ASL')
   await p.getByText(/240 characters/).waitFor()
   assert.equal(await button(consent).count(),0)
+  await p.evaluate(()=>window.showForm())
+  await click('Add focused field')
+  await click('Add focused field')
+  await p.getByLabel('Proposed Order number').fill('SF-1048')
+  await p.getByLabel(/Replace “SF-3456”/).check()
+  await click('Check answers')
+  const submitExcerpt='Send excerpt to Sign-Speak'
+  const openError=async()=>{
+    await click('View error in ASL')
+    const excerpt=p.getByLabel('Text for generated ASL')
+    assert.equal(await excerpt.inputValue(),'Please describe the damage to item XYZ.')
+    await p.getByLabel('Avatar access code').fill('test-access')
+    await excerpt.fill('Order SF-1048')
+    assert(await button(submitExcerpt).isDisabled())
+    await excerpt.fill('Please describe the damage.')
+    assert(await button(submitExcerpt).isEnabled())
+  }
+  requests.length=0
+  await openError()
+  await click('Cancel')
+  assert.equal(requests.length,0)
+  await openError()
+  await p.evaluate(()=>{window.valid=false})
+  await click(submitExcerpt)
+  await status('source changed')
+  assert.equal(requests.length,0)
+  await click('Close')
+  await p.evaluate(()=>{window.valid=true})
+  mode='pending'
+  await openError()
+  const sent=p.waitForRequest(origin+'/api/avatar')
+  await click(submitExcerpt)
+  await sent
+  await p.evaluate(()=>{window.valid=false})
+  wake()
+  await status('source changed')
+  assert.equal(await p.locator('video').count(),0)
+  await click('Close')
+  await p.evaluate(()=>{window.valid=true})
+  mode='error'
+  await openError()
+  await click(submitExcerpt)
+  await status('allowance')
+  await click('Edit')
+  await p.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Proposed Description')
+  await click('Cancel')
+  mode='ok'
+  await openError()
+  await click(submitExcerpt)
+  await p.waitForFunction(()=>document.querySelector('video')?.readyState>=1)
+  await p.locator('video').dispatchEvent('error')
+  await status('Playback unavailable')
+  assert(await button('Edit').isEnabled())
+  await click('Cancel')
+  await openError()
+  await click(submitExcerpt)
+  await p.waitForFunction(()=>document.querySelector('video')?.readyState>=1)
+  await click('Edit answer')
+  await click('Re-sign this answer')
+  await click('Simulate answer')
+  await click('Recheck this answer')
+  assert.deepEqual(await p.evaluate(()=>window.checked),['order','description','description'])
+  assert(await p.getByLabel(/Replace “SF-3456”/).isChecked())
+  assert.deepEqual(await p.evaluate(()=>window.filled),[])
+  await click('Fill selected fields')
+  assert.deepEqual(await p.evaluate(()=>window.filled),[['order','SF-1048'],['description','A corner cracked.']])
+  assert.deepEqual(requests,Array.from({length:4},()=>({body:{text:'Please describe the damage.'},auth:'Bearer test-access'})))
   assert.deepEqual(errors,[])
+  console.log('Form error preview, exact redaction, consent, stale source, retry, edit, one-field re-sign and recheck passed.')
   console.log('Chrome '+browser.version()+': avatar preview, exact consent, cancellation, source validation, synthetic MP4 playback, cleanup and reply passed.')
 }finally{await browser.close()}

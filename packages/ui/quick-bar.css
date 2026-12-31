@@ -124,3 +124,6 @@ button.quickHide svg.lucide{width:13px;height:13px}
 .diveReceipt span{display:flex;align-items:center;gap:6px}
 .diveReceipt svg{width:16px;height:16px;color:#83e8bd}
 .diveReview ol{margin:0;padding-left:20px;color:#b7e7d8}
+.quickReading{display:grid;gap:9px;min-width:0}
+.quickReading mark{background:#ffe6a3;color:#302307;border-radius:3px;padding:1px 2px}
+.quickReading p{user-select:text;white-space:pre-wrap}

@@ -4,6 +4,7 @@ import {
   Provisional,addThought,decide,omissions,resolved,sentences,restarts,checkOutput,
   type Interval,type MotionHint,type Phrase,type Sample,type Segment,type Source,type OutputFlag,type Restart
 } from '../core/review'
+import {MissingDetail} from './detail'
 import {ReplayStore,observeMotion} from '../media/replay'
 
 type Range={a:number,b:number,revision:number}
@@ -15,7 +16,7 @@ type Repair={target:Target,value:string,preview:boolean,signed?:Source,sign:bool
 type Pair=Restart & {choice?:'first'|'second'|'both'|'edit',edit?:string}
 type Check={take:string,raw:string,flag:OutputFlag,ok?:boolean,edit?:string,signed?:Source}
 type Reading={rows:Phrase[],raw:string,take:string,hints:MotionHint[],destination?:Target,
-  fixture?:'change'|'restart'|'length',pairs:Pair[],checks:Check[]}
+  fixture?:'change'|'restart'|'length'|'detail',pairs:Pair[],checks:Check[]}
 type Turn={text:string,itemId:string,segments?:Segment[]}
 type Capture={id:string,start:number,elapsed?:number,check:Provisional,samples:Sample[],stop?:()=>void}
 
@@ -167,12 +168,16 @@ export class ReviewController {
     this.refresh()
     return raw
   }
-  simulate(example:'change'|'restart'|'length'='change'){
+  simulate(example:'change'|'restart'|'length'|'detail'='change'){
     const take=crypto.randomUUID(), check=new Provisional()
     const earlier='Thanks for asking. I can’t do Tuesday. Please send the link.'
-    const raw=example==='restart'?'Thanks for asking. Tuesday works. Actually, Thursday works. Please send the link.':
+    const raw=example==='detail'?'Meet me after lunch.':example==='restart'?'Thanks for asking. Tuesday works. Actually, Thursday works. Please send the link.':
       example==='length'?'Thank you for inviting me to the workshop next week. Thursday afternoon is a good time for me. Please send the meeting link by email when you have a moment to spare.':
       'Thanks for asking. I can do Tuesday. Please send the link.'
+    if(example==='detail'){
+      check.delta('Meet me at the blue door after','demo',1)
+      check.delta('Meet me at the blue door after lunch','demo',1.4)
+    }
     if(example==='change'){
       check.delta(earlier,'demo',1)
       check.delta(earlier,'demo',1.4)
@@ -304,9 +309,9 @@ function Playback({url,interval,remove,close}:{url:string,interval?:Interval,rem
   </div>
 }
 
-type Props={review:ReviewController,text:string,revision?:number,busy:boolean,practice:boolean,live:boolean,
+type Props={onExample?:()=>void,review:ReviewController,text:string,revision?:number,busy:boolean,practice:boolean,live:boolean,
   onChange:(text:string)=>void,onResolved:(text:string)=>void}
-export function ReviewPanel({review,text,revision,busy,practice,live,onChange,onResolved}:Props){
+export function ReviewPanel({onExample,review,text,revision,busy,practice,live,onChange,onResolved}:Props){
   const [playing,play]=useState<Source>()
   const [showReplay,expand]=useState(false)
   const reading=review.reading, repair=review.repair, last=review.last
@@ -363,7 +368,7 @@ export function ReviewPanel({review,text,revision,busy,practice,live,onChange,on
   }
   const player=playing&&review.clips.get(playing.take)
   const approved=reading&&approvedText(reading)
-  const titles={change:'Simulated disagreement',restart:'Scripted restart',length:'Scripted long result'}
+  const titles={detail:'Scripted reading',change:'Simulated disagreement',restart:'Scripted restart',length:'Scripted long result'}
   const stale=repair?.target.kind==='gap'&&(repair.target.base!==text||repair.target.revision!==revision)
   return <div className="review">
     {review.notes&&<small role="status">{review.notes}</small>}
@@ -419,11 +424,11 @@ export function ReviewPanel({review,text,revision,busy,practice,live,onChange,on
               {replay(other.source,'Replay second')}
             </div>
             {[p,other].map(row=>row.earlier&&<div className="reading" key={row.id}>
-              <small>Earlier · {row.earlier}</small>
-              <small>Final · {row.final}</small>
+              {row.detail?<MissingDetail row={row}/>:<><small>Earlier · {row.earlier}</small>
+              <small>Final · {row.final}</small></>}
               <div className="row">
                 <button disabled={busy||!!repair} aria-pressed={row.decision==='earlier'} onClick={()=>review.choose(row,'earlier')}>Use earlier</button>
-                <button disabled={busy||!!repair} aria-pressed={row.decision==='final'} onClick={()=>review.choose(row,'final')}>Use final</button>
+                <button disabled={busy||!!repair} aria-pressed={row.decision==='final'} onClick={()=>review.choose(row,'final')}>{row.detail?'Keep final':'Use final'}</button>
               </div>
             </div>)}
           </div>
@@ -432,7 +437,7 @@ export function ReviewPanel({review,text,revision,busy,practice,live,onChange,on
         if(!p.earlier&&(reading.pairs.length||reading.checks.length))return <p key={p.id}>{p.value}</p>
         return <div className={'reading'+(p.earlier&&!p.decision?' dispute':'')} key={p.id}>
         <small>Sentence {i+1}{p.decision?' · Reviewed':''}</small>
-        {p.earlier&&<>
+        {p.detail?<MissingDetail row={p}/>:p.earlier&&<>
           <p>Earlier · <Highlight value={p.earlier} other={p.final}/></p>
           <p>Final · <Highlight value={p.final} other={p.earlier}/></p>
         </>}
@@ -440,7 +445,7 @@ export function ReviewPanel({review,text,revision,busy,practice,live,onChange,on
         <div className="row">
           {p.earlier&&<>
             <button disabled={busy||!!repair} aria-pressed={p.decision==='earlier'} onClick={()=>review.choose(p,'earlier')}>Use earlier</button>
-            <button disabled={busy||!!repair} aria-pressed={p.decision==='final'} onClick={()=>review.choose(p,'final')}>Use final</button>
+            <button disabled={busy||!!repair} aria-pressed={p.decision==='final'} onClick={()=>review.choose(p,'final')}>{p.detail?'Keep final':'Use final'}</button>
           </>}
           <button disabled={busy||!!repair} onClick={()=>edit(p)}>Edit</button>
           {(live||practice)&&<button disabled={busy||!!repair} onClick={()=>edit(p,true)}>Re-sign</button>}
@@ -490,13 +495,14 @@ export function ReviewPanel({review,text,revision,busy,practice,live,onChange,on
       </div>)}
       <div className="row">
         <button className="link" disabled={busy} onClick={()=>gap(parts.length)}><Plus/>Add a missing thought</button>
-        {practice&&<button className="link" disabled={busy} onClick={()=>review.simulate()}><RefreshCw/>Try a translation change</button>}
+        {practice&&<button className="link" disabled={busy} onClick={()=>{onExample?.();review.simulate()}}><RefreshCw/>Try a translation change</button>}
       </div>
       {practice&&<details className="practiceReview">
         <summary>More scripted examples</summary>
         <div className="row">
-          <button disabled={busy} onClick={()=>review.simulate('restart')}>Try a restart</button>
-          <button disabled={busy} onClick={()=>review.simulate('length')}>Try a long result</button>
+          <button disabled={busy} onClick={()=>{onExample?.();review.simulate('detail')}}>Try a missing detail</button>
+          <button disabled={busy} onClick={()=>{onExample?.();review.simulate('restart')}}>Try a restart</button>
+          <button disabled={busy} onClick={()=>{onExample?.();review.simulate('length')}}>Try a long result</button>
         </div>
       </details>}
       {last&&(last.rows.some(p=>p.earlier)||!!last.pairs.length||!!last.checks.length)&&<details>

@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {Hand,Play,Reply} from 'lucide-react'
 
 declare const API_ORIGIN:string
-type Props={text:string,verify?:()=>Promise<boolean>,onReply:()=>void}
+type Props={text:string,verify?:()=>Promise<boolean>,onReply:()=>void,formError?:boolean,practice?:boolean}
 type Job={controller:AbortController,url?:string,poll?:ReturnType<typeof setInterval>,
   timer?:ReturnType<typeof setTimeout>,checking?:boolean}
 const limits='Select up to 240 characters in at most five lines.'
@@ -17,12 +17,25 @@ const messages:Record<string,string>={
 const failure='Could not generate the avatar. The original text is still available.'
 
 export function AvatarReader(props:Props){
-  if(!API_ORIGIN||window.platform?.name==='Windows'||!props.text.trim())return null
+  if(!props.text.trim()||(!props.formError&&(!API_ORIGIN||window.platform?.name==='Windows')))return null
   // A different selection must never inherit confirmation, a running job or a clip.
   return <Reader key={props.text} {...props}/>
 }
 
-function Reader({text,verify,onReply}:Props){
+function Reader({text,verify,onReply,formError=false,practice=false}:Props){
+  const [excerpt,setExcerpt]=useState(text)
+  const available=!practice&&!!API_ORIGIN&&window.platform?.name!=='Windows'
+  // An error excerpt can omit words or mask them. Never append other context.
+  const redacted=()=>{
+    if(!formError||text===excerpt)return true
+    let index=0
+    for(const char of excerpt.replaceAll('[redacted]','')){
+      const next=text.indexOf(char,index)
+      if(next<0)return false
+      index=next+char.length
+    }
+    return true
+  }
   const [phase,setPhase]=useState<'closed'|'preview'|'generating'|'watch'|'invalid'>('closed')
   const [code,setCode]=useState('')
   const [notice,setNotice]=useState('')
@@ -31,7 +44,7 @@ function Reader({text,verify,onReply}:Props){
   const active=useRef<Job>()
   const verifier=useRef(verify)
   verifier.current=verify
-  const withinLimits=text.length<=240&&text.split(/\r\n?|\n|\u2028|\u2029/).length<=5
+  const withinLimits=!!excerpt.trim()&&excerpt.length<=240&&excerpt.split(/\r\n?|\n|\u2028|\u2029/).length<=5
 
   function release(){
     const job=active.current
@@ -46,7 +59,7 @@ function Reader({text,verify,onReply}:Props){
   }
   function close(){
     release()
-    setCode('');setNotice('');setSpeed(1);setPhase('closed')
+    setCode('');setNotice('');setSpeed(1);setExcerpt(text);setPhase('closed')
   }
   useEffect(()=>{
     window.addEventListener('pagehide',close)
@@ -67,7 +80,7 @@ function Reader({text,verify,onReply}:Props){
     return false
   }
   async function generate(){
-    if(active.current||!withinLimits||!code.trim()||phase!=='preview')return
+    if(!available||!redacted()||active.current||!withinLimits||!code.trim()||phase!=='preview')return
     const job:Job={controller:new AbortController()}
     active.current=job
     setPhase('generating');setNotice('')
@@ -81,7 +94,7 @@ function Reader({text,verify,onReply}:Props){
     try{
       const res=await fetch(API_ORIGIN+'/api/avatar',{
         method:'POST',headers:{Authorization:'Bearer '+code.trim(),'Content-Type':'application/json'},
-        body:JSON.stringify({text}),signal:job.controller.signal,redirect:'error',cache:'no-store'
+        body:JSON.stringify({text:excerpt}),signal:job.controller.signal,redirect:'error',cache:'no-store'
       })
       if(!res.ok){
         const error=await res.json().catch(()=>null)
@@ -102,12 +115,19 @@ function Reader({text,verify,onReply}:Props){
     close()
     onReply()
   }
-  if(phase==='closed')return <button type="button" className="link" onClick={()=>setPhase('preview')}><Hand/>View in ASL</button>
-  return <section className="review" aria-label="View selected English in ASL">
+  if(phase==='closed')return <button type="button" className="link" onClick={()=>setPhase('preview')}><Hand/>{formError?'View error in ASL':'View in ASL'}</button>
+  return <section className="review" aria-label={formError?'View error in ASL':'View selected English in ASL'}>
     <div className="readings">
-      <b>Selected English</b>
-      <p className="newLine">{text}</p>
-      {phase==='preview'&&<>
+      <b>{formError?'English error excerpt':'Selected English'}</b>
+      {formError&&phase==='preview'?<>
+        <label>Text for generated ASL
+          <textarea rows={3} value={excerpt} onChange={e=>{setExcerpt(e.target.value);setNotice('')}}/>
+        </label>
+        <small>Delete private details or replace them with [redacted].</small>
+        {!redacted()&&<small>Use only words from the original error.</small>}
+      </>:<p className="newLine">{excerpt}</p>}
+      {!available&&<small>{practice?'Practice preview only. No ASL video is generated and no text is sent.':'Generated signing is unavailable here. You can still edit this answer.'}</small>}
+      {phase==='preview'&&available&&<>
         <small>Only the passage above goes through SignFlow to Sign-Speak for an AI-generated ASL rendition. Share only text you have permission to send. Sign-Speak’s terms allow training.</small>
         {withinLimits?<input type="password" autoComplete="off" aria-label="Avatar access code"
           placeholder="SignFlow access code" value={code} onChange={e=>setCode(e.target.value)}/>:<small>{limits}</small>}
@@ -134,8 +154,8 @@ function Reader({text,verify,onReply}:Props){
       </>}
       {notice&&<p className="notice" role="status">{notice}</p>}
       <div className="row">
-        {phase==='preview'&&withinLimits&&<button type="button" className="primary" disabled={!code.trim()} onClick={generate}>Send selection to Sign-Speak</button>}
-        {phase==='watch'&&<button type="button" className="primary" onClick={reply}><Reply/>Sign a reply</button>}
+        {phase==='preview'&&available&&withinLimits&&<button type="button" className="primary" disabled={!code.trim()||!redacted()} onClick={generate}>{formError?'Send excerpt to Sign-Speak':'Send selection to Sign-Speak'}</button>}
+        {phase==='watch'&&<button type="button" className="primary" onClick={reply}><Reply/>{formError?'Edit answer':'Sign a reply'}</button>}
         <button type="button" onClick={close}>{phase==='generating'||phase==='preview'?'Cancel':'Close'}</button>
       </div>
     </div>

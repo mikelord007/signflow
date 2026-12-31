@@ -52,6 +52,7 @@ type QuickBarBridge={
   preview:(action:'hide')=>Promise<boolean>
   dismiss:()=>Promise<boolean>
   sounds:()=>Promise<boolean>
+  retake:()=>Promise<boolean>
   destination:(when?:'finish')=>Promise<string>
   pending:(enabled:boolean)=>Promise<boolean>
   recover:(text:string)=>Promise<boolean>

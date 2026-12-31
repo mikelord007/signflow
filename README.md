@@ -8,7 +8,7 @@ Review an English draft, resolve a reference from context you choose, correct ju
 
 ### Quick signing on Windows
 
-Open SignFlow from Start. Double-tap Caps Lock or press Ctrl+Shift+Space. With live signing enabled, the small bar opens and video-only signing starts immediately. Sign-Speak receives the video and sessions can consume credits. Wait for **Sign now**. Place your caret where the translation should go. Repeat the shortcut or choose ✓ to finish and insert once. Cancel with × or Escape. Started without a field? Click a text box after translation and press **Alt+Shift+Z**. See the [0.6.1 guide and private upgrade instructions](docs/quick-signing.md).
+Open SignFlow from Start. Double-tap Caps Lock or press Ctrl+Shift+Space. With live signing enabled, the small bar opens and video-only signing starts immediately. Sign-Speak receives the video and sessions can consume credits. Wait for **Sign now**. Place your caret where the translation should go. Repeat the shortcut or choose ✓ to finish and insert once. Cancel with × or Escape. Started without a field? Click a text box after translation and press **Alt+Shift+Z**. See the [0.6.2 guide and private upgrade instructions](docs/quick-signing.md).
 
 [Desktop architecture and macOS plan](docs/desktop-platforms.md) · [Real ASL camera test](docs/quick-signing.md#real-asl-camera-test)
 
@@ -18,7 +18,7 @@ In scripted practice, choose **Start scripted take** and **New message arrives**
 
 ### Start with the guided tour
 
-**SignFlow 0.6.1** introduces webcam signing, selected context, spelling suggestions, meaning review and insertion one step at a time. Choose **Quick tour** to start again. The [first-run guide](docs/onboarding.md) includes three starter signs, setup for a private Windows live session and instructions for enabling it in the existing SignFlow app.
+**SignFlow 0.6.2** introduces webcam signing, selected context, spelling suggestions, meaning review and insertion one step at a time. Choose **Quick tour** to start again. The [first-run guide](docs/onboarding.md) includes three starter signs, setup for a private Windows live session and instructions for enabling it in the existing SignFlow app.
 
 ### Try it locally
 
@@ -29,7 +29,7 @@ npm ci
 npm run dev
 ```
 
-Open [the inbox](http://127.0.0.1:4173/try) or [the homepage](http://127.0.0.1:4173/). The default build runs scripted practice without a camera, API account or credits. You can also open `release/SignFlow-0.6.1-Practice.html` directly after building. Rebuild after changes.
+Open [the inbox](http://127.0.0.1:4173/try) or [the homepage](http://127.0.0.1:4173/). The default build runs scripted practice without a camera, API account or credits. You can also open `release/SignFlow-0.6.2-Practice.html` directly after building. Rebuild after changes.
 
 Turn on **Use context**, click the highlighted time and choose **Re-sign last sentence** to simulate a correction. Try **Undo**, **Redo** and **Insert into Maya’s reply**. Choose **AI prompt** to compare two pinned products. [Judge guide](docs/judges.md)
 

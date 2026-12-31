@@ -1,4 +1,4 @@
-# SignFlow 0.6.1 · Quick signing on Windows
+# SignFlow 0.6.2 · Quick signing on Windows
 
 For commands, select **[Flow Dive](flow-dive.md)** or click the floating mascot. The ordinary dictation shortcut never interprets a new take as an action.
 
@@ -66,9 +66,9 @@ Double-tapping Caps Lock again or clicking ✓ captures the currently focused de
 
 Use the same installer on Windows 10 or 11 for Intel or AMD x64, ARM64, or 32-bit x86 Windows 10. It includes all three versions and installs only the one for your operating system. You do not need to choose a processor type. Setup requires a Windows account allowed to install unsigned desktop apps. Windows in S mode is unsupported.
 
-1. Download the private **SignFlow-0.6.1-Windows** artifact and extract it. Compare the checksum against both the independent release digest and the included checksum file.
+1. Download the private **SignFlow-0.6.2-Windows** artifact and extract it. Compare the checksum against both the independent release digest and the included checksum file.
    ```powershell
-   Get-FileHash .\SignFlow-0.6.1-Setup.exe -Algorithm SHA256
+   Get-FileHash .\SignFlow-0.6.2-Setup.exe -Algorithm SHA256
    ```
 2. Quit SignFlow from the tray if it is running. Install in the same Windows account. **Open SignFlow now** is checked by default. Choose **Finish** to launch, or clear the box to open it later from Start. Silent installations leave the app closed. The installer updates both the client and signing service. Do not uninstall first.
 3. On a new PC, a connected installer needs no login or key. Only the owner configures the [shared service](shared-signing.md). See [first installation](onboarding.md#private-windows-live-preview). The installer includes its own Node runtime. No system Node installation or project directory is needed.

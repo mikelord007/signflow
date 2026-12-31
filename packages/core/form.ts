@@ -5,11 +5,11 @@ export const orderLine = 'SF-1048 · 27-inch monitor'
 export type Kind = 'issue'|'description'|'order'|'resolution'|'contact'
 export type Field = {
   id:string, label:string, kind:Kind, previous:string,
-  options?:string[], min?:number, max?:number, multiline?:boolean
+  options?:string[], required?:boolean, min?:number, max?:number, multiline?:boolean
 }
 export const fixture:Field[]=[
   {id:'issue',kind:'issue',label:'Issue',previous:'',options:['Damaged product','Wrong item','Missing item']},
-  {id:'description',kind:'description',label:'Description',previous:'',multiline:true,max:500},
+  {id:'description',kind:'description',label:'Description',previous:'',multiline:true,max:500,required:true},
   {id:'order',kind:'order',label:'Order number',previous:'',max:32},
   {id:'resolution',kind:'resolution',label:'Requested resolution',previous:'',options:['Replacement','Refund','Repair']},
   {id:'contact',kind:'contact',label:'Contact instructions',previous:'',multiline:true,max:200}

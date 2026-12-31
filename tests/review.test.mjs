@@ -160,3 +160,32 @@ test('local replay requires consent, bounds retention and revokes on delete, exp
   assert.deepEqual(clips.ids,[])
   assert.equal(revoked.length,6)
 })
+
+test('a localized detail needs two distinct aligned readings, never a single guess',()=>{
+  const a='Meet me at the blue door after',b=a+' lunch',f='Meet me after lunch.'
+  function review(updates,last=f){
+    const p=new Provisional()
+    updates.forEach((s,i)=>p.delta(s,'a',i+.1))
+    return p.finish('t',last,'a',4)[0]
+  }
+  const row=review([a,b])
+  assert.equal(row.detail,'blue door')
+  assert.equal(row.earlier,b)
+  assert.equal(resolved([row]),undefined)
+  assert.equal(resolved(decide([row],row,'final')),f)
+  assert.equal(resolved(decide([row],row,'earlier')),b)
+  for(const inputs of [[b],[b,b],[b,b.toUpperCase()+'!'],[a,f],[a,'Later. '+b],
+      ['Meet me very very after','Meet me very very after lunch'],
+      ['Meet me at the door after','Meet me at the door after lunch']])
+    assert.equal(review(inputs).detail,undefined)
+  for(const final of [b+'.','Meet me by the azure entrance after lunch.','Meet me after lunch at the blue door.','We should meet for lunch.'])
+    assert.equal(review([a,b],final).detail,undefined)
+  const p=new Provisional()
+  p.delta(a,'a',2)
+  p.delta(b,'a',1)
+  p.delta(b,'b',3)
+  assert.equal(p.finish('t',f,'a',4)[0].detail,undefined)
+  assert.equal(review([a,b],'Meet me after lunch. Another sentence.').detail,undefined)
+  assert.equal(review(['I can’t go now.'],'I can go now.').earlier,'I can’t go now.')
+  assert.equal(disagreement(b,f),false)
+})

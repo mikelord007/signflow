@@ -20,3 +20,13 @@
 .supportForm .answer .sectionTitle label{min-width:0;overflow-wrap:anywhere}
 .supportForm .answer .notice button{max-width:calc(100% - 8px)}
 .supportForm .formCamera{border:none;min-width:0;margin:0;padding:0}
+.supportForm .answerChecks,.supportForm .fieldError{display:grid;gap:8px;grid-template-columns:minmax(0,1fr);padding:12px;border-radius:12px;background:var(--soft)}
+.supportForm .answerJump{font-size:13px;justify-content:space-between;text-align:left;gap:8px;white-space:normal}
+.supportForm .answerJump span:last-child{text-align:right;color:#914410}
+.supportForm .answerJump span[data-state=Ready]{color:#116451}
+.supportForm .fieldError{background:#fff1dd;overflow-wrap:anywhere}
+.supportForm .fieldError p{margin:0;font-size:14px}
+.supportForm .fieldError .row{flex-wrap:wrap}
+.supportForm .fieldError button,.supportForm .recheck{font-size:13px;padding:7px 9px}
+.supportForm .fieldError .review{margin:0;padding:8px}
+.supportForm .fieldError :is(input,textarea){max-width:100%}

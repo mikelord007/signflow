@@ -88,6 +88,9 @@ export class Live {
   private timer?:ReturnType<typeof setTimeout>
   private transportTimer?:ReturnType<typeof setTimeout>
   private item=''
+  // Remember only IDs rejected outside their turn. A retransmission must
+  // never become the first item of a later explicit slr.start.
+  private rejectedItems=new Set<string>()
   private sender?:RTCRtpSender
   private deadline=0
   private continuationTimer?:ReturnType<typeof setTimeout>
@@ -135,6 +138,7 @@ export class Live {
   cancel=()=>{
     if(this.closed())return
     this.state='closed'
+    this.rejectedItems.clear()
     this.abort.abort()
     clearTimeout(this.timer)
     clearTimeout(this.captureTimer)
@@ -305,12 +309,17 @@ export class Live {
         this.offerContinuation()
         return
       }
-      if(this.state==='setup'||typeof m.item_id!=='string'||!m.item_id||!['slr.transcript.delta','slr.transcript.done'].includes(m.type))return
+      if(typeof m.item_id!=='string'||!m.item_id||!['slr.transcript.delta','slr.transcript.done'].includes(m.type))return
+      if(this.rejectedItems.has(m.item_id))return
       const prior=this.first?.itemId===m.item_id
       if(prior){
         if(this.first!.final||m.type!=='slr.transcript.done')return
       }else{
-        if(this.state==='reopening'||this.second||(this.item&&this.item!==m.item_id))return
+        if(this.second)return
+        if(this.state==='setup'||this.state==='reopening'||(this.item&&this.item!==m.item_id)){
+          this.rejectedItems.add(m.item_id)
+          return
+        }
         this.item=m.item_id
       }
       const text=m.text??m.transcript??m.delta

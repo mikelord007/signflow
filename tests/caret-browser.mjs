@@ -24,10 +24,10 @@ export async function exerciseCaret(page,origin,run,click){
     }
     assert.fail('Expected placement '+expected+' but found '+await run('platform.caret.state()'))
   }
-  const edit=async()=>{
+  const edit=async(text="!")=>{
     await run('document.querySelector(\'[aria-label="Clear draft"]\').click()')
     await wait(90)
-    await run('document.querySelector(\'textarea[aria-label="Your draft"]\').focus();document.execCommand("insertText",false,"!")')
+    await run(`document.querySelector('textarea[aria-label="Your draft"]').focus();document.execCommand("insertText",false,${JSON.stringify(text)})`)
     await wait(80)
   }
   const capture=async()=>{
@@ -161,6 +161,30 @@ export async function exerciseCaret(page,origin,run,click){
     }finally{await elsewhere.close()}
     console.log('Chrome two-message refresh with both source choices, explicit approval, caret recovery and one insert each passed.')
   }
+  // The page can show writing-model output. SignFlow has no model bridge
+  // for ordinary dictation. Only the user’s own request may be inserted.
+  const request='Could you explain why the sky is blue?'
+  for(const output of ['Air molecules scatter blue light.', 'I’m unable to help with that request.']){
+    await page.evaluate(()=>{
+      composer.innerHTML='<p><br></p>'
+      composer.setAttribute('aria-label','Ask anything')
+      composer.className='ProseMirror'
+    })
+    await edit(request)
+    const before=await page.evaluate(()=>writes)
+    await page.evaluate(output=>{
+      question.textContent=output
+      window.postMessage({type:'writing.result',text:output},location.origin)
+    },output)
+    await capture()
+    assert.equal(await draft(),request)
+    await click('Insert at cursor')
+    await status('off')
+    assert.equal(await page.textContent('#composer'),request)
+    assert.equal(await page.evaluate(()=>writes),before+1)
+    assert.equal(await page.evaluate(()=>submits),0)
+  }
+  console.log('AI composer kept the request intact with a simulated answer and refusal. No submits.')
   await edit()
   await capture()
   await click('Place cursor again')

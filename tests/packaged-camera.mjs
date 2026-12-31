@@ -3,8 +3,8 @@
 // authorized synthetic signing fixture. No secret, real webcam or live endpoint.
 import {aslSample} from './asl-sample.mjs'
 import assert from 'node:assert/strict'
-import {spawnSync} from 'node:child_process'
-import {copyFileSync,cpSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync} from 'node:fs'
+import {packageTestBuild} from './packaged-fixture.mjs'
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync} from 'node:fs'
 import {dirname,resolve} from 'node:path'
 import {chromium} from 'playwright'
 
@@ -21,34 +21,9 @@ const root=mkdtempSync(resolve(temp,'packaged-camera-'))
 const at=path=>resolve(root,path)
 const chrome='C:/Program Files/Google/Chrome/Application/chrome.exe'
 
-// The shipping offline ZIP has no API origin. Use the identical builder and
-// archive verifier in a separate directory with a reserved .invalid origin.
-// The application never contains a test switch, provider stub or fixture.
-function packageTestBuild(){
-  for(const name of ['apps/extension','apps/web','packages'])cpSync(name,at(name),{recursive:true})
-  mkdirSync(at('scripts'))
-  for(const name of ['package.json','scripts/package.ps1'])copyFileSync(name,at(name))
-  for(const name of ['react','react-dom','scheduler','lucide-react','@fontsource-variable/inter']){
-    const path='node_modules/'+name
-    mkdirSync(at(path),{recursive:true})
-    copyFileSync(path+'/LICENSE',at(path+'/LICENSE'))
-  }
-  const font='node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'
-  const lucide='node_modules/lucide-react/dist/esm'
-  cpSync(lucide,at(lucide),{recursive:true,filter:name=>!name.endsWith('.map')})
-  mkdirSync(dirname(at(font)),{recursive:true})
-  copyFileSync(font,at(font))
-  for(const [exe,args] of [[process.execPath,[resolve('scripts/build.mjs')]],
-    ['pwsh',['-NoProfile','-File',at('scripts/package.ps1'),'-ChromeOnly','-SkipBuild']]]){
-    const result=spawnSync(exe,args,{cwd:root,windowsHide:true,encoding:'utf8',env:{...process.env,SIGNFLOW_ORIGIN:origin}})
-    assert.equal(result.status,0,result.error?.message||result.stderr)
-  }
-  return at('.work/verified-extension')
-}
-
 let browser
 try{
-  const path=packageTestBuild()
+  const path=packageTestBuild(root,origin)
   browser=await chromium.launchPersistentContext(at('profile'),{
     executablePath:process.env.CHROME_PATH||(existsSync(chrome)?chrome:undefined),
     headless:true,ignoreDefaultArgs:['--disable-extensions'],viewport:{width:380,height:840},
@@ -93,6 +68,10 @@ try{
     label.textContent=asl?'TEST · 2M-Flores ASL · Simulated results':bytes?'TEST · Synthetic signing clip · Simulated results':'TEST · Moving canvas · Simulated results'
     document.body.prepend(label)
     const f=window.fixture={tracks:[],events:[],frames:0,stall:false}
+    f.writes=0
+    window.platform.insert=async()=>{f.writes++;return false}
+    f.actions=0
+    chrome.scripting.executeScript=async()=>{f.actions++;return []}
     let video
     if(bytes){
       video=document.createElement('video')
@@ -127,7 +106,20 @@ try{
         if(track.readyState==='ended')return clearInterval(paint)
         if(f.stall)return
         ctx.fillStyle='white';ctx.fillRect(0,0,640,480)
-        if(video){
+        if(f.quiet){
+          // Deliberate low-motion phases in a healthy stream. Keep painting
+          // even during a hold. The receiver counts decoded frames.
+          const tick=f.painted++
+          const bump=f.quiet==='bump'&&tick<4?8:0
+          ctx.fillStyle='#808080'
+          ctx.fillRect(210+bump,64,220,342)
+          ctx.fillStyle='black'
+          if(f.quiet!=='blink'||tick>=3)ctx.fillRect(262+bump,135,116,8)
+          const tail=f.quiet==='tail'?Math.max(0,50-7*tick):0
+          ctx.fillRect(242+bump+tail,310,50,55)
+          ctx.fillStyle=tick%2?'#ffffff':'#dddddd'
+          ctx.fillRect(1,1,4,4)
+        }else if(video){
           const scale=Math.min(640/video.videoWidth,480/video.videoHeight)
           const w=video.videoWidth*scale,h=video.videoHeight*scale
           ctx.drawImage(video,(640-w)/2,(480-h)/2,w,h)
@@ -201,8 +193,21 @@ try{
   }
   await send('first','Thank you.')
   await finish()
+  await send('inactive','Unexpected.')
+  assert.equal(await active(),0)
   await click('Continue signing')
   await status('Signing · second turn')
+  await send('inactive','Unexpected.',true)
+  for(const scene of ['tail','neutral','blink','bump']){
+    await p.evaluate(scene=>{fixture.painted=0;fixture.quiet=scene},scene)
+    await moreFrames()
+    await p.waitForFunction(()=>fixture.painted>=10)
+    assert.equal(await active(),1)
+    assert.equal(await p.getByText(/Unexpected\./).count(),0)
+    assert.equal(await p.getByLabel('Your draft').inputValue(),'')
+    assert.deepEqual(await p.evaluate(()=>fixture.events),['slr.start','slr.stop','slr.start'])
+  }
+  await p.evaluate(()=>{fixture.quiet=null})
   await moreFrames()
   await send('second','See you soon.')
   await finish()
@@ -214,6 +219,9 @@ try{
   assert.equal(await draft.inputValue(),'Thank you. See you soon.')
   assert.deepEqual(await p.evaluate(()=>fixture.events),['slr.start','slr.stop','slr.start','slr.stop'])
   assert.equal(leases,1)
+  assert.equal(await active(),0)
+  assert.deepEqual(await p.evaluate(()=>[fixture.writes,fixture.actions]),[0,0])
+  console.log('Quiet interval passed · neutral, blink, camera bump, trailing motion, stale item, no page writes or actions')
   await draft.fill('Edited locally.')
   await begin()
   await click('Cancel')

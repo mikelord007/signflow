@@ -1,4 +1,4 @@
-# SignFlow 0.6.1 · First run
+# SignFlow 0.6.2 · First run
 
 Open SignFlow on Windows, the Chrome panel, or the practice inbox at `/try`. The greeting appears on the first visit. **Skip tour** and **Open editor** remember completion for this client. **Quick tour** reopens it. The homepage stays accessible without a modal. Tour examples never read your screen or insert text into another app.
 

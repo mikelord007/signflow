@@ -16,12 +16,12 @@ try{
   const files={name:'local-resolver',setup(ctx){
     ctx.onResolve({filter:/.*/},({path,importer})=>{
       const from=importer==='<stdin>'?resolve('entry.tsx'):importer
-      const name=path==='./packages/ui/form'?'./packages/ui/form.tsx':path==='../core/form'?'../core/form.ts':path
+      const name=path==='./packages/ui/form'?'./packages/ui/form.tsx':path==='../core/form'?'../core/form.ts':path==='./avatar'?'./avatar.tsx':path
       return {path:createRequire(from).resolve(name),namespace:'test'}
     })
     ctx.onLoad({filter:/.*/,namespace:'test'},({path})=>({contents:readFileSync(path),loader:path.split('.').at(-1)}))
   }}
-  const source=await build({bundle:true,jsx:'automatic',write:false,plugins:[files],stdin:{loader:'tsx',resolveDir:process.cwd(),contents:
+  const source=await build({define:{API_ORIGIN:'""'},bundle:true,jsx:'automatic',write:false,plugins:[files],stdin:{loader:'tsx',resolveDir:process.cwd(),contents:
     'import {createRoot} from "react-dom/client"; import {SupportForm} from "./packages/ui/form";'+
     'createRoot(document.querySelector("main")).render(<div className={window.platform?"workspace panel":"workspace demo"}><SupportForm live={false} app={window.platform} extras={({applyPreference})=><button onClick={()=>applyPreference("Call me.")}>Apply test preference</button>}/></div>)'
   }})
@@ -66,6 +66,44 @@ try{
     await p.setViewportSize({width,height:850})
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow at '+width)
   }
+  const check=name=>p.getByRole('button',{name,exact:true})
+  await click('Try a missing answer')
+  await click('Check answers')
+  assert.equal(await label('Proposed Description').inputValue(),'')
+  assert.equal(await label('Proposed Order number').inputValue(),'SF-1048')
+  assert.equal(await label('Proposed Requested resolution').inputValue(),'Replacement')
+  assert.equal(await label('Proposed Contact instructions').inputValue(),'Please email me. Don’t call.')
+  assert.equal(await p.locator('[data-state="Ready"]').count(),4)
+  assert(await check('Fill selected fields').isDisabled())
+  await p.locator('.answerJump').filter({hasText:'Description'}).click()
+  assert(await label('Proposed Description').evaluate(el=>el===document.activeElement))
+  await p.getByText('Please describe what went wrong with your item.').waitFor()
+  await click('View error in ASL')
+  await p.getByText(/Practice preview only/).waitFor()
+  assert.equal(await check('Send excerpt to Sign-Speak').count(),0)
+  await p.setViewportSize({width:320,height:840})
+  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await click('Cancel')
+  await click('Edit')
+  await p.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Proposed Description')
+  await label('Proposed Description').fill('The case broke.')
+  assert(await check('Fill selected fields').isDisabled())
+  await click('Recheck this answer')
+  assert.equal(await p.locator('[data-state="Ready"]').count(),5)
+  await label('Proposed Description').fill('')
+  await click('Recheck this answer')
+  await click('Re-sign this answer')
+  await click('Recheck this answer')
+  assert.equal(await p.locator('[data-state="Ready"]').count(),5)
+  await click('Fill selected fields')
+  assert.equal(await label('Description').inputValue(),'The monitor has a crack in the upper corner.')
+  assert.equal(await label('Order number').inputValue(),'SF-1048')
+  assert.equal(await label('Requested resolution').inputValue(),'Replacement')
+  assert.equal(await label('Contact instructions').inputValue(),'Please email me. Don’t call.')
+  await click('Undo fill')
+  assert.equal(await label('Description').inputValue(),'')
+  await p.setViewportSize({width:1220,height:850})
+  await p.reload()
   assert.equal(await label('Proposed Order number').inputValue(),'')
   await label('Sample explanation').waitFor()
   const issueCard=p.locator('.answer').filter({hasText:'Issue'})
@@ -191,6 +229,57 @@ try{
   }
   const write=(id,value,undo=false)=>run('window.signflowForm.write('+[id,value,undo].map(x=>JSON.stringify(x)).join(',')+')')
   for(const field of ['protected','sensitive','consent','masked','mail','send'])assert.equal(await capture(field),null,field)
+  // Only a visible, unambiguous message for a selected control qualifies.
+  await p.evaluate(()=>{
+    window.invalidCount=0
+    document.addEventListener('invalid',()=>invalidCount++,true)
+    const el=document.querySelector('#description')
+    el.setAttribute('aria-invalid','true')
+    el.setAttribute('aria-errormessage','problem')
+    el.required=true
+    document.body.insertAdjacentHTML('beforeend','<p id="problem">Describe the damage.</p><div role="alert">Unrelated private alert</div>')
+  })
+  const idError=(await capture('description')).field.id
+  const read=()=>run('window.signflowForm.check('+JSON.stringify(idError)+')')
+  const verify=rev=>run('window.signflowForm.verifyError('+JSON.stringify(idError)+','+JSON.stringify(rev)+')')
+  const checked=await read()
+  assert.equal(checked.error,'Describe the damage.')
+  assert.equal(await verify(checked.revision),true)
+  await p.evaluate(()=>document.querySelector('#problem').replaceWith(document.querySelector('#problem').cloneNode(true)))
+  assert.equal(await verify(checked.revision),false)
+  assert.equal(await write(idError,'Anything'),false)
+  await p.evaluate(()=>document.querySelector('#problem').hidden=true)
+  assert.equal((await read()).error,undefined)
+  await p.evaluate(()=>{
+    document.querySelector('#problem').hidden=false
+    document.querySelector('#sensitive').setAttribute('aria-describedby','problem')
+  })
+  assert.equal((await read()).error,undefined)
+  await p.evaluate(()=>{
+    document.querySelector('#sensitive').removeAttribute('aria-describedby')
+    document.querySelector('#description').setAttribute('aria-errormessage','problem other')
+  })
+  assert.equal((await read()).error,undefined)
+  await p.evaluate(()=>{
+    document.querySelector('#description').removeAttribute('aria-errormessage')
+    document.querySelector('#description').setAttribute('aria-describedby','problem')
+  })
+  assert.equal((await read()).error,undefined)
+  await p.evaluate(()=>document.querySelector('#problem').setAttribute('role','alert'))
+  assert.equal((await read()).error,'Describe the damage.')
+  await p.evaluate(()=>document.querySelector('#problem').after(document.querySelector('#problem').cloneNode(true)))
+  assert.equal((await read()).error,undefined)
+  await p.evaluate(()=>document.querySelector('#description').setAttribute('autocomplete','cc-number'))
+  assert.equal(await read(),null)
+  await p.evaluate(()=>{
+    const el=document.querySelector('#description')
+    el.removeAttribute('autocomplete')
+    el.removeAttribute('aria-invalid')
+    el.removeAttribute('aria-describedby')
+    el.required=false
+  })
+  assert.equal(await p.evaluate(()=>window.invalidCount),0)
+  assert.deepEqual(await p.evaluate(()=>window.events),[])
   const issue=(await capture('issue')).field
   const description=(await capture('description')).field
   const order=(await capture('order')).field

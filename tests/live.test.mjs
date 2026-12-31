@@ -133,6 +133,37 @@ for(const reversed of [false,true]){
   })
 }
 
+test('an unsolicited item seen while inactive cannot claim the next manual turn',async t=>{
+  let resume
+  const f=await firstTurn(t,{replaceTrack:()=>new Promise(done=>{resume=done})})
+  const ghost=item_id=>f.channel.emit('slr.transcript.delta',{item_id,text:'Unexpected'})
+  assert.equal(f.track.stops,1)
+  ghost('gap')
+  const pending=f.take.continueSigning()
+  await new Promise(r=>setImmediate(r))
+  ghost('reopening')
+  resume()
+  await pending
+  for(const id of ['gap','reopening']){
+    ghost(id)
+    f.channel.emit('slr.transcript.done',{item_id:id,text:'Unexpected.'})
+  }
+  assert.deepEqual(f.deltas,['One'])
+  assert.deepEqual(f.finals,[])
+  assert.equal(f.track.stops,1)
+  f.channel.emit('slr.transcript.delta',{item_id:'B',text:'Two'})
+  f.take.stop()
+  for(const item_id of ['B','A','B']){
+    f.channel.emit('slr.transcript.done',{item_id,text:item_id==='A'?'One.':'Two.'})
+  }
+  assert.deepEqual(f.deltas,['One','Two'])
+  assert.deepEqual(f.finals,['One. Two.'])
+  assert.deepEqual(f.errors,[])
+  assert.equal(f.track.stops,2)
+  assert.equal(f.requests.filter(r=>r.url.endsWith('/release')).length,1)
+  assert.equal(f.peers[0].closes,1)
+})
+
 test('a completed first turn survives a failed camera replacement',async t=>{
   let reject
   const f=await firstTurn(t,{replaceTrack:()=>new Promise((_,fail)=>{reject=fail})})

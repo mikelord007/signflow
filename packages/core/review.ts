@@ -3,7 +3,7 @@ export type Interval={start:number,end:number}
 export type Segment=Interval & {text:string}
 export type Source={take:string,interval?:Interval}
 export type Phrase={
-  id:string, revision:number, final:string, earlier?:string, value:string,
+  id:string, revision:number, final:string, earlier?:string, detail?:string, value:string,
   decision?:'earlier'|'final'|'edit'|'signed'|'exclude', source?:Source, originalSource?:Source
 }
 export type Sample={at:number,local:boolean,global:boolean}
@@ -61,16 +61,49 @@ export function disagreement(earlier:string,final:string){
   return scope(a).join('|')!==scope(b).join('|')
 }
 
+// Advisory only. A phrase must reduce to the final by one interior deletion.
+// Both drafts must already contain that passage and the following anchor.
+const filler=new Set(('a an the of on at by to in for and with from that this is are was were it I me my you your '+
+  'so very really just like um uh well actually basically kind quite rather please okay ok right').toLowerCase().split(' '))
+function lostDetail(first:string,last:string,final:string){
+  const a=words(first),b=words(last),f=words(final)
+  if(b.length<f.length+2||b.length>f.length+12||f.length<3)return
+  let start=0
+  while(start<f.length&&b[start]===f[start])start++
+  if(!start||start===f.length)return
+  const end=start+b.length-f.length
+  if(!f.slice(start).every((t,i)=>t===b[end+i]))return
+  if(!b.slice(0,end+1).every((t,i)=>t===a[i]))return
+  const useful=b.slice(start,end).flatMap((t,i)=>
+    t.length>1&&!filler.has(t)&&!material(t)&&!f.includes(t)?[start+i]:[])
+  if(new Set(useful.map(i=>b[i])).size<2)return
+  // Only highlight an exact source range. Complex token conversions are ambiguous.
+  const raw=Array.from(last.matchAll(/[a-z]+|[0-9]+/gi))
+  if(raw.length!==b.length)return
+  const left=raw[useful[0]],right=raw[useful.at(-1)!]
+  return last.slice(left.index,right.index!+right[0].length)
+}
+
 // Instantiate once per take. A superseded partial sentence is never appended.
 export class Provisional {
   private item?:string
   private previous:{text:string,at:number}[]=[]
   private stable:string[]=[]
   private closed=false
+  private snapshots:{key:string,parts:string[]}[]=[]
+  private lastAt=-Infinity
   delta(text:string,item:string,at:number){
-    if(this.closed||!item||(this.item&&this.item!==item))return
+    if(this.closed||!Number.isFinite(at)||at<this.lastAt||!item||(this.item&&this.item!==item))return
+    const parts=sentences(text)
+    const key=parts.map(p=>words(p.text).join(' ')).join('|')
+    if(!key.replaceAll('|','').trim())return
     this.item=item
-    this.previous=sentences(text).map(({text},i)=>{
+    this.lastAt=at
+    if(this.snapshots.at(-1)?.key!==key){
+      this.snapshots.push({key,parts:parts.map(p=>p.text)})
+      if(this.snapshots.length>2)this.snapshots.shift()
+    }
+    this.previous=parts.map(({text},i)=>{
       const last=this.previous[i]
       if(last&&words(last.text).join(' ')===words(text).join(' ')){
         if(at-last.at>=.2)this.stable[i]=text
@@ -85,17 +118,24 @@ export class Provisional {
     this.closed=true
     const parts=sentences(text)
     const timing=alignSegments(parts,segments)
-    return parts.map((part,i)=>{
+    const [first,last]=this.snapshots
+    const rows=parts.map((part,i)=>{
       const prior=this.previous[i]
       const candidate=prior&&at-prior.at>=.65&&/[.?!]$/.test(prior.text)?prior.text:this.stable[i]
       const aligned=item===this.item&&this.previous.length===parts.length
-      const earlier=aligned&&candidate&&disagreement(candidate,part.text)?candidate:undefined
+      const strict=aligned&&candidate&&disagreement(candidate,part.text)?candidate:undefined
+      const detail=!strict&&aligned&&last&&first.parts.length===parts.length&&last.parts.length===parts.length&&
+        words(first.parts[i]).join(' ')!==words(last.parts[i]).join(' ')
+        ?lostDetail(first.parts[i],last.parts[i],part.text):undefined
+      const earlier=strict??(detail?last.parts[i]:undefined)
       const source={take,interval:timing[i]}
-      return {id:take+'/'+item+'/'+i,revision:0,final:part.text,earlier,
+      return {id:take+'/'+item+'/'+i,revision:0,final:part.text,earlier,detail,
         value:earlier?'':part.text,source,originalSource:source}
     })
+    this.cancel()
+    return rows
   }
-  cancel(){this.closed=true;this.previous=[];this.stable=[]}
+  cancel(){this.closed=true;this.item=undefined;this.previous=[];this.stable=[];this.snapshots=[]}
 }
 
 export function decide(rows:Phrase[],target:Pick<Phrase,'id'|'revision'>,decision:NonNullable<Phrase['decision']>,input='',source?:Source){

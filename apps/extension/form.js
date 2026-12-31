@@ -57,7 +57,7 @@
       ]
       const kind=patterns.find(([,regex])=>regex.test(label))?.[0]
       if(!kind||el.value.length>4096)return
-      const info={kind,label,multiline,previous:el.value}
+      const info={kind,label,multiline,previous:el.value,required:el.required||el.getAttribute('aria-required')==='true'}
       if(select){
         if(el.options.length>64||el.selectedIndex<0)return
         const options=Array.from(el.options).filter(o=>!o.matches(':disabled,[hidden]')&&!o.closest('[hidden]')&&o.value)
@@ -71,7 +71,7 @@
         if(el.maxLength>=0)info.max=el.maxLength
         if(el.minLength>0)info.min=el.minLength
       }
-      const signature=JSON.stringify([hints,label,kind,el.type,el.form?.action,el.required,info.max,info.min,
+      const signature=JSON.stringify([hints,label,kind,el.type,el.form?.action,el.required,info.required,info.max,info.min,
         select?Array.from(el.options,o=>[o.label,o.value,o.matches(':disabled'),o.hidden]):null])
       return {info,signature}
     }
@@ -87,11 +87,58 @@
     if(action==='remove')return state.fields.delete(id)
     const rec=state.fields.get(id)
     const undo=action==='undo'
-    if(!rec||!(undo||action==='write')||undo!==(rec.written!==undefined))return false
+    if(!rec)return false
     const el=rec.el
     const stable=()=>location.href===href && document.visibilityState==='visible' &&
       root.__signflowForm===state && rec.form===el.form && describe(el)?.signature===rec.signature
-    const ready=()=>stable()&&el.value===(undo?rec.written:rec.original)
+    // Read only a uniquely associated, visible error after explicit selection.
+    // Do not call checkValidity, reportValidity or dispatch validation events.
+    function fieldError(){
+      if(el.getAttribute('aria-invalid')!=='true')return
+      const references=(target,name)=>(target.getAttribute(name)||'').split(/\s+/).filter(Boolean)
+      const refs=references(el,'aria-errormessage')
+      const ids=refs.length?refs:references(el,'aria-describedby')
+      if(ids.length!==1||ids[0].length>128)return
+      const matches=document.querySelectorAll('#'+CSS.escape(ids[0]))
+      const node=matches[0]
+      if(matches.length!==1||!(node instanceof HTMLElement)||node===el||
+        (!refs.length&&node.getAttribute('role')!=='alert')||
+        node.closest('[aria-hidden=true],[hidden],[inert],button,a,[contenteditable],input,textarea,select')||
+        node.querySelector('input,textarea,button,a,select,script,style,[hidden],[aria-hidden=true],[contenteditable]')||
+        node.isContentEditable||node.childElementCount>8||!node.getClientRects().length)return
+      for(const owner of document.querySelectorAll('[aria-errormessage],[aria-describedby]')){
+        if(owner!==el&&['aria-errormessage','aria-describedby'].some(attr=>references(owner,attr).includes(node.id)))return
+      }
+      const rect=node.getBoundingClientRect()
+      if(rect.width<4||rect.height<4||rect.top<0||rect.left<0||rect.bottom>innerHeight||rect.right>innerWidth||
+         !node.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)))return
+      for(const part of [node,...node.querySelectorAll('*')]){
+        if(!part.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})||getComputedStyle(part).fontSize==='0px')return
+      }
+      const text=node.innerText.trim()
+      if(!text||text.length>600||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202a-\u202e\u2066-\u2069]/.test(text))return
+      return {node,text}
+    }
+    function sameError(){
+      const current=fieldError()
+      return current?.node===rec.checked.error?.node&&current?.text===rec.checked.error?.text
+    }
+    const unchanged=()=>stable()&&el.value===(rec.written??rec.original)
+    if(action==='check'){
+      if(!unchanged())return false
+      const error=fieldError()
+      rec.checked={error,revision:crypto.randomUUID()}
+      return {error:error?.text,revision:rec.checked.revision}
+    }
+    if(action==='verify')return unchanged()&&!!rec.checked&&value===rec.checked.revision&&sameError()
+    if(action==='correct'){
+      if(!unchanged()||!rec.checked?.error||rec.written===undefined||value!==rec.checked.revision||!sameError())return false
+      rec.original=rec.written
+      delete rec.written
+      return true
+    }
+    if(!(undo||action==='write')||undo!==(rec.written!==undefined))return false
+    const ready=()=>unchanged()&&(undo||!rec.checked||sameError())
     if(!ready())return false
     const select=el instanceof HTMLSelectElement
     if(!undo){
@@ -110,6 +157,7 @@
     if(!ready())return false
     el.value=next
     if(el.value!==next)return false
+    delete rec.checked
     if(undo)delete rec.written
     else rec.written=next
     el.dispatchEvent(select?new Event('input',{bubbles:true}):new InputEvent('input',opts))
@@ -153,6 +201,26 @@
       return {...result,origin:new URL(s.href).origin}
     },
     async remove(id){if(session)await run(session,'remove',id).catch(()=>{})},
+    async check(id){
+      const s=session
+      if(!s?.documentId)return null
+      try{
+        await verify(s)
+        const result=await run(s,'check',id)
+        await verify(s)
+        return result||null
+      }catch{return null}
+    },
+    async verifyError(id,revision,correct=false){
+      const s=session
+      if(!s?.documentId)return false
+      try{
+        await verify(s)
+        const ok=await run(s,correct?'correct':'verify',id,revision)
+        await verify(s)
+        return ok===true
+      }catch{return false}
+    },
     async write(id,value,undo=false){
       const s=session
       if(!s?.documentId)return false

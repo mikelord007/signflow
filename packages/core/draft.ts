@@ -62,15 +62,52 @@ export function compose(raw:string,evidence:Evidence[],chosen?:string):Draft{
 }
 export function replace(d:Draft,start:number,end:number,value:string):Draft{
   if(start<0||start>end||end>d.text.length)throw Error('Select a valid range.')
-  const offset=value.length-(end-start)
+  // A transformation can wrap an intact fact. Confine the change to
+  // its actual differing range. Never rebind a fact to a lookalike elsewhere.
+  let left=0,right=value.length
+  while(start<end&&left<right&&d.text[start]===value[left]){start++;left++}
+  while(start<end&&left<right&&d.text[end-1]===value[right-1]){end--;right--}
+  const replacement=value.slice(left,right)
+  const offset=replacement.length-(end-start)
   const spans=d.spans.filter(s=>s.end<=start||s.start>=end)
     .map(s=>s.start>=end?{...s,start:s.start+offset,end:s.end+offset}:s)
-  return {text:d.text.slice(0,start)+value+d.text.slice(end),spans,choices:[]}
+  return {text:d.text.slice(0,start)+replacement+d.text.slice(end),spans,choices:[]}
+}
+
+export function removedLocks(before:Draft,after:Draft){
+  return before.spans.filter(s=>!after.spans.some(t=>t.id===s.id&&
+    after.text.slice(t.start,t.end)===before.text.slice(s.start,s.end)))
+}
+
+const small='zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ')
+const smallNumber=new RegExp('\\b(?:'+small.join('|')+')\\b','gi')
+const counts=(text:string)=>text.replace(smallNumber,m=>String(small.indexOf(m.toLowerCase())))
+const details=/\b(?:not|no|never|will|would|can|could|must|may|should|might|maybe|possibly|only|if|unless|don['’]t|can['’]t)\b/gi
+const connective=new Set('and or by of the to for a an in at on is are as am pm with'.split(' '))
+
+// Bind small, whole-number counts to an immediately adjacent label. Do not
+// infer a distant subject, treat currency as a count, or pair across punctuation.
+function quantities(text:string){
+  const pairs=[]
+  for(const m of text.matchAll(/(?<![\w.$€£:/-])(\d{1,4})[ \t]+([A-Za-z]{2,})\b/g)){
+    const label=m[2].toLowerCase()
+    if(!connective.has(label))pairs.push(m[1]+' '+label)
+  }
+  return pairs
+}
+function tokens(text:string){
+  const normalized=counts(text)
+  return [
+    ...Array.from(normalized.matchAll(details),m=>m[0].toLowerCase()),
+    ...normalized.match(/[$€£]?\d+(?:[.:]\d+)*|\b[A-Z][a-z]*\b/g)??[],
+    ...quantities(normalized)
+  ]
 }
 export function changes(before:string,after:string){
-  const tokens=(s:string)=>s.match(/\b(?:not|no|never|will|would|can|could|must|may|should|might|maybe|possibly|only|if|unless|don['’]t|can['’]t)\b|[$€£]?\d+(?:[.:]\d+)*|\b[A-Z][a-z]*\b/g)??[]
-  const a=tokens(before),b=tokens(after)
-  return [...new Set([...a,...b].filter(t=>a.filter(x=>x===t).length!==b.filter(x=>x===t).length))]
+  const balance=new Map<string,number>()
+  for(const [text,delta] of [[before,1],[after,-1]] as const)
+    for(const token of tokens(text))balance.set(token,(balance.get(token)??0)+delta)
+  return Array.from(balance.keys()).filter(token=>balance.get(token)!==0)
 }
 export class History {
   past:Draft[]=[]

@@ -95,6 +95,7 @@ function install({dive,typed,holdPlanAt,holdRun,runResult,preview,autoFrame,save
     },
     preview:async action=>{calls.preview.push(action);return savePreview},
     dismiss:async()=>{calls.parks++;return park},
+    retake:async()=>true,
     destination:async when=>{
       const field=captured=window.focusedField
       calls.lookups.push([when??'open',field,calls.stops])
@@ -349,6 +350,48 @@ async function diveChecks(){
     assert.equal(log.parks,0)
     await cameraOff()
   }
+
+  async function omission(label){
+    await page.evaluate(()=>{
+      camera.hooks.delta('Meet me at the blue door after','sample')
+      camera.hooks.delta('Meet me at the blue door after lunch','sample')
+    })
+    await click(label)
+    await receive('Meet me after lunch.')
+    await page.getByText('Possible missing detail').waitFor()
+    await page.evaluate(()=>{window.retarget();window.repeat()})
+    assert.equal(await page.locator('mark').innerText(),'blue door')
+    await check([])
+  }
+  await open()
+  await compact()
+  await omission(finish)
+  await click('Use earlier')
+  await click('Insert text')
+  assert.deepEqual((await calls()).insert,['Meet me at the blue door after lunch'])
+  await start()
+  await omission(finishDive)
+  await click('Keep final')
+  assert.equal(await instruction().inputValue(),'Meet me after lunch.')
+  await check([])
+  await open()
+  await compact()
+  await omission(finish)
+  await click('Re-sign')
+  await page.locator('.quickBar[data-phase=signing]').waitFor()
+  await click(finish)
+  await receive('Monday, March 2, 2027.')
+  await page.getByText(/falls on Tuesday/).waitFor()
+  assert.deepEqual((await calls()).insert,[])
+  await click('Keep final')
+  await click('Insert text')
+  assert.deepEqual((await calls()).insert,['Monday, March 2, 2027.'])
+  await open()
+  await compact()
+  await click(finish)
+  await receive('Tuesday, March 2, 2027.')
+  await page.waitForFunction(()=>calls.close===1)
+  assert.deepEqual((await calls()).insert,['Tuesday, March 2, 2027.'])
 
   // Instructions signed during ordinary dictation are still ordinary text.
   await open()

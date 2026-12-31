@@ -649,6 +649,18 @@ function configureBar(){
     return item.preview==='off'
   })
   handle('destination',destination)
+  handle('retake',item=>{
+    if(!item.ready||!item.reviewed||!item.expanded||!item.finishRequested||item.dismissed||
+       item.recovery||item.canceled||item.typed||item.planning||item.plan||item.diveRan||
+       inserting||editorCapturing||quitting||!autoSign())return false
+    disarm(item)
+    reset()
+    item.lifetime.abort()
+    item.lifetime=new AbortController()
+    item.target=item.field=undefined
+    item.finishRequested=item.reviewed=false
+    return true
+  })
   ipcMain.on('signflow:bar-dive-phase',divePhase)
   handle('dive-plan',divePlan)
   handle('dive-run',diveRun)
