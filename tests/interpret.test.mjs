@@ -290,3 +290,77 @@ test('Flow Dive provides Mac vocabulary only for the Mac client and preserves th
     assert.deepEqual(JSON.parse(body.input),input)
   }
 })
+
+test('Nova uses a fixed server-side computer tool and reserves every call before using the shared key',async t=>{
+  const f=fixture(t)
+  const {default:desktopNova}=await import('../apps/desktop/nova.cjs')
+  const config=f.config
+  const signal=new AbortController().signal
+  const frame={image:'/9j/AAAA',window:'10,1',w:640,h:360,width:640,height:360,left:0,top:0}
+  const task=desktopNova.createTask('Turn on Bluetooth')
+  const request=(url,opts)=>{
+    assert(!opts.headers.Authorization)
+    assert(!opts.body?.includes(key))
+    assert(!opts.body?.includes('10,1'))
+    return f.send(url,opts)
+  }
+  assert(await desktopNova.available(signal,request))
+  config.FLOW_DIVE_LIMIT='3'
+  const bodies=[]
+  f.provider.mock.mockImplementation(async(url,opts)=>{
+    assert.equal(url,'https://api.openai.com/v1/responses')
+    assert.equal(opts.headers.Authorization,'Bearer '+key)
+    assert.equal(opts.redirect,'error')
+    const body=JSON.parse(opts.body)
+    assert.equal(body.model,'gpt-5.4')
+    assert.equal(body.store,false)
+    assert(!opts.body.includes(key))
+    bodies.push(body)
+    if(body.tools){
+      assert.deepEqual(body.tools,[{type:'computer'}])
+      assert.equal(body.input[0].content[1].image_url,'data:image/jpeg;base64,'+frame.image)
+      return Response.json({status:'completed',output:[{type:'reasoning',encrypted_content:'server only'},
+        {type:'computer_call',status:'completed',actions:[{type:'click',x:484,y:175,button:'left'}]}]})
+    }
+    assert.equal(body.text.format.strict,true)
+    const value=body.text.format.name==='follow_up'?{intent:'append'}:{effect:'routine',detail:''}
+    return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(value)}]}]})
+  })
+  const result=await desktopNova.suggest(task,frame,signal,request)
+  assert.deepEqual(result.steps,[{kind:'click',x:484,y:175,window:'10,1'}])
+  const proposal={step:result.steps[0],target:{app:'Settings',window:frame.window}}
+  assert.equal(await desktopNova.assess(task,proposal,{signal,request,run:async()=>frame}),undefined)
+  assert.equal(await desktopNova.follow(task,'Then open Chrome',signal,request),'append')
+  assert.equal(bodies.length,3)
+  assert.equal(bodies[1].text.format.name,'immediate_effect')
+  assert(!JSON.stringify(bodies[2]).includes(frame.image))
+  assert.equal(f.db.prepare('SELECT used FROM dive_budget').get().used,3)
+  f.restart()
+  assert.equal((await f.post()).status,429)
+  await assert.rejects(desktopNova.suggest(task,frame,signal,request),e=>e.notice.includes('limit'))
+  for(const table of ['account','dive_budget','dive_recent']){
+    const rows=JSON.stringify(f.db.prepare('SELECT * FROM '+table).all())
+    for(const raw of [key,task.goal,frame.image])assert(!rows.includes(raw))
+  }
+})
+
+test('Nova rejects unsupported input before billing and withholds provider errors, safety flags and credentials',async t=>{
+  const f=fixture(t)
+  const plan={op:'plan',goal:'Open Settings',history:[],image:'/9j/AAAA'}
+  const send=input=>f.post({path:'nova',input})
+  for(const input of [{...plan,model:'other'},{...plan,tools:[]},{...plan,image:'https://example.com'},
+    {...plan,image:'/9j/'+'A'.repeat(1200000)},{...plan,op:'follow',latest:'Stop',queued:[]},
+    {...plan,op:'assess',action:{kind:'click',at:[9000,0]}},{...plan,goal:''},{...plan,op:'unknown'}])
+    assert.equal((await send(input)).status,400)
+  assert.equal(f.db.prepare('SELECT used FROM dive_budget').get().used,0)
+  const data={status:'completed',output:[{type:'computer_call',pending_safety_checks:[{code:'x'}],actions:[{type:'click'}]}]}
+  f.provider.mock.mockImplementationOnce(async()=>Response.json(data))
+  assert.deepEqual(await (await send(plan)).json(),{blocked:true})
+  f.provider.mock.mockImplementationOnce(async()=>Response.json({status:'completed',output:[
+    {type:'message',content:[{type:'output_text',text:key}]}]}))
+  assert.deepEqual(await (await send(plan)).json(),{error:'provider'})
+  delete f.config.OPENAI_FLOW_DIVE_KEY
+  assert.equal((await f.status()).headers.get('X-SignFlow-Nova'),null)
+  assert.equal((await send(plan)).status,503)
+  assert.equal(f.provider.mock.callCount(),2)
+})

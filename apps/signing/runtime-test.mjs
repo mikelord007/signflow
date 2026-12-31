@@ -4,7 +4,7 @@ import {Miniflare,Response,convertV4MiniflareOptions} from 'miniflare'
 import {spawnSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
-import {ready,secrets,workerAddress} from './owner.mjs'
+import {ready,secrets,workerAddress,verifyNova} from './owner.mjs'
 import desktop from '../desktop/context-resolver.cjs'
 import {connectShared} from '../desktop/local-proxy.cjs'
 
@@ -25,10 +25,21 @@ let count=0,checks=0
 const mf=new Miniflare(convertV4MiniflareOptions({
   cf:false,modules:true,scriptPath:'.work/worker-build/worker.js',
   compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,
-  durableObjects:{LEDGER:{className:'SigningLedger',useSQLite:true}},bindings:{...settings,OPENAI_FLOW_DIVE_KEY:crypto.randomUUID(),FLOW_DIVE_LIMIT:'2',SIGNFLOW_CONTEXT_LIMIT:'1'},
+  durableObjects:{LEDGER:{className:'SigningLedger',useSQLite:true}},bindings:{...settings,OPENAI_FLOW_DIVE_KEY:crypto.randomUUID(),FLOW_DIVE_LIMIT:'4',SIGNFLOW_CONTEXT_LIMIT:'1'},
   outboundService:async req=>{
     if(req.url==='https://api.openai.com/v1/responses'){
       const body=await req.json()
+      if(body.tools){
+        assert.deepEqual(body.tools,[{type:'computer'}])
+        assert.equal(body.input[0].content[1].image_url,'data:image/jpeg;base64,'+readFileSync('nova-check.b64','utf8').trim())
+        return Response.json({status:'completed',output:[{type:'computer_call',status:'completed',actions:[
+          {type:'click',button:'left',x:484,y:175}]}]})
+      }
+      if(body.text.format.name!=='context_substitutions'){
+        const result=body.text.format.name==='immediate_effect'?{effect:'routine',detail:''}:{intent:'append'}
+        return Response.json({status:'completed',output:[{type:'message',content:[
+          {type:'output_text',text:JSON.stringify(result)}]}]})
+      }
       assert.deepEqual(JSON.parse(body.input),input)
       assert.equal(body.text.format.name,'context_substitutions')
       ++checks
@@ -51,6 +62,9 @@ try{
   assert.deepEqual(await run(),literal)
   await assert.rejects(run())
   assert.equal(checks,1)
+  assert(await ready(url,request,true,true,true,true))
+  assert(await verifyNova(request))
+  await assert.rejects(verifyNova(request),/shared limit/)
   const headers={Origin:'app://signflow','X-SignFlow-Client':crypto.randomUUID()}
   const post=(path,extra)=>request(url+'/desktop/'+path,{method:'POST',headers:{...headers,...extra}})
   const status=await post('status')

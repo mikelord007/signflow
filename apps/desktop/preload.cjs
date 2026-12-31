@@ -66,7 +66,6 @@ if(process.argv.includes('--signflow-ink')){
   diveKey: () => invoke('dive-key'),
   ...(process.platform==='win32'?{
     novaFollowUps:value=>invoke('nova-follow-ups',value),
-    novaKey: value=>invoke('nova-key',value),
     recordShortcut(callback){
       const handler=(_,key)=>callback(key)
       ipcRenderer.on('signflow:recorded',handler)

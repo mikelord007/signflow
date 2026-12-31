@@ -63,12 +63,13 @@ function findSettings(){
   const file=join(result.stdout.trim(),'.env')
   if(existsSync(file))return file
 }
-export async function ready(url,request=fetch,models=false,dive=false,context=false){
+export async function ready(url,request=fetch,models=false,dive=false,context=false,nova=false){
   const result=await request(url+'/desktop/status',{method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
     headers:{Origin:'app://signflow','X-SignFlow-Client':randomUUID()}})
   if(result.status!==200||(await result.json()).remaining!==null)return false
   if(dive&&result.headers.get('X-SignFlow-Dive')!=='1')return false
   if(context&&result.headers.get('X-SignFlow-Context')!=='1')return false
+  if(nova&&result.headers.get('X-SignFlow-Nova')!=='1')return false
   if(!models)return true
   const names=result.headers.get('X-SignFlow-Models')?.split(',').map(value=>value.trim())
   return names?.length===4&&['glimpse','glance','view','gaze'].every(name=>names.includes('iris.5.'+name))
@@ -77,13 +78,48 @@ export async function ready(url,request=fetch,models=false,dive=false,context=fa
 const existing='https://signflow-signing.signflow.workers.dev'
 class UpdateError extends Error{}
 
+// Exercise the deployed service on a fixed synthetic 640 × 360 image.
+// Never inspect the owner's desktop or execute the returned action.
+export async function verifyNova(request=fetch){
+  const image=readFileSync(join(cwd,'nova-check.b64'),'utf8').trim()
+  const client=randomUUID()
+  const goal='Turn on Bluetooth by clicking the Turn on button.'
+  async function call(op,params){
+    try{
+      const res=await request(existing+'/desktop/nova',{method:'POST',redirect:'error',
+        headers:{Origin:'app://signflow','Content-Type':'application/json','X-SignFlow-Client':client},
+        body:JSON.stringify({op,goal,history:[],...params}),signal:AbortSignal.timeout(55000)})
+      if(res.status===429)throw new UpdateError('Nova reached the shared limit. Check the allowance and try Check Nova.cmd later.')
+      if(!res.ok)throw Error()
+      return await res.json()
+    }catch(error){
+      if(error instanceof UpdateError)throw error
+      throw new UpdateError('Nova could not verify '+op+'. Check the Worker deployment and OpenAI project access, then run Check Nova.cmd.')
+    }
+  }
+  const plan=await call('plan',{image})
+  const click=plan.actions?.find(a=>a.type!=='move')
+  if(click?.type!=='click'||click.button!=='left'||!Number.isInteger(click.x)||!Number.isInteger(click.y)||
+     click.x<414||click.x>=554||click.y<148||click.y>=202)
+    throw new UpdateError('The model did not select the sample Bluetooth button. No click was performed.')
+  const assessment=await call('assess',{image,action:{kind:'click',at:[click.x,click.y],app:'SystemSettings',
+    roleName:'ControlType.Button',control:'Turn on'}})
+  if(assessment.effect!=='routine')throw new UpdateError('Nova did not recognize the sample toggle as routine.')
+  const follow=await call('follow',{queued:[],latest:'After that, open YouTube in Chrome.'})
+  if(follow.intent!=='append')throw new UpdateError('Nova did not recognize the additional task.')
+  return true
+}
+
+
+
 // Only the existing owner's account may receive this update. The public
 // health check alone cannot prove that Wrangler controls that subdomain.
+export function updateNova(options){return updateExisting(options,'nova')}
 export function updateModels(options){return updateExisting(options,'models')}
 export function connectDive(options){return updateExisting(options,'dive')}
 export function connectContext(options){return updateExisting(options,'context')}
 async function updateExisting({run=wrangler,request=fetch,sleep=delay,prompt=ask,readKey=readProjectKey}={},mode){
-  const dive=mode==='dive',context=mode==='context'
+  const dive=mode==='dive',context=mode==='context',nova=mode==='nova'
   let failure='Sign in to Cloudflare with the account that owns '+existing+'.'
   const read=(args,settings=env)=>JSON.parse(run(args,{env:settings,encoding:'utf8',
     stdio:['ignore','pipe','ignore'],timeout:30000}))
@@ -132,6 +168,11 @@ async function updateExisting({run=wrangler,request=fetch,sleep=delay,prompt=ask
     failure='The existing signing service is not ready. No deployment was attempted.'
     if(!await ready(existing,request))throw Error()
     let packet
+    if(nova){
+      failure='The existing Flow Dive key and budget must be configured first. Nothing was deployed.'
+      if(!['OPENAI_FLOW_DIVE_KEY','FLOW_DIVE_LIMIT'].every(name=>list.some(item=>item.name===name))||
+        !await ready(existing,request,false,true))throw Error()
+    }
     if(context){
       failure='Connect Flow Dive first to configure the shared project and budget. Nothing was deployed.'
       if(!['OPENAI_FLOW_DIVE_KEY','FLOW_DIVE_LIMIT'].every(name=>list.some(item=>item.name===name))||
@@ -171,11 +212,17 @@ async function updateExisting({run=wrangler,request=fetch,sleep=delay,prompt=ask
       const names=new Set(after.map(item=>item.name))
       if(![...list.map(item=>item.name),...Object.keys(packet)].every(name=>names.has(name)))throw Error()
     }
-    failure=context?'The Worker was updated, but context support could not be verified. Check the OpenAI settings in Cloudflare.':
+    if(nova){
+      failure='The Worker was updated but the existing settings could not be verified. Check Workers & Pages.'
+      const after=read(['secret','list','--format','json',...target],settings)
+      if(!list.every(item=>after.some(entry=>entry.name===item.name)))throw Error()
+    }
+    failure=nova?'Cloudflare accepted the update but Nova was not verified. Check Workers & Pages.':
+      context?'The Worker was updated, but context support could not be verified. Check the OpenAI settings in Cloudflare.':
       dive?'The Worker was updated, but Flow Dive and the signing models could not be verified. Check '+existing+' in Workers & Pages.':
       'Cloudflare accepted the deployment but the four models could not be verified. Check '+existing+' in Workers & Pages.'
     for(let i=0;i<12;i++){
-      if(await ready(existing,request,true,dive||context,context).catch(()=>false))return existing
+      if(await ready(existing,request,true,dive||context||nova,context||nova&&list.some(item=>item.name==='SIGNFLOW_CONTEXT_LIMIT'),nova).catch(()=>false))return existing
       if(i<11)await sleep(3000)
     }
   }catch{ /* Keep private command output and API responses out of errors. */ }
@@ -209,6 +256,17 @@ function prepareWindows(){
 
 async function main(){
   prepareWindows()
+  if(['--update-nova','--check-nova'].includes(process.argv[2])){
+    if(process.argv[2]==='--update-nova'){
+      console.log('Updating the existing SignFlow Worker. The OpenAI key and shared allowance stay in Cloudflare.')
+      await updateNova()
+      console.log('Nova deployment verified. The existing secrets are present.')
+    }
+    console.log('Testing Nova with a sample image and up to three live OpenAI requests. No desktop actions will run.')
+    await verifyNova()
+    console.log('Nova is ready. Live OpenAI checks passed for clicking, routine actions and follow-ups.')
+    return
+  }
   if(process.argv[2]==='--connect-context'){
     console.log('Checking access to '+existing+' before enabling screen context.')
     console.log('The public service will process approved text with OpenAI using the existing project and shared allowance.')

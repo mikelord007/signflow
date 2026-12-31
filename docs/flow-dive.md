@@ -1,11 +1,11 @@
 # Flow Dive on Windows
 
-Nova can open Windows Settings, find an installed app by name and perform simple actions locally. Basic commands also use the shared OpenAI service. For tasks that depend on what you see, you can connect your own OpenAI API key and let Nova look at the active display, navigate and request input.
+Nova can open Windows Settings, find an installed app by name and perform simple actions locally. SignFlow supplies the OpenAI connection for catalog requests, screen control and signed follow-ups.
 
 ## Computer control and interruptions
 
-1. Choose **Flow Dive → Connect OpenAI** or go to **Settings & privacy → Flow Dive → Computer control**. Enter your personal OpenAI API key and select **Save key**. Your API project needs access to GPT-5.4 and the computer tool. OpenAI API charges apply. When a key is saved, **Manage key** returns here to remove it. This status shows that a key is stored. The next screen request checks access.
-2. Close private windows before starting a screen task. Click Nova or press **Ctrl + Alt + Space**. Sign a goal such as “Find the Bluetooth switch and show me whether it’s on.” Pause. When translated words stop changing for 1.8 seconds, Nova asks Sign-Speak to finish the sentence and acts on the final translation. You can finish sooner with ✓. Screen tasks automatically share the active display with OpenAI through your connected key.
+1. Open **Flow Dive**. No API key or account setup is required in the app. Screen tasks require the [Nova service update](shared-signing.md#update-nova-on-the-existing-service) by the SignFlow owner.
+2. Close private windows before starting a screen task. Click Nova or press **Ctrl + Alt + Space**. Sign a goal such as “Find the Bluetooth switch and show me whether it’s on.” Pause. When translated words stop changing for 1.8 seconds, Nova asks Sign-Speak to finish the sentence and acts on the final translation. You can finish sooner with ✓. Screen tasks automatically share the active display with OpenAI through SignFlow’s Cloudflare service.
 3. **Keep signing while Nova works** defaults on under **Settings & privacy → Flow Dive**. During a screen task the camera stays active, including while an action awaits review. Sign naturally. “When you finish, open YouTube in Chrome” queues another goal. “Actually, open Calendar instead” replaces the plan. A request to wait or cancel ends it. The first provisional words alone never halt a task. OpenAI interprets completed requests with the active goal, recent actions and queued requests. Unclear or unrelated input leaves the plan unchanged. There is no required keyword.
 4. The same camera connection supports successive requests. Live recognition consumes Sign-Speak credits. Choose **Turn off camera** in a review to stop signing for this task or disable the setting for future tasks. Typed commands and the dedicated Search mode do not use this follow-up listener.
 5. Press **Esc** or choose **×** to cancel. Signing takes time to translate and the current task continues while a new request is being interpreted. Use Esc for an urgent stop. Actions already sent to Windows remain in effect.
@@ -28,7 +28,7 @@ In the Windows editor, **Flow Dive** opens beside **Dictation** and **Support fo
 | Try signing | Expected behavior |
 | --- | --- |
 | “Can you open Settings?” | Open the Windows Settings app directly without a screenshot or API key. |
-| “Open Settings and turn on Bluetooth.” | With a personal key, Nova can navigate to the switch and turn it on without asking for each click. |
+| “Open Settings and turn on Bluetooth.” | With the updated service, Nova can navigate to the switch and turn it on without asking for each click. |
 | “Go to Chrome, open Gmail.” | Open the Gmail inbox in installed Chrome, using the browser’s existing profile. The website may ask you to sign in. |
 | “Open Calendar there.” | The model can refer to the previous site and browser for one minute. The resolved destination opens automatically. |
 | “Find beginning ASL lessons on YouTube.” | Review the search before any words go to YouTube. Alternatively choose **Flow Dive → Search**, select a service and sign just the query. |
@@ -37,24 +37,24 @@ In the Windows editor, **Flow Dive** opens beside **Dictation** and **Support fo
 | “Draw an engine.” | Animate the model’s original line segments on a click-through surface. Escape dismisses the overlay. Illustrations can contain mistakes. |
 | “What does a carburetor do?” | Display the model’s short answer beside the mascot. |
 
-These examples include local commands and shared service examples without a personal connection. Sign-Speak can misunderstand a sign, and OpenAI can misinterpret an accurate translation. Check the result before taking further action.
+Sign-Speak can misunderstand a sign, and OpenAI can misinterpret an accurate translation. Check the result before taking further action.
 
 Nova’s wings move together in a nod to the [ASL sign for butterfly](https://www.lifeprint.com/asl101/pages-signs/b/butterfly.htm). Captions and status indicators stay visible with reduced motion or sound turned off.
 
-## Shared service capabilities and limits
+## Catalog capabilities and limits
 
 - The model can request up to three destinations. The Windows adapter resolves five browsers, five local apps and common web destinations. See [the tool catalog](../apps/desktop/dive.cjs). No model text goes to a shell, executable path or arbitrary URL. A receipt confirms the handoff to Windows. It cannot confirm page load or account state.
 - The model can locate a named control. Windows UI Automation must expose an unambiguous accessible name and bounds. Hidden, custom-drawn, differently localized or duplicate controls may fail. Keep the intended app in front. Coordinates are local, and the overlay does not intercept clicks.
-- Invocations are limited to ordinary visible buttons named Help, Settings, Preferences, Back, Forward, Next page, Previous page, Zoom in, Zoom out, View, Menu or More options. Labels alone do not establish what a third-party app will do. The shared service cannot perform file operations or send messages.
+- Invocations are limited to ordinary visible buttons named Help, Settings, Preferences, Back, Forward, Next page, Previous page, Zoom in, Zoom out, View, Menu or More options. Labels alone do not establish what a third-party app will do. Catalog actions cannot perform file operations or send messages.
 - Sketches use arrays of bounded points on a 600 × 400 canvas. The renderer creates the paths. It never runs model-provided JavaScript, HTML or SVG markup.
 - The mascot shares the signing bar’s dismissal time for receipts and errors. A decision requiring your input remains available. The app respects reduced motion. Disabling camera shortcuts also hides the mascot.
-- The shared service receives no screenshots. A personal connection supplies the separate computer control option described above.
+- Catalog requests contain no screenshots. Screen tasks use the separate Nova endpoint and include active-display screenshots.
 
 ## Who receives what
 
 Sign-Speak receives signing video, including video for optional follow-ups. The microphone stays off. Shared commands can send the final, typed or edited text, command mode and recent site or browser names through Cloudflare to OpenAI. An approved web search shares the query with the selected site.
 
-Windows encrypts the saved personal key using Electron safeStorage. When a screen task starts, the desktop automatically sends the task, active-display screenshots and action history directly to OpenAI. For unclear controls, a separate read-only request checks the proposed input against a fresh screenshot. That request also uses your API credits. A redirected request may include the previous goal and recent steps. Screenshots can contain private data even when no password field has focus. SignFlow keeps the working images in memory. API calls use `store: false`. Provider retention policies still apply.
+When a screen task starts, the desktop automatically sends the task, active-display screenshots and recent action history through SignFlow’s Cloudflare Worker to OpenAI. Only the Worker has the OpenAI key. For unclear controls, a separate read-only request checks the proposed input against a fresh screenshot. Each request uses SignFlow’s shared allowance. Longer tasks can reach the per-minute limit. A redirected request may include the previous goal and recent steps. Screenshots can contain private data even when no password field has focus. SignFlow keeps the working images in memory. API calls use `store: false`. Provider retention policies still apply.
 
 The [owner updater](shared-signing.md#connect-flow-dive) enables the model once for connected installations. The shared endpoint is anonymous. Server-side quotas constrain use. No desktop installer contains either provider key.
 
@@ -70,7 +70,7 @@ In *Meet Skydive in ChatGPT*, a calendar request becomes a rescheduling task (0:
 
 **Technical hypotheses.** [Folkbench study 08](https://folkbench.com/en/research/openai-skydive-realtime-cua-architecture) reports macOS client evidence of WebRTC/H.264, capture timestamps, display changes and incremental accessibility-tree updates. These observations do not establish how the server uses those updates, what inference hardware runs it, or how the model encodes video. [DeskDive](https://github.com/lymvista/DeskDive/blob/main/docs/architecture.md) and [Opensky](https://github.com/saadkamal/opensky/blob/main/docs/commands.md) are independent designs. Their separation of model requests, local capabilities and visible controls informed this implementation.
 
-**SignFlow’s design.** Nova uses the public [computer use API](https://developers.openai.com/api/docs/guides/tools-computer-use/) with screenshots between groups of actions. Sign-Speak streams the separate signing translation. Interim text helps identify the end of a request. A separate structured OpenAI response classifies the completed follow-up before the app changes plans. The listener uses standard real-time recognition turns on one connection. See [Sign-Speak’s real-time documentation](https://docs.sign-speak.com/guides/realtime). The main process holds the action details, rechecks targets and consumes each review ID once. Closing Nova discards the task.
+**SignFlow’s design.** Nova uses the public [computer use API](https://developers.openai.com/api/docs/guides/tools-computer-use/) with screenshots between groups of actions. Sign-Speak streams the separate signing translation. Interim text helps identify the end of a request. The Worker plans from the current screenshot and up to twelve recent actions. A separate structured OpenAI response classifies the completed follow-up before the app changes plans. The listener uses standard real-time recognition turns on one connection. See [Sign-Speak’s real-time documentation](https://docs.sign-speak.com/guides/realtime). The main process holds the action details, rechecks targets and consumes each review ID once. Closing Nova discards the task.
 
 ## Verification
 

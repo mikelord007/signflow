@@ -1,30 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
-import {join} from 'node:path'
-import {tmpdir} from 'node:os'
 import nova from '../apps/desktop/nova.cjs'
 
 const frame={left:-1920,top:0,width:1920,height:1080,w:960,h:540,image:'YWJj',window:'10,1'}
 const signal=new AbortController().signal
 const pause=async()=>{}
 
-test('Windows stores only the protected key and deletion clears it',t=>{
-  const dir=mkdtempSync(join(tmpdir(),'nova-'))
-  t.after(()=>rmSync(dir,{recursive:true,force:true}))
-  const value='sk-'+'a'.repeat(30)
-  const storage={isEncryptionAvailable:()=>false,encryptString:s=>Buffer.from(s).reverse(),decryptString:b=>b.reverse().toString()}
-  const keys=nova.credentials(dir,storage)
-  assert.throws(()=>keys.set(value))
-  storage.isEncryptionAvailable=()=>true
-  assert.throws(()=>keys.set('Bearer '+value))
-  assert.equal(keys.has(),false)
-  keys.set(value)
-  assert.equal(keys.has(),true)
-  assert(!readFileSync(join(dir,'nova-openai.bin')).includes(value))
-  assert.equal(keys.read(),value)
-  assert.equal(keys.set(null),false)
-  assert.equal(keys.has(),false)
+test('Windows discovers the shared service with no credentials or screenshot',async()=>{
+  for(const ready of [true,false]){
+    assert.equal(await nova.available(signal,async(url,options)=>{
+      assert.match(url,/^https:\/\/.+\/desktop\/status$/)
+      assert.equal(options.body,undefined)
+      assert.equal(options.headers.Authorization,undefined)
+      return Response.json({remaining:null},{headers:ready?{'X-SignFlow-Nova':'1'}:{}})
+    }),ready)
+  }
+  assert.equal(nova.credentials,undefined)
 })
 test('local commands cover the reported Settings question and named apps without arbitrary paths',()=>{
   assert.equal(nova.commands('can you open settings?')[0].kind,'settings')
@@ -48,20 +39,18 @@ test('redirect uses the new words, shares a fresh display after the batch and ve
   task.prior={goal:'Find Bluetooth',steps:['Press windows']}
   const requests=[],ops=[]
   const request=async(url,options)=>{
-    assert.equal(url,'https://api.openai.com/v1/responses')
+    assert.match(url,/^https:\/\/.+\/desktop\/nova$/)
+    assert.equal(options.headers.Authorization,undefined)
+    assert.equal(options.redirect,'error')
     const body=JSON.parse(options.body)
     requests.push(body)
-    assert.equal(body.store,false)
-    assert.deepEqual(body.tools,[{type:'computer'}])
-    assert.match(body.input[0].content,/Actually show me something different/)
-    assert.match(body.input[0].content,/Find Bluetooth/)
-    const output=requests.length===1?[{type:'reasoning',encrypted_content:'hidden'},
-      {type:'computer_call',status:'completed',call_id:'call1',actions:[
-        {type:'click',x:20,y:30,button:'left'},{type:'type',text:'New query'}]}]:
-      [{type:'message',content:[{text:'Query entered'}]}]
-    return {ok:true,json:async()=>({status:'completed',output})}
+    assert.equal(body.op,'plan')
+    assert.equal(body.goal,task.goal)
+    assert.deepEqual(body.prior,task.prior)
+    return Response.json(requests.length===1?{actions:[
+      {type:'click',x:20,y:30,button:'left'},{type:'type',text:'New query'}]}:{answer:'Query entered'})
   }
-  const options={signal,pause,show:pause,getKey:()=>'',model:(...args)=>nova.suggest(...args,request),
+  const options={signal,pause,show:pause,model:(...args)=>nova.suggest(...args,request),
     run:async data=>{
       ops.push(data.op)
       if(data.op==='look')return {...frame,image:requests.length?'bmV3':frame.image}
@@ -75,16 +64,15 @@ test('redirect uses the new words, shares a fresh display after the batch and ve
   assert.equal((await nova.advance(task,options)).step.kind,'type')
   assert.deepEqual(await nova.advance(task,options),{done:'Query entered',completed:false})
   assert.deepEqual(ops,['look','prepare','apply','prepare','apply','look'])
-  const feedback=requests[1].input.at(-1)
-  assert.equal(feedback.call_id,'call1')
-  assert.equal(feedback.output.image_url,'data:image/jpeg;base64,bmV3')
+  assert.equal(requests[1].image,'bmV3')
+  assert.deepEqual(requests[1].history,['Click','Type “New query”'])
 })
 test('an interruption during planning or cursor motion prevents further input',async()=>{
   for(const during of ['plan','move']){
     const control=new AbortController()
     const ops=[]
     const task=nova.createTask('Find a setting')
-    const options={signal:control.signal,pause,getKey:()=>'',show:async()=>control.abort(),
+    const options={signal:control.signal,pause,show:async()=>control.abort(),
       run:async data=>{ops.push(data.op);return data.op==='look'?frame:{stamp:'seen'}},
       model:async()=>{if(during==='plan')control.abort();return {steps:[{kind:'click'}]}}}
     if(during==='move')await nova.advance(task,options)
@@ -94,9 +82,7 @@ test('an interruption during planning or cursor motion prevents further input',a
 })
 test('a flagged action or changed target cannot run the rest of the task',async()=>{
   const task=nova.createTask('Look here')
-  await assert.rejects(nova.suggest(task,frame,'',signal,async()=>({ok:true,json:async()=>({
-    status:'completed',output:[{type:'computer_call',pending_safety_checks:[{}],call_id:'x',status:'completed',actions:[{type:'wait'}]}]
-  })})),e=>e.notice.includes('safety'))
+  await assert.rejects(nova.suggest(task,frame,signal,async()=>Response.json({blocked:true})),e=>e.notice.includes('safety'))
   const local=nova.createTask('type Hello then press Enter',nova.commands('type Hello then press Enter'))
   const options={signal,pause,show:pause,run:async()=>({stamp:'old'})}
   await nova.advance(local,options)
@@ -111,16 +97,12 @@ test('follow-up classifier receives goal, steps and queue, never grants arbitrar
   const text='After that open Calendar'
   const response=intent=>async(url,options)=>{
     const body=JSON.parse(options.body)
-    assert.equal(body.store,false)
-    assert.equal(body.tools,undefined)
-    assert.deepEqual(JSON.parse(body.input),{current:task.goal,steps:task.history,queued:task.after,latest:text})
-    assert(body.text.format.strict)
-    return {ok:true,json:async()=>({status:'completed',output:[{type:'message',
-      content:[{type:'output_text',text:JSON.stringify({intent})}]}]})}
+    assert.deepEqual(body,{op:'follow',goal:task.goal,history:task.history,queued:task.after,latest:text})
+    return Response.json({intent})
   }
   for(const intent of ['stop','replace','continue','append','unclear'])
-    assert.equal(await nova.follow(task,text,()=>'',signal,response(intent)),intent)
-  assert.equal(await nova.follow(task,text,()=>'',signal,response('run')),'unclear')
+    assert.equal(await nova.follow(task,text,signal,response(intent)),intent)
+  assert.equal(await nova.follow(task,text,signal,response('run')),'unclear')
   assert.equal(nova.nextGoal(task,{done:'Please take over.'}),false)
   assert.equal(task.goal,'Change Bluetooth')
   assert.equal(nova.nextGoal(task,{done:'Done',completed:true}),true)
@@ -159,15 +141,14 @@ test('actions are checked for consequences independently of the overall goal',as
 test('ambiguous screen actions use a read-only effect check and fail closed on a missing decision',async()=>{
   const task=nova.createTask('Send Sam my reply')
   const proposal={step:{kind:'click',x:-1759,y:801},target:{app:'Chrome',window:frame.window,stamp:'private'}}
-  const options={signal,getKey:()=>'fake',run:async data=>{
+  const options={signal,run:async data=>{
     assert.deepEqual(data,{op:'look',window:frame.window})
     return frame
   }}
   const captured=[]
   const response=effect=>async(url,config)=>{
     captured.push(JSON.parse(config.body))
-    return {ok:true,json:async()=>({status:'completed',output:[{type:'message',content:[
-      {type:'output_text',text:JSON.stringify({effect,detail:'Message to Sam'})}]}]})}
+    return Response.json({effect,detail:'Message to Sam'})
   }
   const check=effect=>nova.assess(task,proposal,{...options,request:response(effect)})
   assert.equal(await check('routine'),undefined)
@@ -177,13 +158,10 @@ test('ambiguous screen actions use a read-only effect check and fail closed on a
   for(const effect of ['stop','click','constructor',null])await assert.rejects(check(effect),e=>e.notice.includes('take over'))
   assert.equal(captured.length,8)
   for(const body of captured){
-    assert.equal(body.store,false)
-    assert.equal(body.tools,undefined)
-    assert.equal(body.text.format.strict,true)
-    const [context,screen]=body.input[0].content
-    assert.equal(screen.image_url,'data:image/jpeg;base64,'+frame.image)
-    assert.deepEqual(JSON.parse(context.text).action.at,[80,400])
-    assert(!context.text.includes('private'))
+    assert.equal(body.op,'assess')
+    assert.equal(body.image,frame.image)
+    assert.deepEqual(body.action.at,[80,400])
+    assert(!JSON.stringify(body).includes('private'))
   }
   const cancel=new AbortController()
   await assert.rejects(nova.assess(task,proposal,{...options,signal:cancel.signal,request:async(...args)=>{
@@ -212,7 +190,7 @@ test('a local sequence never types into the previous app when the launch does no
 test('Nova rechecks the display after opening Start before taking another input',async()=>{
   const task=nova.createTask('Open Settings')
   const inputs=[]
-  const options={signal,pause,show:pause,getKey:()=>'',run:async data=>{
+  const options={signal,pause,show:pause,run:async data=>{
     if(data.op==='look')return frame
     if(data.op==='prepare')return {stamp:'target'}
     inputs.push(data.kind)

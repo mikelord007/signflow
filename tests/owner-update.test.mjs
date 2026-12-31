@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {existsSync,writeFileSync} from 'node:fs'
 import {PassThrough} from 'node:stream'
-import {updateModels,connectDive,connectContext,readProjectKey} from '../apps/signing/owner.mjs'
+import {updateNova,updateModels,connectDive,connectContext,readProjectKey} from '../apps/signing/owner.mjs'
 
 const projectKey='sk-'+'proj-'+'x'.repeat(63)
 const endpoint='https://signflow-signing.signflow.workers.dev'
@@ -66,7 +66,8 @@ function mock({login=false,domain='signflow',enabled=true,names=required,binding
       assert.match(options.headers['X-SignFlow-Client'],/^[0-9a-f-]{36}$/)
       const headers=reports.length&&lag--<=0?{'X-SignFlow-Models':header}:{}
       if(marker&&(uploads.length||names.includes('OPENAI_FLOW_DIVE_KEY')))headers['X-SignFlow-Dive']='1'
-      if(marker&&uploads[0]?.SIGNFLOW_CONTEXT_LIMIT)headers['X-SignFlow-Context']='1'
+      if(marker&&reports.length)headers['X-SignFlow-Nova']='1'
+      if(marker&&(uploads[0]?.SIGNFLOW_CONTEXT_LIMIT||names.includes('SIGNFLOW_CONTEXT_LIMIT')))headers['X-SignFlow-Context']='1'
       return Response.json({remaining:null},{headers,status:ready?200:503})
     }
     assert.equal(options.method,'GET')
@@ -95,7 +96,7 @@ function mock({login=false,domain='signflow',enabled=true,names=required,binding
     return connectContext({...options,prompt:async message=>{questions.push(message);return answers.shift()},
       readKey:async()=>assert.fail('Do not ask for a project key')})
   }
-  return {events,calls,reports,questions,uploads,connect,context,update:()=>updateModels(options)}
+  return {events,calls,reports,questions,uploads,connect,context,nova:()=>updateNova(options),update:()=>updateModels(options)}
 }
 
 test('owner update pins an existing Worker, preserves variables, and only polls status',async()=>{
@@ -221,4 +222,18 @@ test('context activation requires configured Flow Dive and explicit owner approv
     assert.equal(g.questions.length+g.reports.length,0)
   }
   await assert.rejects(mock({names}).context('unlimited'),/positive whole number/)
+})
+
+test('Nova update reuses the existing keys and quotas without any secret write',async()=>{
+  const existing=mock({names:[...required,'OPENAI_FLOW_DIVE_KEY','FLOW_DIVE_LIMIT','SIGNFLOW_CONTEXT_LIMIT']})
+  assert.equal(await existing.nova(),endpoint)
+  assert.equal(existing.events.filter(x=>x==='deploy').length,1)
+  assert.equal(existing.events.filter(x=>x==='secret').length,2)
+  assert.deepEqual(existing.uploads,[])
+  assert.deepEqual(existing.questions,[])
+  for(const missing of [mock(),mock({names:[...required,'OPENAI_FLOW_DIVE_KEY']}),
+     mock({names:[...required,'OPENAI_FLOW_DIVE_KEY','FLOW_DIVE_LIMIT'],marker:false})]){
+    await assert.rejects(missing.nova(),/Nothing was deployed/)
+    assert(!missing.events.includes('deploy'))
+  }
 })

@@ -162,6 +162,7 @@ app.whenReady().then(async()=>{
   assert(process.platform==='win32'&&process.env.GITHUB_ACTIONS==='true'&&process.env.RUNNER_ENVIRONMENT==='github-hosted')
   const capture=require(path.join(process.env.GITHUB_WORKSPACE,'tests/windows-fixture.cjs'))
   assert(app.commandLine.hasSwitch('use-fake-device-for-media-stream')&&profile.toLowerCase()===process.cwd().toLowerCase())
+  require('./nova.cjs').available=async()=>false
   dive.interpret=async text=>{
     assert.equal(text,phrase)
     return {kind:'open',destinations:['Gmail'],browser:'Chrome'}

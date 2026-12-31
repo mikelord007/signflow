@@ -30,7 +30,6 @@ export type Platform=ScreenBridge & {
   diveStart?:(mode:DiveMode)=>Promise<boolean>,
   diveMascot?:(value?:boolean)=>Promise<boolean>,
   novaFollowUps?:(value?:boolean)=>Promise<boolean>,
-  novaKey?:(value?:string|null)=>Promise<boolean>,
   diveKey?:()=>Promise<boolean>,
   recordShortcut?:(callback:(key:string)=>void)=>()=>void,
   actionKeys?:()=>Promise<ActionKeys>,

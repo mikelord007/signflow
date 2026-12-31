@@ -1,6 +1,7 @@
 import {mint,desktopDefault,desktopModels} from '../api/mint.mjs'
 import {interpretContext,contextLimit} from '../api/context.mjs'
 import {validContextInput} from '../desktop/context-protocol.mjs'
+import {nova,validNova} from './nova.mjs'
 import {interpret,validDiveInput} from './interpret.mjs'
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
@@ -17,8 +18,8 @@ function diveConfigured(env){
 }
 
 // Bound actual bytes before decoding, including requests without a length.
-async function readText(req,context){
-  const limit=context?12288:4096
+async function readText(req,context,computer){
+  const limit=computer?1310720:context?12288:4096
   if(!req.body||Number(req.headers.get('Content-Length'))>limit||
     !/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers.get('Content-Type')||''))return
   const reader=req.body.getReader()
@@ -33,7 +34,7 @@ async function readText(req,context){
       size+=value.length
     }
     const input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,size)))
-    if(context?validContextInput(input):validDiveInput(input))return input
+    if(computer?validNova(input):context?validContextInput(input):validDiveInput(input))return input
   }catch{ /* Reject malformed or truncated JSON without forwarding it. */ }
 }
 
@@ -47,8 +48,9 @@ export default {
       const auth=req.headers.get('Authorization')
       const release=url.pathname==='/desktop/session/release'
       const context=url.pathname==='/desktop/context'
-      const text=context||url.pathname==='/desktop/dive'
-      if(req.method!=='POST'||url.search||!['/desktop/session','/desktop/status','/desktop/session/release','/desktop/dive','/desktop/context'].includes(url.pathname)||
+      const computer=url.pathname==='/desktop/nova'
+      const text=computer||context||url.pathname==='/desktop/dive'
+      if(req.method!=='POST'||url.search||!['/desktop/session','/desktop/status','/desktop/session/release','/desktop/dive','/desktop/context','/desktop/nova'].includes(url.pathname)||
         req.headers.get('Origin')!=='app://signflow'||!uuid.test(client)||
         req.headers.has('Transfer-Encoding')||!text&&(req.headers.get('Content-Length')??'0')!=='0'||
         (release?(!auth?.startsWith('Bearer ')||!uuid.test(auth.slice(7))):auth!==null))return fail(403,'access')
@@ -60,7 +62,7 @@ export default {
       const model=req.headers.get('X-SignFlow-Model')
       if(model!==null&&(url.pathname!=='/desktop/session'||!desktopModels.includes(model)))return fail(400,'invalid_request')
       const mac=url.pathname==='/desktop/dive'&&req.headers.get('X-SignFlow-Platform')==='macOS'
-      const input=text?await readText(req,context):undefined
+      const input=text?await readText(req,context,computer):undefined
       if(text&&!input)return fail(400,'invalid_request')
       // Forward only validated fields over the internal binding. No camera,
       // caller-controlled API parameters, or provider key ever enter a URL.
@@ -107,11 +109,11 @@ export class SigningLedger {
 
   // No transcript, context or action is stored. The lifetime counter is
   // independent of camera sessions and survives failed calls and restarts.
-  async text(req,client,context){
+  async text(req,client,context,computer){
     // Context is opt-in and also debits the owner's shared OpenAI cap.
     if(!diveConfigured(this.env)||context&&!contextLimit(this.env.SIGNFLOW_CONTEXT_LIMIT))return fail(503,'configuration')
     const input=await req.json()
-    if(context?!validContextInput(input):!validDiveInput(input))return fail(400,'invalid_request')
+    if(computer?!validNova(input):context?!validContextInput(input):!validDiveInput(input))return fail(400,'invalid_request')
     const {salt}=this.exec('SELECT salt FROM account WHERE id=1')[0]
     const [id,network]=await Promise.all([digest(salt+client),digest(salt+req.headers.get('ip'))])
     const now=Date.now()
@@ -129,6 +131,7 @@ export class SigningLedger {
     if(problem)return fail(429,problem)
     await this.storage.sync()
     try{
+      if(computer)return Response.json(await nova(input,this.env.OPENAI_FLOW_DIVE_KEY,req.signal),{headers})
       if(context)return Response.json(await interpretContext(input,this.env.OPENAI_FLOW_DIVE_KEY,req.signal),{headers})
       const action=await interpret(input,this.env.OPENAI_FLOW_DIVE_KEY,fetch,req.headers.get('platform')==='macOS')
       return Response.json(action,{headers})
@@ -139,7 +142,8 @@ export class SigningLedger {
     try{
       const path=new URL(req.url).pathname
       const client=req.headers.get('client')
-      if(path==='/desktop/dive'||path==='/desktop/context')return await this.text(req,client,path==='/desktop/context')
+      if(['/desktop/dive','/desktop/context','/desktop/nova'].includes(path))
+        return await this.text(req,client,path==='/desktop/context',path==='/desktop/nova')
       if(path==='/desktop/session/release'){
         this.exec('DELETE FROM slots WHERE client=? AND lease=?',client,await digest(req.headers.get('lease')))
         return new Response(null,{status:204,headers})
@@ -147,7 +151,7 @@ export class SigningLedger {
       const {SIGN_SPEAK_API_KEY:key,SIGNFLOW_TAKES:takes,SIGNFLOW_PROVIDER_CAP_CONFIRMED:cap}=this.env
       if(!/^[!-~]{10,512}$/.test(key||'')||cap!=='yes'||!(/^[1-9][0-9]{0,8}$/.test(takes)))return fail(503,'configuration')
       if(path==='/desktop/status')return Response.json({remaining:null},{
-        headers:{...headers,'X-SignFlow-Models':desktopModels.join(','),...(diveConfigured(this.env)?{'X-SignFlow-Dive':'1',...(contextLimit(this.env.SIGNFLOW_CONTEXT_LIMIT)?{'X-SignFlow-Context':'1'}:{})}:{})}
+        headers:{...headers,'X-SignFlow-Models':desktopModels.join(','),...(diveConfigured(this.env)?{'X-SignFlow-Dive':'1','X-SignFlow-Nova':'1',...(contextLimit(this.env.SIGNFLOW_CONTEXT_LIMIT)?{'X-SignFlow-Context':'1'}:{})}:{})}
       })
       if(path!=='/desktop/session')return fail(403,'access')
       const model=req.headers.get('model')??undefined

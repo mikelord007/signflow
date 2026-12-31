@@ -1,5 +1,15 @@
 # Shared Windows signing
 
+## Update Nova on the existing service
+
+This one-time owner update uses the existing OpenAI project and allowance on **signflow-signing.signflow.workers.dev**. Customers install only the Windows app. They never enter a provider key.
+
+1. On a Windows PC with Node.js 22.19 or newer and npm, extract the Nova owner ZIP into a new folder. Run **Update Nova.cmd**. Sign in to the Cloudflare account that owns the existing Worker if prompted. The updater verifies the account, Worker, ledger binding and secret names. It stops before deployment if the existing Flow Dive service is missing.
+2. The updater publishes the Worker code using the existing bindings, keys and counters. It checks that the secret names remain present and that the service advertises Nova. It then makes up to three billable OpenAI requests using the stored key. A fixed sample image checks whether the model selects the Bluetooth button and understands its effect. A follow-up checks whether “After that, open YouTube in Chrome” queues a task. These checks never capture your screen or execute a click.
+3. Look for **Nova is ready**. To repeat only the live checks, run **Check Nova.cmd**. If deployment succeeded but a check failed, inspect the shared allowance, project billing, access to GPT-5.4 and the computer tool. Retrying the checks uses additional requests. The updater has no reason to ask for an OpenAI key.
+
+The new endpoint is anonymous like the existing catalog. Anyone who knows the public address can consume the allowance. Each plan, effect check and follow-up counts separately toward the same lifetime and per-minute limits as Flow Dive. Image requests cost more than short text requests. Monitor the provider account. Keep the updater private. A deployment replaces the live Worker code, so coordinate with anyone else publishing changes.
+
 ## Enable model selection on the existing SignFlow service
 
 Only the owner needs to do this once for the existing signflow-signing.signflow.workers.dev deployment. Extract the owner ZIP into a new folder and double-click **Update Models.cmd** on the Windows PC used for Cloudflare setup. Sign in to Cloudflare if prompted. The updater checks the existing service, keeps the provider key, usage counter and session limit, then checks model support without spending recognition credits. Do not run Start Setup for this update.

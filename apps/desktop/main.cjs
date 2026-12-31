@@ -392,7 +392,6 @@ function rememberDive(step){
 }
 const keepSigning=value=>preference('nova-follow-ups.txt',value)
 const nova=mac?null:require('./nova.cjs')
-const novaKey=nova?.credentials(app.getPath('userData'),safeStorage)
 function offerConfirmation(item,id){
   try{
     item.confirmKey=globalShortcut.register(confirmShortcut(),()=>{
@@ -410,10 +409,16 @@ function taskCard(item,task,label,review){
 }
 async function planComputer(item,text,signal){
   const local=nova.commands(text)
-  const personal=novaKey.has()
   if(local?.length===1&&local[0].kind==='open'&&require('./dive.cjs').known(local[0].value)&&!item.redirect)return
-  if(!personal&&(!local||/^(?:click|choose) (?:settings|exit|help|back|forward|menu|preferences)\b/i.test(text)))return
-  if(local&&(!personal||!item.redirect&&local.length===1)){
+  if(!item.redirect&&/^(?:draw|circle|mark|point to|search)\b/i.test(text))return
+  // Opening Settings and simple local input remain usable offline.
+  const simple=!item.redirect&&local?.length===1&&['settings','type','scroll','key'].includes(local[0].kind)
+  const enabled=!simple&&await nova.available(signal)
+  signal.throwIfAborted()
+  if(!enabled&&!local&&/\b(?:turn (?:on|off)|toggle|enable|disable|change|switch)\b/i.test(text)&&/\bsettings\b/i.test(text))
+    return {message:'Nova screen control isn’t available on the SignFlow service yet.'}
+  if(!enabled&&(!local||/^(?:click|choose) (?:settings|exit|help|back|forward|menu|preferences)\b/i.test(text)))return
+  if(local&&(!enabled||!item.redirect&&local.length===1)){
     const task=nova.createTask(text,local)
     try{
       // Capture the first target before showing the review. If it changes
@@ -425,14 +430,14 @@ async function planComputer(item,text,signal){
       return taskCard(item,task,effect||proposal.label,!!effect)
     }catch(error){
       signal.throwIfAborted()
-      if(error.notice&&!(personal&&error.needsScreen))return {message:error.notice}
-      if(!personal){
+      if(error.notice&&!error.needsScreen)return {message:error.notice}
+      if(!enabled&&!(simple&&error.needsScreen&&await nova.available(signal))){
+        if(error.notice)return {message:error.notice}
         if(local[0].kind==='open'&&local.length===1)return
-        return {message:'I couldn’t identify that item. Select the right window or connect an OpenAI key in Settings → Flow Dive.'}
+        return {message:'I couldn’t identify that item. Select the right window and try again.'}
       }
     }
   }
-  if(!item.redirect&&/^(?:draw|circle|mark|point to)\b/i.test(text))return
   const task=nova.createTask(text)
   task.prior=item.redirect
   return taskCard(item,task,'Start computer control',false)
@@ -473,7 +478,7 @@ async function runComputer(item,task){
   task.started=true
   try{
     item.win.setContentProtection?.(true)
-    const options={signal,getKey:novaKey.read,
+    const options={signal,
       openSettings:()=>require('electron').shell.openExternal('ms-settings:'),
       show:(target,step)=>moveNova(item,target,step,signal)}
     let result,effect
@@ -547,10 +552,7 @@ async function divePlan(item,text){
   const current=()=>!task.signal.aborted&&bar===item&&!item.canceled&&!quitting&&item.win.isVisible()
   mascot?.say('Thinking…','working','thinking')
   try{
-    if(nova&&item.dive==='command'&&!novaKey.has()&&
-       /^(?:(?:please |(?:can|could|would) you |nova[, ]+)*)(?:(?:open|launch)\b.+?(?:\band|\bthen|,)\s*)?(?:turn|toggle|enable|disable|change|switch|set up)\b/i.test(text)&&!nova.commands(text))
-      return {message:'To control your screen, add your OpenAI API key in Flow Dive → Connect OpenAI.'}
-    if(nova&&item.dive==='command'&&(novaKey.has()||nova.commands(text))){
+    if(nova&&item.dive==='command'){
       const computer=await planComputer(item,text,task.signal)
       if(!current())return null
       if(computer)return computer
@@ -560,7 +562,7 @@ async function divePlan(item,text){
     const action=plan(value,item.dive,text)
     if(!action)return null
     if(action.message){
-      if(nova&&/catalog|can.t (?:open|click|interact)|not supported/i.test(action.message))action.message='For this task, connect your OpenAI API key in Settings → Flow Dive.'
+      if(nova&&/catalog|can.t (?:open|click|interact)|not supported/i.test(action.message))action.message='Nova screen control isn’t available for this task.'
       item.reply=action.message
       mascot?.say(item.reply,'review','response')
       return action
@@ -586,7 +588,7 @@ async function divePlan(item,text){
   }catch(error){
     if(!current())return null
     item.reply=error?.code==='missing_control'?'I couldn’t identify one matching control in the active window.':
-      error?.code==='unconfigured'?(nova?'The shared service isn’t connected. For screen control, choose Flow Dive → Connect OpenAI.':'Flow Dive needs its owner to connect OpenAI. Dictation is still available.'):
+      error?.code==='unconfigured'?(nova?'The SignFlow service isn’t connected. Dictation is still available.':'Flow Dive needs its owner to connect OpenAI. Dictation is still available.'):
       error?.code==='limit'?'The Flow Dive usage limit was reached. Dictation is still available.':
       'I couldn’t reach the Flow Dive model. No action ran.'
     mascot?.say(item.reply,'review','error')
@@ -834,7 +836,7 @@ function configureBar(){
     item.dismissSeconds=dismissSeconds()
     item.preview=preview()?'always':'off'
     const custom=actionKeys?.overrides
-    return {...(!mac&&item.dive==='command'&&!item.typed?{handsFree:true,followUps:novaKey.has()&&keepSigning()}:{}),...(custom&&Object.keys(custom).length?{actionKeys:custom}:{}),...(item.strict?{scope:item.setting.scope}:{}),...(item.dive?{dive:item.dive}:{}),...(item.typed?{typed:true}:{}),label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
+    return {...(!mac&&item.dive==='command'&&!item.typed?{handsFree:true,followUps:keepSigning()}:{}),...(custom&&Object.keys(custom).length?{actionKeys:custom}:{}),...(item.strict?{scope:item.setting.scope}:{}),...(item.dive?{dive:item.dive}:{}),...(item.typed?{typed:true}:{}),label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
   })
   handle('sounds',()=>sounds())
   handle('preview',(item,action)=>{
@@ -910,7 +912,7 @@ function configureBar(){
       await previous
       if(item.hearing!==turn||signal.aborted)return 'gone'
       let intent
-      try{intent=await nova.follow(task,value,novaKey.read,signal)}
+      try{intent=await nova.follow(task,value,signal)}
       catch{
         intent=typeof value==='string'&&/^(?:stop|wait|cancel|pause)[.!?]*$/i.test(value.trim())?'stop':'unclear'
       }
@@ -1178,11 +1180,6 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
   if(!mac){
     actionKeys=createActionKeys(globalShortcut,app.getPath('userData'),triggerDive,typedKey)
     handle('nova-follow-ups',keepSigning)
-    handle('nova-key',value=>{
-      if(value===undefined)return novaKey.has()
-      if(bar||!panel.isVisible()||!panel.isFocused())throw Error('Unavailable')
-      return novaKey.set(value)
-    })
     handle('record-shortcut',active=>{recordingShortcut=active===true})
     handle('action-keys',async change=>{
       if(change===undefined)return actionKeys.keys

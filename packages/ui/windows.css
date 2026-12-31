@@ -183,7 +183,6 @@
 .windows .winDive .diveExamples {padding:16px 18px;background:white;border:1px solid var(--line);border-radius:14px}
 .windows .winDive .diveExamples h3 {font-size:var(--sf-label);margin:0 0 8px}
 .windows .winDive .diveExamples p {margin:5px 0 0}
-.windows .winDive .winKeyRow {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .windows .winDive>p {margin:0}
 .windows .winDive .diveTask select {font:inherit}
 
@@ -208,5 +207,3 @@
 .windows .novaExamples b {display:block;color:var(--ink)}
 .novaConnection{display:grid;gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid #cecfdf}
 .novaConnection h3,.novaConnection p{margin:0}
-.novaSecret{display:flex;gap:8px;flex-wrap:wrap}
-.novaSecret input{min-width:0;flex:1 1 160px;font:inherit;padding:9px;border:1px solid #77799e;border-radius:10px}

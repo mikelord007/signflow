@@ -11,6 +11,7 @@ import {resolve} from 'node:path'
 const require=createRequire(import.meta.url)
 const label='Sample - text field'
 function fixture(t,proxy,initial) {
+  const screenService=t.mock.method(require('../apps/desktop/nova.cjs'),'available',async()=>false)
   mkdirSync('.work',{recursive:true})
   const profile=mkdtempSync(resolve('.work/test-bar-'))
   const windows=[],helpers=[],keys=new Map(),handlers=new Map(),sessions=new Map(),events=[]
@@ -95,7 +96,7 @@ function fixture(t,proxy,initial) {
   const preference=value=>writeFileSync(resolve(profile,'quick-sign.txt'),value)
   const permit=(win,...mediaTypes)=>new Promise(done=>sessions.get('signflow-bar')
     .permission(win.webContents,'media',done,{isMainFrame:true,mediaTypes}))
-  return {open,close,invoke,pickTarget,panel,keys,events,windows,helpers,preference,permit,sessions,profile,syncTypedShortcut}
+  return {open,close,invoke,pickTarget,panel,keys,events,windows,helpers,preference,permit,sessions,profile,syncTypedShortcut,screenService}
 }
 
 test('shortcut waits for first paint, keeps 150% display caret focus, commits once',async t=>{
@@ -1156,9 +1157,11 @@ test('Replacement and cancellation abort pending models even when a late reply i
   const delayed=Promise.withResolvers()
   planner.reply=text=>text==='Delayed'?delayed.promise:replies.get(text)
   const old=invoke(win,'bar-dive-plan','Delayed')
+  await new Promise(resolve=>setImmediate(resolve))
   const current=await invoke(win,'bar-dive-plan','Open Calculator')
   assert(requests[0].signal.aborted)
   const pending=invoke(win,'bar-dive-plan','Delayed')
+  await new Promise(resolve=>setImmediate(resolve))
   keys.get('Escape')()
   assert(requests[2].signal.aborted)
   delayed.resolve(openModel(['Gmail']))
@@ -1278,8 +1281,8 @@ test('Open Settings works without the catalog, screen or personal key',async t=>
 
 async function computerBar(t){
   const f=await commandBar(t)
-  const {win,invoke,profile}=f
-  writeFileSync(resolve(profile,'nova-openai.bin'),'fixture')
+  const {win,invoke}=f
+  f.screenService.mock.mockImplementation(async()=>true)
   const plan=await invoke(win,'bar-dive-plan','Find the Bluetooth switch')
   assert(plan.visual&&!plan.review)
   assert.equal(await invoke(win,'bar-nova-watch','wrong-id'),false)
@@ -1356,11 +1359,11 @@ test('Windows shortcut finishes an active editor take without opening another ca
   assert.equal(helpers.length,0)
 })
 
-test('Nova explains the missing key for a Settings change, then plans the whole request with a key',async t=>{
-  const {win,invoke,profile,requests,close}=await commandBar(t)
+test('Nova waits for service support and never needs customer credentials',async t=>{
+  const {win,invoke,screenService,requests,close}=await commandBar(t)
   const goal='Open Settings and turn on Bluetooth'
-  assert.match((await invoke(win,'bar-dive-plan',goal)).message,/OpenAI API key/)
-  writeFileSync(resolve(profile,'nova-openai.bin'),'fixture')
+  assert.match((await invoke(win,'bar-dive-plan',goal)).message,/SignFlow service/)
+  screenService.mock.mockImplementation(async()=>true)
   const plan=await invoke(win,'bar-dive-plan',goal)
   assert(plan.visual&&!plan.review)
   assert.equal(plan.goal,goal)

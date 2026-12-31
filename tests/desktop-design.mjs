@@ -75,7 +75,6 @@ async function fixture(scale=1){
    }else window.platform={name,localLive:live,version:'fixture',liveSetup:async()=>live?'shared':'practice',
      recordShortcut:callback=>{window.record=callback;return ()=>{delete window.record}},
      novaFollowUps:async value=>value===undefined?true:value,
-     novaKey:async value=>value===undefined?!!window.savedKey:window.savedKey=!!value,
      actionKeys:async()=>({...bindings}),setActionKey:async(id,value)=>{
        if(value===shortcut||Object.values(bindings).includes(value))return false
        bindings[id]=value??defaults[id]
@@ -143,18 +142,8 @@ try{
    assert.equal(await passage.inputValue(),'Ada')
    await click(p,'Flow Dive')
    assert(!await passage.isVisible())
-   await click(p,'Connect OpenAI')
-   const connection=p.getByRole('dialog')
-   await connection.getByLabel('OpenAI API key',{exact:true}).fill('synthetic')
-   await click(p,'Save key')
-   await connection.getByText('API key saved').waitFor()
-   await click(p,'Close settings')
-   await p.getByText('OpenAI API key saved').waitFor()
-   await click(p,'Manage key')
-   await click(p,'Remove key')
-   await connection.getByLabel('OpenAI API key',{exact:true}).waitFor()
-   await click(p,'Close settings')
-   await button(p,'Connect OpenAI').waitFor()
+   assert.equal(await button(p,'Connect OpenAI').count(),0)
+   await p.getByText(/SignFlow also shares your active display/).waitFor()
    await click(p,'Dictation')
    assert.equal(await passage.inputValue(),'Ada')
    await passage.fill('')
@@ -222,18 +211,12 @@ try{
    }
    await settings.getByRole('tab',{name:'Flow Dive'}).click()
    const secret=settings.getByLabel('OpenAI API key',{exact:true})
-   assert.equal(await secret.getAttribute('type'),'password')
+   assert.equal(await secret.count(),0)
    const follow=settings.getByRole('checkbox',{name:'Keep signing while Nova works'})
    assert(await follow.isChecked())
    await photo(p,'nova-connection')
    await follow.uncheck()
    assert(!await follow.isChecked())
-   await secret.fill('synthetic')
-   await click(p,'Save key')
-   await settings.getByText('API key saved').waitFor()
-   assert.equal(await secret.count(),0)
-   await click(p,'Remove key')
-   assert.equal(await secret.inputValue(),'')
    await shortcuts.click()
    await p.emulateMedia({forcedColors:'active'})
    for(const [width,height] of [[464,748],[348,440],[320,568]]){

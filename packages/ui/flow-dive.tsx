@@ -4,13 +4,12 @@ import {ArrowUpRight,Check,Search,Video,X} from 'lucide-react'
 import {IconButton} from './brand'
 import {formatShortcut,type DiveMode,type Platform} from './platform'
 
-export function FlowDive({app,pending,settingsOpen,connect,close}:{connect:()=>void,app:Platform,pending:string,settingsOpen:boolean,close:()=>void}){
+export function FlowDive({app,pending,settingsOpen,close}:{app:Platform,pending:string,settingsOpen:boolean,close:()=>void}){
   const sheet=useRef<HTMLDialogElement>(null)
   const [mode,select]=useState<DiveMode>('command')
   const [shortcut,key]=useState('')
   const [available,setAvailable]=useState<boolean>()
   const windows=app.name==='Windows'
-  const [saved,setSaved]=useState<boolean>()
   const [automatic,enable]=useState<boolean>()
   const [working,busy]=useState(false)
   const [error,warn]=useState('')
@@ -23,7 +22,6 @@ export function FlowDive({app,pending,settingsOpen,connect,close}:{connect:()=>v
       setAvailable(available)
       key(windows?formatShortcut(keys?.dive||'Ctrl+Alt+Space'):available?'Control + Option + Space':'')
     }).catch(()=>{if(!stale)key('')})
-    if(windows)void app.novaKey?.().then(value=>{if(!stale)setSaved(value)}).catch(()=>{if(!stale)setSaved(undefined)})
     void app.autoSign?.().then(value=>{if(!stale)enable(value)}).catch(()=>enable(false))
     return ()=>{stale=true}
   },[settingsOpen])
@@ -80,11 +78,7 @@ export function FlowDive({app,pending,settingsOpen,connect,close}:{connect:()=>v
       <p>Click Nova to start a command or finish signing. Drag Nova to move or right-click to hide.</p>
       <p>On the Flowbar, choose <Check aria-label="the check mark"/> to finish or press <kbd>Esc</kbd> to cancel.</p>
     </details>}
-    {windows&&command&&saved!==undefined&&<div className="winKeyRow">
-      <strong>{saved?'OpenAI API key saved':'Screen control needs an OpenAI API key'}</strong>
-      <button onClick={connect}>{saved?'Manage key':'Connect OpenAI'}</button>
-    </div>}
-    <small>Sign-Speak receives video. Basic requests may go to OpenAI through Cloudflare. {windows?'Screen control shares your active display with OpenAI and uses your API credits.':'Your screen stays private.'}</small>
+    <small>Sign-Speak receives video. Basic requests may go to OpenAI through Cloudflare. {windows?'For screen tasks, SignFlow also shares your active display through the same service.':'Your screen stays private.'}</small>
   </>
   return windows?<section className="diveSheet winDive" aria-labelledby="diveTitle">{content}</section>:
     <dialog ref={sheet} className="settingsSheet diveSheet" aria-labelledby="diveTitle" onClose={close}>{content}</dialog>
