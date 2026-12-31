@@ -25,13 +25,20 @@ let count=0,checks=0
 const mf=new Miniflare(convertV4MiniflareOptions({
   cf:false,modules:true,scriptPath:'.work/worker-build/worker.js',
   compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,
-  durableObjects:{LEDGER:{className:'SigningLedger',useSQLite:true}},bindings:{...settings,OPENAI_FLOW_DIVE_KEY:crypto.randomUUID(),FLOW_DIVE_LIMIT:'4',SIGNFLOW_CONTEXT_LIMIT:'1'},
+  durableObjects:{LEDGER:{className:'SigningLedger',useSQLite:true}},bindings:{...settings,OPENAI_FLOW_DIVE_KEY:crypto.randomUUID(),FLOW_DIVE_LIMIT:'5',SIGNFLOW_CONTEXT_LIMIT:'1'},
   outboundService:async req=>{
     if(req.url==='https://api.openai.com/v1/responses'){
       const body=await req.json()
       if(body.tools){
         assert.deepEqual(body.tools,[{type:'computer'}])
-        assert.equal(body.input[0].content[1].image_url,'data:image/jpeg;base64,'+readFileSync('nova-check.b64','utf8').trim())
+        const image='data:image/jpeg;base64,'+readFileSync('nova-check.b64','utf8').trim()
+        if(body.input.length===1){
+          assert.equal(body.input[0].content[1].image_url,image)
+          return Response.json({status:'completed',output:[{type:'computer_call',call_id:'sample',status:'completed',
+            actions:[{type:'screenshot'}]}]})
+        }
+        assert.deepEqual(body.input.at(-1),{type:'computer_call_output',call_id:'sample',
+          output:{type:'computer_screenshot',image_url:image}})
         return Response.json({status:'completed',output:[{type:'computer_call',status:'completed',actions:[
           {type:'click',button:'left',x:484,y:175}]}]})
       }

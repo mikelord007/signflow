@@ -364,3 +364,38 @@ test('Nova rejects unsupported input before billing and withholds provider error
   assert.equal((await send(plan)).status,503)
   assert.equal(f.provider.mock.callCount(),2)
 })
+
+test('Nova binds screenshot continuations to one client and goal, consumes once and keeps them off disk',async t=>{
+  const f=fixture(t)
+  const request={op:'plan',goal:'Open settings',history:[],image:'/9j/AAAA'}
+  const client=randomUUID()
+  const post=(input=request,id=client)=>f.post({path:'nova',client:id,input})
+  const bodies=[]
+  f.provider.mock.mockImplementation(async(url,options)=>{
+    const body=JSON.parse(options.body)
+    bodies.push(body)
+    const frame=body.input.at(-1).type==='computer_call_output'
+    return Response.json({status:'completed',output:[
+      {type:'reasoning',encrypted_content:'opaque'},
+      {type:'computer_call',call_id:'private-'+bodies.length,status:'completed',
+        actions:[frame?{type:'click',button:'left',x:42,y:16}:{type:'screenshot'}]}]})
+  })
+  const first=await post()
+  assert.deepEqual(await first.json(),{actions:[{type:'screenshot'}]})
+  assert.equal((await post(request,randomUUID())).status,200)
+  assert.equal(bodies[1].input.length,1)
+  const second=await post({...request,image:'/9j/BBBB'})
+  assert.equal((await second.json()).actions[0].type,'click')
+  assert.equal(bodies[2].input[1].encrypted_content,'opaque')
+  assert.deepEqual(bodies[2].input.at(-1),{type:'computer_call_output',call_id:'private-1',
+    output:{type:'computer_screenshot',image_url:'data:image/jpeg;base64,/9j/BBBB'}})
+  assert.equal((await post()).status,200)
+  assert.equal(bodies[3].input.length,1)
+  assert.equal((await post({...request,goal:'Now open Bluetooth'})).status,200)
+  assert.equal(bodies[4].input.length,1)
+  f.restart()
+  assert.equal((await post({...request,goal:'Now open Bluetooth'})).status,200)
+  assert.equal(bodies[5].input.length,1)
+  assert.equal(f.db.prepare('SELECT used FROM dive_budget').get().used,6)
+  assert.equal((await post({...request,pending:{call:'injected'}})).status,400)
+})

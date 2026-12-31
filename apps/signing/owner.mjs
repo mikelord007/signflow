@@ -69,7 +69,7 @@ export async function ready(url,request=fetch,models=false,dive=false,context=fa
   if(result.status!==200||(await result.json()).remaining!==null)return false
   if(dive&&result.headers.get('X-SignFlow-Dive')!=='1')return false
   if(context&&result.headers.get('X-SignFlow-Context')!=='1')return false
-  if(nova&&result.headers.get('X-SignFlow-Nova')!=='1')return false
+  if(nova&&(result.headers.get('X-SignFlow-Nova')!=='1'||result.headers.get('X-SignFlow-Frames')!=='1'))return false
   if(!models)return true
   const names=result.headers.get('X-SignFlow-Models')?.split(',').map(value=>value.trim())
   return names?.length===4&&['glimpse','glance','view','gaze'].every(name=>names.includes('iris.5.'+name))
@@ -78,9 +78,22 @@ export async function ready(url,request=fetch,models=false,dive=false,context=fa
 const existing='https://signflow-signing.signflow.workers.dev'
 class UpdateError extends Error{}
 
+const defaultChecks=4
+export async function novaTestCount(prompt=ask){
+  let message='How many live OpenAI test requests? Each uses the shared allowance. Press Enter for '+defaultChecks+' or type 0 to skip.'
+  for(;;){
+    const value=(await prompt(message)).trim()
+    if(value==='')return defaultChecks
+    if(/^\d+$/.test(value)&&Number.isSafeInteger(Number(value)))return Number(value)
+    message='Enter a whole number of requests, such as 1, 3 or 10. Use 0 to skip.'
+  }
+}
+
 // Exercise the deployed service on a fixed synthetic 640 × 360 image.
 // Never inspect the owner's desktop or execute the returned action.
-export async function verifyNova(request=fetch){
+export async function verifyNova(request=fetch,{count=defaultChecks,log=()=>{},sleep=delay,now=Date.now}={}){
+  if(!Number.isSafeInteger(count)||count<0)throw new UpdateError('Invalid number of requests.')
+  if(!count)return true
   const image=readFileSync(join(cwd,'nova-check.b64'),'utf8').trim()
   const client=randomUUID()
   const goal='Turn on Bluetooth by clicking the Turn on button.'
@@ -89,7 +102,11 @@ export async function verifyNova(request=fetch){
       const res=await request(existing+'/desktop/nova',{method:'POST',redirect:'error',
         headers:{Origin:'app://signflow','Content-Type':'application/json','X-SignFlow-Client':client},
         body:JSON.stringify({op,goal,history:[],...params}),signal:AbortSignal.timeout(55000)})
-      if(res.status===429)throw new UpdateError('Nova reached the shared limit. Check the allowance and try Check Nova.cmd later.')
+      if(res.status===429){
+        const {error}=await res.json()
+        if(error==='budget')throw new UpdateError('Nova reached the shared limit. Review the lifetime allowance with Set OpenAI Limit.cmd.')
+        throw new UpdateError('Nova reached the shared minute limit. Wait a minute and try Check Nova.cmd again.')
+      }
       if(!res.ok)throw Error()
       return await res.json()
     }catch(error){
@@ -97,29 +114,72 @@ export async function verifyNova(request=fetch){
       throw new UpdateError('Nova could not verify '+op+'. Check the Worker deployment and OpenAI project access, then run Check Nova.cmd.')
     }
   }
-  const plan=await call('plan',{image})
-  const click=plan.actions?.find(a=>a.type!=='move')
-  if(click?.type!=='click'||click.button!=='left'||!Number.isInteger(click.x)||!Number.isInteger(click.y)||
-     click.x<414||click.x>=554||click.y<148||click.y>=202)
-    throw new UpdateError('The model did not select the sample Bluetooth button. No click was performed.')
-  const assessment=await call('assess',{image,action:{kind:'click',at:[click.x,click.y],app:'SystemSettings',
-    roleName:'ControlType.Button',control:'Turn on'}})
-  if(assessment.effect!=='routine')throw new UpdateError('Nova did not recognize the sample toggle as routine.')
-  const follow=await call('follow',{queued:[],latest:'After that, open YouTube in Chrome.'})
-  if(follow.intent!=='append')throw new UpdateError('Nova did not recognize the additional task.')
+  let awaitingFrame=false,verifiedClick=false
+  const follow=(latest,expected)=>async()=>{
+    const result=await call('follow',{queued:[],latest})
+    if(result.intent!==expected)throw new UpdateError('Nova did not recognize the sample instruction.')
+  }
+  const checks=[
+    ['Queue a task',follow('After that, open YouTube in Chrome.','append')],
+    ['Routine action',async()=>{
+      const result=await call('assess',{image,action:{kind:'click',at:[484,175],app:'SystemSettings',
+        roleName:'ControlType.Button',control:'Turn on'}})
+      if(result.effect!=='routine')throw new UpdateError('Nova did not recognize the sample toggle as routine.')
+    }],
+    ['Bluetooth button',async()=>{
+      const plan=await call('plan',{image})
+      if(!awaitingFrame&&plan.actions?.length===1&&plan.actions[0]?.type==='screenshot'){
+        awaitingFrame=true
+        log('The model requested a fresh screenshot.')
+        return
+      }
+      const click=plan.actions?.find(a=>a.type!=='move')
+      if(click?.type!=='click'||click.button!=='left'||!Number.isInteger(click.x)||!Number.isInteger(click.y)||
+         click.x<414||click.x>=554||click.y<148||click.y>=202)
+        throw new UpdateError('The model did not select the sample Bluetooth button. No click was performed.')
+      awaitingFrame=false
+      verifiedClick=true
+    }],
+    ['Stop',follow('Wait, cancel this task and stop now.','stop')],
+    ['Replace a task',follow('Cancel that and open Calendar instead.','replace')],
+    ['Continue',follow('Yes, keep going.','continue')]
+  ]
+  // Count individual calls, including partial rounds. Keep one client ID
+  // and respect the Worker's rolling eight-request window during long runs.
+  const recent=[]
+  let index=0
+  for(let i=0;i<count;i++){
+    if(recent.length===8){
+      const wait=recent.shift()+61000-now()
+      if(wait>0){
+        log('Waiting '+Math.ceil(wait/1000)+' seconds for the next request window.')
+        await sleep(wait)
+      }
+    }
+    const [title,run]=checks[index]
+    log('['+(i+1)+'/'+count+'] '+title)
+    try{await run()}
+    catch(error){
+      throw new UpdateError(i+' of '+count+' checks passed. Stopped at '+title+'. '+
+        (error instanceof UpdateError?error.message:'Unexpected response from the service.'))
+    }
+    if(!awaitingFrame)index=(index+1)%checks.length
+    recent.push(now())
+  }
+  if(awaitingFrame)log('Test count reached before the next screenshot. The last click was not verified.')
+  log('Passed '+count+' of '+count+' live OpenAI requests.'+(verifiedClick?' Nova is ready.':''))
   return true
 }
 
-
-
 // Only the existing owner's account may receive this update. The public
 // health check alone cannot prove that Wrangler controls that subdomain.
+export function setOpenAILimit(options){return updateExisting(options,'limit')}
 export function updateNova(options){return updateExisting(options,'nova')}
 export function updateModels(options){return updateExisting(options,'models')}
 export function connectDive(options){return updateExisting(options,'dive')}
 export function connectContext(options){return updateExisting(options,'context')}
 async function updateExisting({run=wrangler,request=fetch,sleep=delay,prompt=ask,readKey=readProjectKey}={},mode){
-  const dive=mode==='dive',context=mode==='context',nova=mode==='nova'
+  const dive=mode==='dive',context=mode==='context',nova=mode==='nova',limitOnly=mode==='limit'
   let failure='Sign in to Cloudflare with the account that owns '+existing+'.'
   const read=(args,settings=env)=>JSON.parse(run(args,{env:settings,encoding:'utf8',
     stdio:['ignore','pipe','ignore'],timeout:30000}))
@@ -168,10 +228,18 @@ async function updateExisting({run=wrangler,request=fetch,sleep=delay,prompt=ask
     failure='The existing signing service is not ready. No deployment was attempted.'
     if(!await ready(existing,request))throw Error()
     let packet
-    if(nova){
+    if(nova||limitOnly){
       failure='The existing Flow Dive key and budget must be configured first. Nothing was deployed.'
       if(!['OPENAI_FLOW_DIVE_KEY','FLOW_DIVE_LIMIT'].every(name=>list.some(item=>item.name===name))||
         !await ready(existing,request,false,true))throw Error()
+    }
+    if(limitOnly){
+      failure='Enter a positive whole number of up to nine digits. No setting was changed.'
+      const limit=await prompt('New lifetime OpenAI request total across all installations, including past usage (Enter to cancel)?')
+      if(!limit)return
+      if(!/^[1-9]\d{0,8}$/.test(limit))throw Error()
+      if(await prompt('Type SET to replace the shared lifetime limit with '+limit+', or press Enter to cancel.')!=='SET')return
+      packet={FLOW_DIVE_LIMIT:limit}
     }
     if(context){
       failure='Connect Flow Dive first to configure the shared project and budget. Nothing was deployed.'
@@ -196,14 +264,16 @@ async function updateExisting({run=wrangler,request=fetch,sleep=delay,prompt=ask
       packet={OPENAI_FLOW_DIVE_KEY:key,FLOW_DIVE_LIMIT:limit}
       if(await prompt('Type DEPLOY to store the key and lifetime limit of '+limit+' in Cloudflare, or press Enter to cancel.')!=='DEPLOY')return
     }
-    failure='Cloudflare deployment could not be confirmed. Check the deployment history for '+existing+'.'
-    const report=join(cwd,'deploy-'+randomUUID()+'.log')
-    try{
-      run(['deploy',...target,'--keep-vars'],{env:{...settings,WRANGLER_OUTPUT_FILE_PATH:report}})
-      if(workerAddress(readFileSync(report,'utf8'))!==existing)throw Error()
-    }finally{rmSync(report,{force:true})}
+    if(!limitOnly){
+      failure='Cloudflare deployment could not be confirmed. Check the deployment history for '+existing+'.'
+      const report=join(cwd,'deploy-'+randomUUID()+'.log')
+      try{
+        run(['deploy',...target,'--keep-vars'],{env:{...settings,WRANGLER_OUTPUT_FILE_PATH:report}})
+        if(workerAddress(readFileSync(report,'utf8'))!==existing)throw Error()
+      }finally{rmSync(report,{force:true})}
+    }
     if(packet){
-      failure='The Worker was updated, but the OpenAI settings could not be confirmed. Check its settings in Cloudflare.'
+      failure='The OpenAI settings could not be confirmed. Check its settings in Cloudflare.'
       // Wrangler sends only the new settings as a merge patch. No
       // credentials in command arguments, environment, output or files.
       run(['secret','bulk',...target],{env:settings,input:JSON.stringify(packet)+'\n',
@@ -211,6 +281,10 @@ async function updateExisting({run=wrangler,request=fetch,sleep=delay,prompt=ask
       const after=read(['secret','list','--format','json',...target],settings)
       const names=new Set(after.map(item=>item.name))
       if(![...list.map(item=>item.name),...Object.keys(packet)].every(name=>names.has(name)))throw Error()
+    }
+    if(limitOnly){
+      if(!await ready(existing,request,false,true))throw Error()
+      return packet.FLOW_DIVE_LIMIT
     }
     if(nova){
       failure='The Worker was updated but the existing settings could not be verified. Check Workers & Pages.'
@@ -256,15 +330,23 @@ function prepareWindows(){
 
 async function main(){
   prepareWindows()
+  if(process.argv[2]==='--set-openai-limit'){
+    console.log('This changes the shared lifetime request limit. Past usage counts. A lower limit can stop service immediately.')
+    console.log('This leaves the existing key, Worker code and per-minute limits in place.')
+    const limit=await setOpenAILimit()
+    console.log(limit?'Shared lifetime limit updated to '+limit+' requests.':'Canceled. No change.')
+    return
+  }
   if(['--update-nova','--check-nova'].includes(process.argv[2])){
     if(process.argv[2]==='--update-nova'){
       console.log('Updating the existing SignFlow Worker. The OpenAI key and shared allowance stay in Cloudflare.')
       await updateNova()
       console.log('Nova deployment verified. The existing secrets are present.')
     }
-    console.log('Testing Nova with a sample image and up to three live OpenAI requests. No desktop actions will run.')
-    await verifyNova()
-    console.log('Nova is ready. Live OpenAI checks passed for clicking, routine actions and follow-ups.')
+    console.log('These tests use sample data. No desktop actions will run. The app limit stays unchanged.')
+    const count=await novaTestCount()
+    if(!count){console.log('Skipped live OpenAI checks.');return}
+    await verifyNova(fetch,{count,log:console.log})
     return
   }
   if(process.argv[2]==='--connect-context'){

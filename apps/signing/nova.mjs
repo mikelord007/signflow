@@ -35,7 +35,7 @@ function schema(name,properties){
   return {format:{type:'json_schema',name,strict:true,schema:{type:'object',additionalProperties:false,
     required:Object.keys(properties),properties}}}
 }
-function payload({op,image,...data}){
+function payload({op,image,...data},pending){
   const body={model:'gpt-5.4',store:false,reasoning:{effort:'none'}}
   if(op==='follow')return {...body,max_output_tokens:128,instructions:follow,input:JSON.stringify(data),
     text:schema('follow_up',{intent:{type:'string',enum:intents}})}
@@ -44,9 +44,15 @@ function payload({op,image,...data}){
     {type:'input_image',image_url:'data:image/jpeg;base64,'+image,detail:'original'}]}]
   if(op==='assess')return {...body,input,max_output_tokens:240,instructions:assess,
     text:schema('immediate_effect',{effect:{type:'string',enum:effects},detail:{type:'string'}})}
-  // Each plan starts from the current display and bounded executed history.
-  // No client-supplied Responses items or stored conversation identifiers.
+  // A screenshot request needs its corresponding computer_call_output.
+  // Re-sending the frame as a new user image can restart that request forever.
+  if(pending){
+    const screenshot=input[0].content.pop()
+    input.push(...pending.items,{type:'computer_call_output',call_id:pending.call,
+      output:{type:'computer_screenshot',image_url:screenshot.image_url}})
+  }
   return {model:body.model,store:false,input,max_output_tokens:2000,tools:[{type:'computer'}],
+    include:['reasoning.encrypted_content'],
     instructions:instructions+' The goal field is the latest user instruction. History contains already executed steps. Do not repeat them. Prior is interrupted work, previous is completed work. Use both only as context for the latest goal.'}
 }
 function result(op,data){
@@ -72,18 +78,26 @@ function result(op,data){
     return {effect:parsed.effect,detail:parsed.detail}
   throw Error()
 }
-export async function nova(input,key,signal,request=fetch){
+export async function nova(input,key,signal,request=fetch,turn={}){
   if(!key||!validNova(input))throw Error('invalid_request')
   try{
     const response=await request('https://api.openai.com/v1/responses',{
       method:'POST',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(input.op==='plan'?45000:15000)]),
-      headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(payload(input))})
+      headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(payload(input,turn.pending))})
     if(!response.ok)throw Error()
     const raw=await response.text()
     if(raw.length>128000||raw.includes(key))throw Error()
-    const output=result(input.op,JSON.parse(raw))
+    const data=JSON.parse(raw)
+    const output=result(input.op,data)
     const encoded=JSON.stringify(output)
     if(encoded.length>60000||encoded.includes(key))throw Error()
+    if(output.actions?.length===1&&output.actions[0]?.type==='screenshot'){
+      const call=data.output.find(item=>item.type==='computer_call')
+      if(!call.call_id||turn.pending)throw Error()
+      // Only retain the provider's request for a frame and opaque reasoning.
+      // No screenshot, goal, typed text or arbitrary client items are cached.
+      turn.next={call:call.call_id,items:data.output.filter(x=>x===call||x.type==='reasoning')}
+    }
     return output
   }catch{throw Error('provider')}
 }

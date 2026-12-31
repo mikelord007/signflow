@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {existsSync,writeFileSync} from 'node:fs'
 import {PassThrough} from 'node:stream'
-import {updateNova,updateModels,connectDive,connectContext,readProjectKey} from '../apps/signing/owner.mjs'
+import {novaTestCount,verifyNova,setOpenAILimit,updateNova,updateModels,connectDive,connectContext,readProjectKey} from '../apps/signing/owner.mjs'
 
 const projectKey='sk-'+'proj-'+'x'.repeat(63)
 const endpoint='https://signflow-signing.signflow.workers.dev'
@@ -66,7 +66,7 @@ function mock({login=false,domain='signflow',enabled=true,names=required,binding
       assert.match(options.headers['X-SignFlow-Client'],/^[0-9a-f-]{36}$/)
       const headers=reports.length&&lag--<=0?{'X-SignFlow-Models':header}:{}
       if(marker&&(uploads.length||names.includes('OPENAI_FLOW_DIVE_KEY')))headers['X-SignFlow-Dive']='1'
-      if(marker&&reports.length)headers['X-SignFlow-Nova']='1'
+      if(marker&&reports.length)Object.assign(headers,{'X-SignFlow-Nova':'1','X-SignFlow-Frames':'1'})
       if(marker&&(uploads[0]?.SIGNFLOW_CONTEXT_LIMIT||names.includes('SIGNFLOW_CONTEXT_LIMIT')))headers['X-SignFlow-Context']='1'
       return Response.json({remaining:null},{headers,status:ready?200:503})
     }
@@ -96,7 +96,11 @@ function mock({login=false,domain='signflow',enabled=true,names=required,binding
     return connectContext({...options,prompt:async message=>{questions.push(message);return answers.shift()},
       readKey:async()=>assert.fail('Do not ask for a project key')})
   }
-  return {events,calls,reports,questions,uploads,connect,context,nova:()=>updateNova(options),update:()=>updateModels(options)}
+  function limit(...answers){
+    return setOpenAILimit({...options,prompt:async message=>{questions.push(message);return answers.shift()},
+      readKey:async()=>assert.fail('No key needed')})
+  }
+  return {events,calls,reports,questions,uploads,connect,context,limit,nova:()=>updateNova(options),update:()=>updateModels(options)}
 }
 
 test('owner update pins an existing Worker, preserves variables, and only polls status',async()=>{
@@ -236,4 +240,64 @@ test('Nova update reuses the existing keys and quotas without any secret write',
     await assert.rejects(missing.nova(),/Nothing was deployed/)
     assert(!missing.events.includes('deploy'))
   }
+})
+
+test('the owner can choose any safe whole number of test requests and skip with zero',async()=>{
+  for(const [value,expected] of [['',4],['0',0],[' 1 ',1],['004',4],['12',12],['10000',10000]]){
+    assert.equal(await novaTestCount(async()=>value),expected)
+  }
+  const answers=['-1','1.4','1e3','NaN','9007199254740992','9']
+  assert.equal(await novaTestCount(async()=>answers.shift()),9)
+  assert.equal(answers.length,0)
+  await assert.rejects(verifyNova(async()=>assert.fail(),{count:-1}),/Invalid number/)
+})
+
+test('Nova counts each call, paces the same client and never spends extra on a screenshot',async()=>{
+  for(const count of [0,1,2,3,4,5,7,9,17]){
+    let clock=0,waiting=false
+    const times=[],ids=new Set(),messages=[]
+    const request=async(url,options)=>{
+      assert.equal(url,endpoint+'/desktop/nova')
+      times.push(clock)
+      ids.add(options.headers['X-SignFlow-Client'])
+      const input=JSON.parse(options.body)
+      if(input.op==='plan'){
+        waiting=!waiting
+        return Response.json({actions:[waiting?{type:'screenshot'}:{type:'click',x:484,y:175,button:'left'}]})
+      }
+      if(input.op==='assess')return Response.json({effect:'routine'})
+      const intent=input.latest.startsWith('After')?'append':input.latest.startsWith('Wait')?'stop':
+        input.latest.startsWith('Cancel')?'replace':'continue'
+      return Response.json({intent})
+    }
+    await verifyNova(request,{count,log:m=>messages.push(m),now:()=>clock,sleep:async ms=>{clock+=ms}})
+    assert.equal(times.length,count)
+    assert.equal(ids.size,count?1:0)
+    for(let i=8;i<count;i++)assert(times[i]-times[i-8]>60000)
+    assert.equal(messages.some(m=>m.includes('Nova is ready')),count>=4)
+    if(count===3)assert(messages.some(m=>m.includes('not verified')))
+  }
+})
+
+test('failed live checks consume no retries and stop the remaining calls',async()=>{
+  let calls=0
+  await assert.rejects(verifyNova(async()=>{
+    if(++calls===1)return Response.json({intent:'append'})
+    return Response.json({error:'budget'},{status:429})
+  },{count:22}),/1 of 22 checks passed.*shared limit/)
+  assert.equal(calls,2)
+})
+
+test('the optional shared limit only changes the lifetime allowance after explicit confirmation',async()=>{
+  const names=[...required,'OPENAI_FLOW_DIVE_KEY','FLOW_DIVE_LIMIT']
+  const f=mock({names})
+  assert.equal(await f.limit('1234','SET'),'1234')
+  assert.deepEqual(f.uploads,[{FLOW_DIVE_LIMIT:'1234'}])
+  assert.equal(f.reports.length,0)
+  const canceled=mock({names})
+  assert.equal(await canceled.limit('200',''),undefined)
+  assert.equal(await canceled.limit(''),undefined)
+  await assert.rejects(canceled.limit('0'),/positive whole number/)
+  assert.deepEqual(canceled.uploads,[])
+  await assert.rejects(mock().limit('123','SET'),/existing Flow Dive/)
 })

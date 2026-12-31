@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 if exist "apps\signing\owner.mjs" cd apps\signing
 echo SignFlow - update the existing signflow-signing.signflow.workers.dev service
-echo This keeps the existing keys and limits and tests Nova with up to 3 live requests.
+echo This keeps existing keys and limits. Choose the live test count after deployment.
 if not exist "owner.mjs" (
   echo Extract the entire owner ZIP before opening this file.
   pause

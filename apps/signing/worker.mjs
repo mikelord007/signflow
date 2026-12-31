@@ -78,6 +78,7 @@ export class SigningLedger {
   constructor(ctx,env){
     this.storage=ctx.storage
     this.env=env
+    this.frames=new Map()
     this.exec=(sql,...args)=>Array.from(ctx.storage.sql.exec(sql,...args))
     this.exec('CREATE TABLE IF NOT EXISTS account (id INTEGER PRIMARY KEY, used INTEGER, salt TEXT)')
     this.exec('INSERT OR IGNORE INTO account VALUES (1,0,?)',crypto.randomUUID())
@@ -131,7 +132,25 @@ export class SigningLedger {
     if(problem)return fail(429,problem)
     await this.storage.sync()
     try{
-      if(computer)return Response.json(await nova(input,this.env.OPENAI_FLOW_DIVE_KEY,req.signal),{headers})
+      if(computer){
+        // One short-lived, single-use screenshot request per client. The
+        // follow-up and assessment paths must not consume a pending plan.
+        const turn={}
+        const plan=input.op==='plan'
+        const fingerprint=plan?await digest(salt+JSON.stringify([input.goal,input.history,input.prior,input.previous])):null
+        if(plan){
+          for(const [client,entry] of this.frames)if(entry.expires<=Date.now())this.frames.delete(client)
+          const cached=this.frames.get(id)
+          this.frames.delete(id)
+          if(cached?.fingerprint===fingerprint)turn.pending=cached.next
+        }
+        const result=await nova(input,this.env.OPENAI_FLOW_DIVE_KEY,req.signal,fetch,turn)
+        if(turn.next&&!req.signal.aborted){
+          if(this.frames.size>=60)this.frames.delete(this.frames.keys().next().value)
+          this.frames.set(id,{fingerprint,next:turn.next,expires:Date.now()+90000})
+        }
+        return Response.json(result,{headers})
+      }
       if(context)return Response.json(await interpretContext(input,this.env.OPENAI_FLOW_DIVE_KEY,req.signal),{headers})
       const action=await interpret(input,this.env.OPENAI_FLOW_DIVE_KEY,fetch,req.headers.get('platform')==='macOS')
       return Response.json(action,{headers})
@@ -151,7 +170,7 @@ export class SigningLedger {
       const {SIGN_SPEAK_API_KEY:key,SIGNFLOW_TAKES:takes,SIGNFLOW_PROVIDER_CAP_CONFIRMED:cap}=this.env
       if(!/^[!-~]{10,512}$/.test(key||'')||cap!=='yes'||!(/^[1-9][0-9]{0,8}$/.test(takes)))return fail(503,'configuration')
       if(path==='/desktop/status')return Response.json({remaining:null},{
-        headers:{...headers,'X-SignFlow-Models':desktopModels.join(','),...(diveConfigured(this.env)?{'X-SignFlow-Dive':'1','X-SignFlow-Nova':'1',...(contextLimit(this.env.SIGNFLOW_CONTEXT_LIMIT)?{'X-SignFlow-Context':'1'}:{})}:{})}
+        headers:{...headers,'X-SignFlow-Models':desktopModels.join(','),...(diveConfigured(this.env)?{'X-SignFlow-Dive':'1','X-SignFlow-Nova':'1','X-SignFlow-Frames':'1',...(contextLimit(this.env.SIGNFLOW_CONTEXT_LIMIT)?{'X-SignFlow-Context':'1'}:{})}:{})}
       })
       if(path!=='/desktop/session')return fail(403,'access')
       const model=req.headers.get('model')??undefined

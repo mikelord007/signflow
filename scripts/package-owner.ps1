@@ -8,10 +8,10 @@ New-Item -Type Directory -Path "$root/release" -Force | Out-Null
 $files = @('apps/signing/Start Setup.cmd','apps/signing/Update Models.cmd','apps/signing/Connect Flow Dive.cmd','apps/signing/Connect Context.cmd','apps/api/mint.mjs','apps/signing/wrangler.jsonc',
   'apps/signing/package.json','apps/signing/package-lock.json','apps/signing/worker.mjs','apps/signing/interpret.mjs',
   'apps/signing/owner.mjs','apps/api/context.mjs','apps/desktop/context-protocol.mjs','docs/context.md','docs/shared-signing.md')
-$files += @('apps/signing/Update Nova.cmd','apps/signing/Check Nova.cmd','apps/signing/nova.mjs','apps/signing/nova-check.b64')
+$files += @('apps/signing/Update Nova.cmd','apps/signing/Check Nova.cmd','apps/signing/Set OpenAI Limit.cmd','apps/signing/nova.mjs','apps/signing/nova-check.b64')
 if ($NovaOnly) {
     $dest = Join-Path $root "release/SignFlow-Nova-Owner.zip"
-    $files = $files | Where-Object { -not $_.EndsWith('.cmd') -or $_.EndsWith('Nova.cmd') }
+    $files = $files | Where-Object { -not $_.EndsWith('.cmd') -or $_.EndsWith('Nova.cmd') -or $_.EndsWith('Set OpenAI Limit.cmd') }
 }
 $stream = [IO.File]::Create($dest)
 try {
