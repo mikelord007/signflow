@@ -14,6 +14,7 @@ internal static class Paste {
     [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr owner);
     [DllImport("user32.dll")] static extern bool CloseClipboard();
     [DllImport("user32.dll")] static extern bool EmptyClipboard();
+    [DllImport("user32.dll")] static extern IntPtr GetClipboardOwner();
     [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint format);
     [DllImport("user32.dll")] static extern IntPtr SetClipboardData(uint format,IntPtr handle);
@@ -81,13 +82,24 @@ internal static class Paste {
     internal static bool SameSequence(uint saved,uint current) {
         return saved!=0 && saved==current;
     }
+    // If Windows refuses clipboard setup we can still type printable text.
+    // A dispatched or partial keystroke batch can never fall through to typing.
+    internal static bool Deliver(Func<Func<bool>,bool> transaction,Func<bool> paste,Func<bool> type) {
+        bool attempted=false;
+        try {
+            if(transaction(()=>{
+                attempted=true;
+                return paste();
+            }))return true;
+        }catch { /* Failed clipboard setup or cleanup. Never replay input. */ }
+        return !attempted && type();
+    }
     internal static bool Once(string text,Func<bool> ready,Func<bool> send,Func<bool> verify) {
         var owner=CreateWindowEx(0,"STATIC","",0,0,0,0,0,new IntPtr(-3),IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
         if(owner==IntPtr.Zero)return false;
         try {
             if(!Open(owner))return false;
             List<KeyValuePair<uint,byte[]>> saved;
-            uint sequence;
             try {
                 saved=Save();
                 if(!EmptyClipboard())return false;
@@ -96,14 +108,18 @@ internal static class Paste {
                     Restore(saved);
                     return false;
                 }
-                sequence=GetClipboardSequenceNumber();
             } finally { CloseClipboard(); }
+            // CloseClipboard can publish synthesized formats and advance the
+            // sequence. Sample it only after closing, and bind it to our own
+            // temporary HWND so a copy during that gap is never mistaken for ours.
+            uint sequence=GetClipboardSequenceNumber();
+            Func<bool> ours=()=>GetClipboardOwner()==owner && SameSequence(sequence,GetClipboardSequenceNumber());
             try {
-                if(!ready() || !SameSequence(sequence,GetClipboardSequenceNumber()))return false;
+                if(!ready() || !ours())return false;
                 return send() && verify();
             } finally {
                 if(Open(owner)){
-                    try { if(SameSequence(sequence,GetClipboardSequenceNumber()))Restore(saved); }
+                    try { if(ours())Restore(saved); }
                     finally { CloseClipboard(); }
                 }
             }

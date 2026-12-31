@@ -22,11 +22,11 @@ The script uses Git for Windows, PowerShell 7, Node.js 22.14 or newer with npm, 
 
 For manual testing on Intel or AMD x64 Windows 10 or 11, give the tester the **Setup.exe** and its SHA-256 file. They can quit SignFlow from the tray and run the installer in the same Windows account. Setup is unsigned and updates the per-user installation. The tester needs no development tools.
 
-On a Debian 13 x86-64 build host with Node.js 22.14 or later, npm, Bash, curl, unzip, dpkg-deb and the .NET 8 runtime system libraries, start from a clean checkout. Run the following commands at the repository root.
+On a Debian 13 x86-64 build host with Node.js 22.14 or later, npm, Bash, curl, unzip, dpkg-deb, a C11 compiler (cc) and the .NET 8 runtime system libraries, start from a clean checkout. Run the following commands at the repository root.
 
 ```sh
 npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund
 bash scripts/package-windows-x64.sh
 ```
 
-The script caches verified downloads in `.work/windows-x64`. It builds the renderer and service, compiles the five helpers with Roslyn and embedded UI Automation types, and creates the installer using NSIS. The desktop app uses the public signing origin checked into the repository. After `tests/desktop-archive.mjs` verifies the archive and staged payload, the script places `SignFlow-<version>-x64-Setup.exe` and its `.sha256` file in `release/`. This preview does not exercise Windows GUI tests or run the native helpers. Keep the Windows build and its native tests for a full release.
+The script caches verified downloads in `.work/windows-x64`. It builds the renderer and service, compiles the five helpers with Roslyn and embedded UI Automation types, and creates the installer using NSIS. The desktop app uses the public signing origin checked into the repository. After `tests/desktop-archive.mjs` verifies the archive and staged payload, the script places `SignFlow-<version>-x64-Setup.exe` and its `.sha256` file in `release/`. Before packaging, `tests/paste-helper-linux.sh` runs the compiled dictation helper with simulated Win32 clipboard and keyboard calls in a temporary directory. The simulated libraries stay outside the installer. This catches regressions in the actual helper and its input protocol. Keep the Windows build and its native GUI tests for a full release.

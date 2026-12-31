@@ -5,6 +5,20 @@ internal static class PasteTests {
         if(!ok)throw new InvalidOperationException("Clipboard guard failed.");
     }
     internal static void Run() {
+        int pasted=0,typed=0;
+        Func<bool> paste=()=>{pasted++;return true;};
+        Func<bool> type=()=>{typed++;return true;};
+        Check(Paste.Deliver(send=>send(),paste,type));
+        Check(pasted==1 && typed==0);
+        // Clipboard unavailable or API exception before any keys were sent.
+        Check(Paste.Deliver(send=>false,paste,type));
+        Check(Paste.Deliver(send=>{throw new Exception();},paste,type));
+        Check(pasted==1 && typed==2);
+        // No second write on a partial batch, failed verification or cleanup error.
+        Check(!Paste.Deliver(send=>send(),()=>{pasted++;return false;},type));
+        Check(!Paste.Deliver(send=>{send();return false;},paste,type));
+        Check(!Paste.Deliver(send=>{send();throw new Exception();},paste,type));
+        Check(pasted==4 && typed==2);
         Check(Paste.SameSequence(19,19));
         Check(!Paste.SameSequence(0,0));
         Check(!Paste.SameSequence(19,20));

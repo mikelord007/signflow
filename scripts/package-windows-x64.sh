@@ -97,6 +97,7 @@ compile SignFlowSource "$link" /r:"$ref"/{System.Drawing,System.Windows.Forms,Sy
 compile SignFlowLocate /r:"$ref"/{System.Drawing,System.Web.Extensions,System.Windows.Forms}.dll apps/desktop/{SignFlowLocate,Nova,FieldPolicy}.cs
 compile SignFlowCaps apps/desktop/Caps.cs
 compile LegacyConfig apps/desktop/LegacyConfig.cs
+bash tests/paste-helper-linux.sh "$dotnet/dotnet" "$app/SignFlowTarget.exe" "$build"
 
 installer="SignFlow-$version-x64-Setup.exe"
 "$build/tools/usr/bin/makensis" -V2 -DSF_X64_ONLY "-DSF_VERSION=$version" "-DSTAGE=$stage" \

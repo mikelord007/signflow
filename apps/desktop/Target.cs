@@ -615,16 +615,20 @@ internal sealed class Target {
             if (GetAsyncKeyState(key)<0) return false;
         return true;
     }
-    bool InsertUnicode(uint ownPid,string text) {
-        if (!Printable(text)) return false;
-        string expected=Replacement(value,start,end,text,false,MaxField);
-        if (expected==null) return false;
+    static Input[] UnicodeBatch(string text) {
         var batch=new Input[2*text.Length];
         for (int i=0;i<batch.Length;i++) {
             batch[i].type=1; // INPUT_KEYBOARD
             batch[i].data.keyboard.scan=text[i/2];
             batch[i].data.keyboard.flags=(i%2==0 ? 4u : 6u); // UNICODE, then UNICODE | KEYUP
         }
+        return batch;
+    }
+    bool InsertUnicode(uint ownPid,string text) {
+        if (!Printable(text)) return false;
+        string expected=Replacement(value,start,end,text,false,MaxField);
+        if (expected==null) return false;
+        var batch=UnicodeBatch(text);
         // The alternative shortcut or Alt+Shift+Z may still be held.
         var clock=Stopwatch.StartNew();
         while (!ModifiersUp() && clock.ElapsedMilliseconds<500) {
@@ -671,7 +675,13 @@ internal sealed class Target {
         if(windowOnly){
             // SendInput queues keystrokes. Give the app time to read the clipboard
             // before restoring it. No readback or retry, even if it ignores paste.
-            return Paste.Once(clipboardText,ready,send,()=>{Thread.Sleep(500);return true;});
+            return Paste.Deliver(
+                dispatch=>Paste.Once(clipboardText,ready,dispatch,()=>{Thread.Sleep(500);return true;}),
+                send,()=>{
+                    if(!Printable(text))return false;
+                    var keys=UnicodeBatch(text);
+                    return ready() && SendInput((uint)keys.Length,keys,InputSize)==keys.Length;
+                });
         }
         string normalized=Regex.Replace(text,@"\r\n?|\n",value.Contains("\r\n") ? "\r\n" : value.Contains("\r") ? "\r" : "\n");
         return Paste.Once(clipboardText,ready,send,()=>{

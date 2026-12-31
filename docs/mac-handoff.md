@@ -7,6 +7,12 @@
 - Mac behavior is unchanged. When porting, use a native System Settings launch for an explicit system request. Keep “Click Settings” scoped to a control in the foreground app. Distinguish failed launches, observations, target selection and input dispatch in the UI.
 - Regression coverage lives in `tests/desktop-nova.test.mjs` and `tests/desktop-bar.test.mjs`. Check Settings from a blank desktop, typed commands, signed redirects, cancellation before fallback and multi-step Bluetooth navigation on Windows. The Linux check used a synthetic desktop with the live Worker and simulated local launch outcomes. It did not operate a Windows desktop.
 
+## Clipboard regression after switching to Ctrl+V
+
+- In the previous Windows preview the helper sampled the clipboard sequence before closing it. In a simulation where closing publishes additional formats, the old packaged helper rejected its own update and sent no keys for the translation “Yes.” The Windows helper now samples after closing and checks its unique clipboard owner window. A newer user copy must survive cleanup.
+- If clipboard preparation fails before sending any keys, ordinary quick dictation can type printable single-line text using Unicode input. No fallback follows a partial dispatch, an unverified paste or an exception after input began. Context review and Mac AX insertion are unchanged. For any future Mac paste port, sample the pasteboard change count after the write is complete and test both clipboard contention and copy races.
+- The Linux x64 preview packager runs the compiled SignFlowTarget.exe in a separate directory on .NET with simulated Win32 clipboard and input calls. It checks clipboard finalization, a newer copy, a busy clipboard and partial input. The old packaged helper failed the first test. These simulations do not validate Windows itself. On Windows, the Forms fixture now exercises the packaged shortcut path in three native editors, including clipboard restoration and Undo.
+
 ## Windows dictation via Ctrl+V
 
 - With context off, the Windows shortcut and pending draft recovery use `SignFlowTarget.exe <pid> --paste`. At Finish the helper captures only the foreground window and process. It sends one Ctrl+V at the current selection in that window, without looking up accessibility roles, contents, password flags, editability or caret position. The app decides what happens. A tab or field change inside the window can redirect the paste. A different foreground app cancels delivery.

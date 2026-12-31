@@ -62,11 +62,12 @@ After you copy the draft and the missing-field prompt hides, click a text box an
 
 ## Where insertion works
 
-With context off, Windows quick dictation sends **Ctrl+V** once to the window active when you finish signing. The app uses the current caret or selection when it receives the paste. Try this in a custom web editor, a browser search box or a desktop app. There is no list of supported applications. The field can be invisible to Windows accessibility tools.
+With context off, Windows quick dictation normally sends **Ctrl+V** once to the window active when you finish signing. The app uses the current caret or selection when it receives the paste. Try this in a custom web editor, a browser search box or a desktop app. There is no list of supported applications. The field can be invisible to Windows accessibility tools.
 
 - Click where you want the text, then finish with ✓ or the shortcut. Switching to another app while the translation finishes can cancel the paste.
 - SignFlow does not check whether the field accepts text or verify what appeared. A read-only box can ignore the shortcut. Elevated windows may block simulated input. SignFlow never retries or presses Enter. Check the result before repeating a take.
 - **Choose the destination carefully.** Password and recipient fields can accept pasted text. Terminals can execute pasted commands and other apps may assign a different action to Ctrl+V.
+- If Windows won’t let SignFlow prepare the clipboard, SignFlow can type a single line directly. It only does this before attempting Ctrl+V. If Windows accepts only part of a key sequence, check the destination before trying again.
 - SignFlow temporarily places the translation on the clipboard and tries to restore common formats up to 32 MB total unless you copied something new. Large or app-specific formats can be lost. Clipboard managers may see the translation.
 
 With [screen context](windows-context.md) on, review and field verification still apply. Nova uses its own computer controls.

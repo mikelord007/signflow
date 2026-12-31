@@ -95,7 +95,7 @@ class FormsFixture {
         Check(checkedDialog,"The file name target was not checked.");
     }
 
-    static async Task Exercise(Form form,TextBoxBase field,string[] args,bool redirect=false,bool context=false) {
+    static async Task Exercise(Form form,TextBoxBase field,string[] args,bool redirect=false,bool context=false,bool shortcut=false) {
         const string initial="Hello Maya!";
         field.Text=initial;
         Check(field.Focus(),"Could not focus the fixture.");
@@ -105,20 +105,22 @@ class FormsFixture {
         Check(field.SelectedText=="Maya","Incorrect initial selection.");
         var counter=new WriteCounter();
         counter.AssignHandle(field.Handle);
-        int keys=0;
-        field.KeyDown+=(s,e)=>keys++;
-        using(var helper=Process.Start(new ProcessStartInfo(args[0],args[1]+(context?" --context":"")) {
+        int keys=0,pastes=0;
+        if(shortcut)Clipboard.SetText("previous clipboard");
+        field.KeyDown+=(s,e)=>{keys++;if(e.Control&&e.KeyCode==Keys.V)pastes++;};
+        using(var helper=Process.Start(new ProcessStartInfo(args[0],args[1]+(shortcut?" --paste":context?" --context":"")) {
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true
         })) {
             try {
                 var line=helper.StandardOutput.ReadLineAsync();
                 Check(await Task.WhenAny(line,Task.Delay(15000))==line,"Field capture timed out.");
                 string label=await line;
-                Check(label!=null && label.Split('\t')[0]=="SignFlowFormsFixture - text field - replace 4 characters",
+                if(shortcut)Check(label=="Active window","Missing window target.");
+                else Check(label!=null && label.Split('\t')[0]=="SignFlowFormsFixture - text field - replace 4 characters",
                     "The helper did not identify the fixture selection.");
                 Focused(form,field);
                 Check(field.Text==initial && field.SelectedText=="Maya" && counter.Writes==0,"Selection changed before insertion.");
-                string draft=field.Multiline ? "Kai\nFriday" : "Kai";
+                string draft=field.Multiline ? "Kai\nFriday" : shortcut ? "Yes." : "Kai";
                 if(redirect){
                     SaveAs(form,helper,draft);
                     Check(field.Text==initial && counter.Writes==0 && keys==0,"The original field changed during Save As.");
@@ -131,7 +133,10 @@ class FormsFixture {
                 Focused(form,field);
                 string newline=field is RichTextBox ? "\n" : "\r\n";
                 Check(field.Text=="Hello "+draft.Replace("\n",newline)+"!","Unexpected replacement or surrounding text.");
-                Check(counter.Writes==1 && keys==0,"Expected exactly one native replacement and no keyboard events.");
+                if(shortcut){
+                    Check(pastes==1,"Expected one Ctrl+V.");
+                    Check(Clipboard.GetText()=="previous clipboard","Original clipboard was lost.");
+                }else Check(counter.Writes==1 && keys==0,"Expected exactly one native replacement and no keyboard events.");
                 Check(field.CanUndo,"Expected an undoable replacement.");
                 field.Undo();
                 Check(field.Text==initial,"Undo did not restore the original text.");
@@ -173,6 +178,7 @@ class FormsFixture {
                         await Exercise(form,field,args);
                     }
                     await Exercise(form,fields[1],args,false,true);
+                    foreach(var field in fields)await Exercise(form,field,args,shortcut:true);
                     result=0;
                 }catch(Exception error){
                     Console.Error.WriteLine(error.Message);
