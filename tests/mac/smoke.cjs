@@ -187,9 +187,41 @@ app.whenReady().then(async()=>{
     "document.querySelector('[aria-label=Translation]')?.value==='Hello Mac'&&document.body.innerText.includes('Command + Option + Z')"))
   assert(await quick("fixture.unexpected===0&&fixture.stops===1&&fixture.deletes===1&&fixture.tracks[0].readyState==='ended'"))
   assert(globalShortcut.isRegistered('Command+Alt+Z'))
-  await quick("document.querySelector('.quickCancel').click()")
+  const expected=['/desktop/session','/desktop/session/release']
+  if(permissions.accessibility){
+    const {spawn,execFileSync}=require('node:child_process')
+    const draft=spawn(join(profile,'ExampleDraft'),[],{stdio:['ignore','pipe','inherit']})
+    let observed=''
+    draft.stdout.on('data',data=>{observed+=data})
+    const active=()=>{
+      const helper=join(process.resourcesPath,'../MacOS/SignFlowLocate')
+      const pid=execFileSync(helper,['--foreground',String(process.pid)],{encoding:'utf8',timeout:2000}).split(',')[0]
+      assert.equal(pid,String(draft.pid),'Expected isolated draft to keep foreground')
+    }
+    try{
+      await until('focus external Cocoa fixture',()=>observed==='READY\n')
+      await wait(300)
+      active()
+      press('Command+Alt+Z')
+      await until('recover into Cocoa fixture',()=>observed.includes('RECOVERED')&&bar.isDestroyed())
+      const next=await until('another fresh standby',()=>bars.shift())
+      assert(await run(next,'('+installPeer+')()'))
+      active()
+      press('Command+Shift+Space')
+      await until('repeat camera with native target',()=>next.isVisible()&&run(next,
+        "fixture.frames>0&&fixture.starts===1&&document.querySelector('.quickBar')?.dataset.phase==='signing'"))
+      active()
+      press('Command+Shift+Space')
+      await until('direct insertion at Finish',()=>observed==='READY\nRECOVERED\nINSERTED\n'&&next.isDestroyed())
+      expected.push('/desktop/session','/desktop/session/release')
+      console.log('PASS packaged Flowbar retained focus, recovered a draft and inserted at Finish in a native Mac text view')
+    }finally{draft.kill()}
+  }else{
+    console.log('SKIP packaged native insertion, Accessibility unavailable')
+    await quick("document.querySelector('.quickCancel').click()")
+  }
   await until('cleanup',()=>bar.isDestroyed()&&!globalShortcut.isRegistered('Command+Alt+Z'))
-  assert.deepEqual(requests,['/desktop/session','/desktop/session/release'])
+  assert.deepEqual(requests,expected)
 
   const typed=await until('typed standby',()=>bars.shift())
   assert(await run(typed,'('+installPeer+')()'))
@@ -207,7 +239,7 @@ app.whenReady().then(async()=>{
   assert(await run(typed,'fixture.tracks.length===0&&fixture.calls===0&&fixture.unexpected===0'))
   await run(typed,"document.querySelector('.quickCancel').click()")
   await until('close typed review',()=>typed.isDestroyed())
-  assert.deepEqual(requests,['/desktop/session','/desktop/session/release','/desktop/dive'])
+  assert.deepEqual(requests,[...expected,'/desktop/dive'])
   assert.equal(external,0)
   finish(0,'Packaged Mac editor, permissions, shortcuts, mascot, synthetic WebRTC signing, recovery and typed Flow Dive review.')
 }).catch(error=>finish(1,error.message))

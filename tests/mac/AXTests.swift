@@ -78,9 +78,12 @@ private func refuses(line: UInt = #line, _ check: () throws -> Void) {
     let view = NSTextView(frame: NSRect(origin: .zero, size: box.size))
     view.isRichText = false
     view.string = "left right"
-    let scroll = NSScrollView(frame: view.frame)
+    let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 520, height: 140))
     scroll.documentView = view
-    window.contentView = scroll
+    window.contentView!.addSubview(scroll)
+    let label = NSTextField(labelWithString: "Thursday afternoon")
+    label.frame = NSRect(x: 16, y: 148, width: 220, height: 22)
+    window.contentView!.addSubview(label)
     window.makeKeyAndOrderFront(nil)
     app.activate(ignoringOtherApps: true)
     window.makeFirstResponder(view)
@@ -124,6 +127,24 @@ private func refuses(line: UInt = #line, _ check: () throws -> Void) {
         precondition(client.terminationStatus == (stale ? 1 : 0) && view.string == "left test right")
     }
     print("PASS cross-process AX insertion and stale caret refusal in disposable Cocoa window")
+
+    view.setSelectedRange(NSRange(location: 5, length: 4))
+    for scope in ["selection", "window"] {
+        let client = Process(), output = Pipe()
+        client.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        client.arguments = ["--fixture-client", scope]
+        client.standardOutput = output
+        try client.run()
+        defer { if client.isRunning { client.terminate() } }
+        try wait { !client.isRunning }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        guard client.terminationStatus == 0,
+              let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let lines = object["lines"] as? [[String: Any]],
+              lines.compactMap({ $0["text"] as? String }) == [scope == "window" ? "Thursday afternoon" : "test"]
+        else { fatalError("Unexpected AX fixture response for \(scope)") }
+        print("PASS isolated AX \(scope) read")
+    }
 }
 
 @main struct AXTests {
@@ -132,7 +153,12 @@ private func refuses(line: UInt = #line, _ check: () throws -> Void) {
             guard AXIsProcessTrusted() else { exit(2) }
             do {
                 try prepareAX()
-                try runTarget(getpid(), required: getppid())
+                if CommandLine.arguments.count == 3 {
+                    let query = ["0", CommandLine.arguments[2], "-", "0,0,1,1", "auto", "-"]
+                    FileHandle.standardOutput.write(try source(getpid(), query, required: getppid()))
+                } else {
+                    try runTarget(getpid(), required: getppid())
+                }
             } catch { exit(1) }
             return
         }

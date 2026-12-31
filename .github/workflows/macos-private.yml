@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: macos-${{ github.ref }}
+  group: macos-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   native:
@@ -46,7 +46,11 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           xcrun swiftc -parse-as-library tests/mac/LocatorTests.swift -o "$RUNNER_TEMP/LocatorTests"
-          "$RUNNER_TEMP/LocatorTests"
+          if ! "$RUNNER_TEMP/LocatorTests" dist/mac/SignFlowLocate; then
+            xcrun swiftc -parse-as-library -D AX_TRACE -D AX_LIBRARY apps/desktop/mac/{SignFlowAX,SignFlowLocate}.swift -o "$RUNNER_TEMP/TraceLocate"
+            "$RUNNER_TEMP/LocatorTests" "$RUNNER_TEMP/TraceLocate"
+            exit 1
+          fi
       - name: Native Vision
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dist/mac/SignFlowVision --self-test

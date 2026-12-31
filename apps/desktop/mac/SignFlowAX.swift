@@ -13,7 +13,7 @@ private func refuse(_ line: UInt = #line, _ fn: String = #function) -> Refusal {
     #if AX_TRACE
     FileHandle.standardError.write(Data("AX fixture refusal in \(fn) at line \(line)\n".utf8))
     #elseif AX_TEST
-    if CommandLine.arguments.last == "--fixture-client" {
+    if CommandLine.arguments.contains("--fixture-client") {
         FileHandle.standardError.write(Data("AX fixture refusal in \(fn) at line \(line)\n".utf8))
     }
     #endif
@@ -84,6 +84,11 @@ struct Destination<Identity: Equatable> {
         // An unconfirmed edit may have succeeded. Never retry or undo it.
         let after = try read()
         guard after.identity == identity, after.state.value.utf16.elementsEqual(expected.utf16) else {
+            #if AX_TRACE
+            let same = after.identity == identity
+            let unchanged = after.state.value.utf16.elementsEqual(state.value.utf16)
+            FileHandle.standardError.write(Data("AX post-write identity=\(same) unchanged=\(unchanged)\n".utf8))
+            #endif
             throw refuse()
         }
     }
@@ -257,8 +262,10 @@ private struct Binding: Equatable {
             guard matches(name, #"(?i)\bsearch\b"#), try flag(field, "AXExpanded") == false
             else { throw refuse() }
         }
+        // AppKit's NSTextView can omit AXEnabled. A focused native text
+        // area must still expose writable AXSelectedText for insertion.
         guard document || search || ["AXTextArea", "AXTextField"].contains(role),
-              try flag(field, "AXEnabled") ?? document,
+              try flag(field, "AXEnabled") ?? (document || (role == "AXTextArea" && !window.browser)),
               try window.frame.intersects(bounds(field)) else { throw refuse() }
         var path = [AXUIElement](), info = [Data?]()
         var node = field, web = false, toolbar = false
@@ -322,7 +329,7 @@ private func capture(_ own: pid_t, required: pid_t?) throws -> Destination<Bindi
         var writable = DarwinBoolean(false)
         let status = AXUIElementIsAttributeSettable(element, "AXSelectedText" as CFString, &writable)
         let focused = (try? flag(element, "AXFocused")) == true
-        let enabled = (try? flag(element, "AXEnabled")) == true
+        let enabled = (try? flag(element, "AXEnabled")).map { String($0) } ?? "missing"
         let area = (try? string(element, "AXRole")) == "AXTextArea"
         let title = ["SignFlow offline fixture", "Example draft - Google Chrome"].contains((try? string(window.window, "AXTitle")) ?? "")
         let field = (try? string(element, "AXRole")) == "AXTextField"
@@ -405,9 +412,15 @@ func runTarget(_ own: pid_t, required: pid_t? = nil) throws {
         let e = binding.field
         try binding.verifyFocus()
         guard AXIsProcessTrusted(), try string(e, "AXValue")?.utf16.elementsEqual(saved.state.value.utf16) == true,
-              try selection(e) == saved.state.range,
-              AXUIElementSetAttributeValue(e, "AXSelectedText" as CFString, insert as CFString) == .success
-        else { throw refuse() }
+              try selection(e) == saved.state.range else { throw refuse() }
+        let status = AXUIElementSetAttributeValue(e, "AXSelectedText" as CFString, insert as CFString)
+        #if AX_TRACE
+        FileHandle.standardError.write(Data("AXSelectedText write result=\(status.rawValue)\n".utf8))
+        #endif
+        guard status == .success else { throw refuse() }
+        // Chromium caches accessibility text in a separate renderer.
+        // Allow its update to reach the browser before the single readback.
+        if binding.window.browser { Thread.sleep(forTimeInterval: 0.12) }
     }
 }
 
@@ -529,10 +542,10 @@ private func staticLines(_ window: Window, _ area: VisibleArea) throws -> [Line]
     return lines.sorted { $0.y == $1.y ? $0.x < $1.x : $0.y < $1.y }
 }
 
-private func source(_ own: pid_t, _ args: [String]) throws -> Data {
-    guard ["selection", "window"].contains(args[1]), args[2] == "-", args[4] == "auto",
+func source(_ own: pid_t, _ args: [String], required: pid_t? = nil) throws -> Data {
+    guard args.count == 6, ["selection", "window"].contains(args[1]), args[2] == "-", args[4] == "auto",
           args[1] != "selection" || args[3] == "0,0,1,1" else { throw refuse() }
-    let window = try Window(excluding: own)
+    let window = try Window(excluding: own, required: required)
     let area = try VisibleArea(window, crop: args[3])
     guard args[5] == "-" || args[5] == area.identity else { throw refuse() }
     let lines = try args[1] == "selection" ? [selectedLine(window, area)] : staticLines(window, area)

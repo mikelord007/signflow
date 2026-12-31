@@ -21,6 +21,7 @@ kill "$pid"
 wait "$pid" || true
 pid=
 echo "PASS fresh unmodified bundle starts with a renderer"
+xcrun swiftc -parse-as-library tests/mac/Draft.swift -o "$work/test/ExampleDraft"
 ditto "$app" "$work/SignFlow.app"
 cp tests/mac/smoke.cjs "$work/SignFlow.app/Contents/Resources/app/start.cjs"
 codesign --force --sign - --timestamp=none "$work/SignFlow.app"

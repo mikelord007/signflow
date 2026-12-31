@@ -1,6 +1,6 @@
 'use strict'
 
-// OpenAI selects tools. Only trusted Windows executables and destinations
+// OpenAI selects tools. Only registered local applications and destinations
 // registered here can be opened. The model supplies no command line or URL.
 const {win32:path}=require('node:path')
 const {statSync}=require('node:fs')
@@ -83,7 +83,7 @@ async function interpret(text,mode,context,signal,request=fetch,origin){
   const body=JSON.stringify({text,mode,context})
   const res=await request(endpoint+'/desktop/dive',{method:'POST',redirect:'error',
     signal:AbortSignal.any([signal,AbortSignal.timeout(52000)]),body,
-    headers:{Origin:'app://signflow','Content-Type':'application/json','X-SignFlow-Client':client}})
+    headers:{Origin:'app://signflow','Content-Type':'application/json','X-SignFlow-Client':client,...(mac?{'X-SignFlow-Platform':'macOS'}:{})}})
   if(!res.ok)throw failure([403,404,503].includes(res.status)?'unconfigured':res.status===429?'limit':'unavailable')
   if(Number(res.headers.get('content-length'))>64000)throw failure('invalid')
   const data=await res.text()

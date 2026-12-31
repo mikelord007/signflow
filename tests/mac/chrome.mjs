@@ -25,8 +25,8 @@ try{
   const pid=processInfo.find(p=>p.type==='browser')?.id
   assert(Number.isInteger(pid)&&pid>0)
   await cdp.detach()
-  // A separate test binary reports guard locations only, pinned to this
-  // disposable Chrome process. The shipping binary performs every edit.
+  // A separate test build reports guard locations only, pinned to the
+  // disposable Chrome process. The shipping binary verifies successful edits.
   const trace=join(temp,'Trace')
   execFileSync('xcrun',['swiftc','-parse-as-library','-D','AX_TRACE',
     'apps/desktop/mac/SignFlowAX.swift','-o',trace])
@@ -44,11 +44,12 @@ try{
   await page.goto('https://example.invalid/')
   await page.bringToFront()
 
-  async function attempt(field,{before,blocked=false}={}){
-    await field.click()
+  async function attempt(field,{before,blocked=false,address=false,production=false}={}){
+    if(!address)await field.click()
     await delay(400)
-    assert(await field.evaluate(e=>e===document.activeElement))
-    const child=spawn(helper,[String(process.pid),'--context'],{timeout:9000,stdio:['pipe','pipe','inherit']})
+    if(!address)assert(await field.evaluate(e=>e===document.activeElement))
+    const child=spawn(production?helper:trace,[String(process.pid),'--context'],{
+      env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)},timeout:9000,stdio:['pipe','pipe','inherit']})
     child.stdin.on('error',()=>{})
     const exit=once(child,'exit')
     let header=''
@@ -58,14 +59,20 @@ try{
     }
     if(header){
       assert(!blocked,'Protected or read-only field offered')
-      assert(/^Google Chrome - text field(?: - replace \d+ characters)?\t-?\d+,-?\d+,\d+,\d+\n$/.test(header),
-        'Unexpected destination header')
+      const valid=address ? /^Google Chrome - address bar(?: - replace \d+ characters)?\t-?\d+,-?\d+,\d+,\d+\n$/
+        : /^Google Chrome - text field(?: - replace \d+ characters)?\t-?\d+,-?\d+,\d+,\d+\n$/
+      if(address&&!valid.test(header)){
+        child.stdin.end()
+        await exit
+        return {code:1,offered:false}
+      }
+      assert(valid.test(header),'Unexpected destination header')
       if(before)await before()
-      child.stdin.end(Buffer.from('Hello Mac').toString('base64')+'\n')
+      child.stdin.end(Buffer.from(address?'fixture.invalid':'Hello Mac').toString('base64')+'\n')
     }
     const [code,signal]=await exit
     assert.equal(signal,null)
-    const value=await field.evaluate(e=>e.value??e.textContent)
+    const value=address?null:await field.evaluate(e=>e.value??e.textContent)
     return {code,value,offered:!!header}
   }
 
@@ -75,16 +82,19 @@ try{
     const {code,value}=await attempt(field)
     if(code===0){
       assert.equal(value,'Hello Mac')
+      await field.fill('')
+      const shipped=await attempt(field,{production:true})
+      assert.equal(shipped.code,0)
+      assert.equal(shipped.value,'Hello Mac')
       writable.push(selector)
-      console.log('PASS Chrome insertion',selector)
+      console.log('PASS Chrome insertion in trace and shipping builds',selector)
     }else{
-      diagnose()
       assert(!value,'Unverified Chrome edit')
       console.log('UNSUPPORTED Chrome field refused safely',selector,code)
     }
   }
   for(const selector of ['[type=password]','[readonly]','[aria-label="Recipient"]','[aria-label="Verification code"]']){
-    const {code,value,offered}=await attempt(page.locator(selector),{blocked:true})
+    const {code,value,offered}=await attempt(page.locator(selector),{blocked:true,production:true})
     assert(!offered&&code!==0&&!value,'Protected field offered or modified')
     console.log('PASS Chrome refused',selector)
   }
@@ -96,6 +106,20 @@ try{
     }})
     assert(code!==0&&value==='Hello Mac')
     console.log(offered?'PASS Chrome focus change canceled an offered edit':'PASS Chrome refused nonempty editor')
+  }
+  // The browser may consume Meta+L or leave it in the page. Send a test
+  // edit only when the native helper identifies Chrome's actual address bar.
+  const url=page.url()
+  await page.keyboard.press('Meta+L')
+  const address=await attempt(null,{address:true})
+  await delay(250)
+  assert.equal(page.url(),url)
+  if(address.code===0){
+    assert(address.offered)
+    console.log('PASS Chrome address bar AX edit without navigation')
+  }else{
+    diagnose()
+    console.log('UNSUPPORTED Chrome address bar remained on the original page')
   }
 }finally{
   rmSync(temp,{recursive:true,force:true})

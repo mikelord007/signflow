@@ -279,3 +279,14 @@ test('text-only provider and desktop reject incomplete, oversized, ungrounded or
   await assert.rejects(resolver.resolve(input,abort.signal,request,origin))
   assert.equal(calls,0)
 })
+
+test('Flow Dive provides Mac vocabulary only for the Mac client and preserves the signed request',async t=>{
+  const f=fixture(t)
+  const input={text:'Open TextEdit',mode:'command'}
+  for(const platform of ['macOS','Windows','other']){
+    assert.equal((await f.post({input,headers:{'X-SignFlow-Platform':platform}})).status,200)
+    const body=JSON.parse(f.calls.at(-1).body)
+    assert.equal(body.instructions.includes('Notepad for TextEdit'),platform==='macOS')
+    assert.deepEqual(JSON.parse(body.input),input)
+  }
+})

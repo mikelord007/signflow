@@ -35,10 +35,12 @@ import ApplicationServices
             }
         }
         pump { app.isActive && window.isKeyWindow }
+        let settled = Date().addingTimeInterval(0.35)
+        pump { Date() >= settled }
         func invoke(_ label: String, _ id: String? = nil) throws -> String? {
             precondition(window.isKeyWindow && app.isActive)
             let client = Process(), pipe = Pipe()
-            client.executableURL = URL(fileURLWithPath:"dist/mac/SignFlowLocate")
+            client.executableURL = URL(fileURLWithPath:CommandLine.arguments[1])
             client.arguments = [label,"--exclude-pid","1"] + (id.map { ["--invoke",$0] } ?? [])
             client.standardOutput = pipe
             try client.run()

@@ -59,13 +59,14 @@ export default {
       if(!ip)return fail(403,'access')
       const model=req.headers.get('X-SignFlow-Model')
       if(model!==null&&(url.pathname!=='/desktop/session'||!desktopModels.includes(model)))return fail(400,'invalid_request')
+      const mac=url.pathname==='/desktop/dive'&&req.headers.get('X-SignFlow-Platform')==='macOS'
       const input=text?await readText(req,context):undefined
       if(text&&!input)return fail(400,'invalid_request')
       // Forward only validated fields over the internal binding. No camera,
       // caller-controlled API parameters, or provider key ever enter a URL.
       const stub=env.LEDGER.get(env.LEDGER.idFromName('desktop-v1'))
       return await stub.fetch('https://internal'+url.pathname,{
-        method:'POST',...(text?{body:JSON.stringify(input),signal:req.signal}:{}),headers:{client,ip,...(release?{lease:auth.slice(7)}:{}),...(model?{model}:{})}
+        method:'POST',...(text?{body:JSON.stringify(input),signal:req.signal}:{}),headers:{client,ip,...(mac?{platform:'macOS'}:{}),...(release?{lease:auth.slice(7)}:{}),...(model?{model}:{})}
       })
     }catch{return unavailable()}
   }
@@ -129,7 +130,7 @@ export class SigningLedger {
     await this.storage.sync()
     try{
       if(context)return Response.json(await interpretContext(input,this.env.OPENAI_FLOW_DIVE_KEY,req.signal),{headers})
-      const action=await interpret(input,this.env.OPENAI_FLOW_DIVE_KEY)
+      const action=await interpret(input,this.env.OPENAI_FLOW_DIVE_KEY,fetch,req.headers.get('platform')==='macOS')
       return Response.json(action,{headers})
     }catch{return fail(502,'provider')}
   }

@@ -80,14 +80,17 @@ Open selects one to three distinct catalog destinations in order. Separate the b
 Mark points out a named visible control using a circle or arrow. Click requires explicit intent to activate a harmless named control. Click supports only Help, Settings, Preferences, Back, Forward, Next page, Previous page, Zoom in, Zoom out, View, Menu, More options. For other clicks, answer with the limitation. Mark can locate any named control. Give only the likely exact accessible label in control. Omit role nouns like button or link and any leading article. Never supply coordinates. Never click to send, post, purchase, delete, authenticate, grant permissions or perform sensitive changes.
 Draw creates original line art of the requested subject with ordered pen strokes on a 600 by 400 canvas, origin upper left. Use pairs of integer pixels, x from 0 to 600, y from 0 to 400. Each stroke is a continuous polyline, at least two distinct points. Center the composition with margins. Use recognizable proportions, carefully sampled curves and internal details, separate disconnected lines, and repeat the first point to close a contour. Make a clear and accurate line illustration. Use 15 to 40 distinct pen strokes for a complex subject. Plan recognizable parts, illustrate their connections and include mechanical details where appropriate. Keep under 120 strokes and aim below 280 points total.`
 
-export async function interpret(input,key,request=fetch){
+// Keep one wire catalog. The desktop resolves these tokens to fixed local
+// bundles and always shows the native destination in its action labels.
+const macInstructions=instructions.replace('on Windows.',`on macOS. The catalog uses portable identifiers. Use Notepad for TextEdit, File Explorer for Finder, Snipping Tool for Screenshot, and Paint for Preview. Refer to apps by their Mac names in answers. Preview supports markup, not a full paint editor. Do not claim to have performed actions.`)
+export async function interpret(input,key,request=fetch,mac=false){
   if(!validDiveInput(input)||!key)throw Error('invalid_request')
   try{
     const response=await request('https://api.openai.com/v1/responses',{
       method:'POST',redirect:'error',signal:AbortSignal.timeout(45000),
       headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
       body:JSON.stringify({model:'gpt-5.4',store:false,max_output_tokens:5000,
-        instructions,input:JSON.stringify(input),reasoning:{effort:'medium'},
+        instructions:mac?macInstructions:instructions,input:JSON.stringify(input),reasoning:{effort:'medium'},
         text:{format:{type:'json_schema',name:'flow_dive',strict:true,schema}}})
     })
     if(!response.ok)throw Error()
