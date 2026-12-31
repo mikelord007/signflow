@@ -1,5 +1,15 @@
 # Mac handoff • Windows desktop refinements
 
+## Windows changes on `codex/dev-7bd5a276` from `main` at `f5aee4e`
+
+- **Flow Dive** now opens in the Windows editor. See `packages/ui/workspace.tsx`, `flow-dive.tsx` and `windows.css`. The current draft or support form stays mounted but hidden during a visit to Flow Dive. An active preview or take must end before switching into the tab. Command and Search still use the existing Flowbar. On Mac the dialog remains in place. To port the tab, change the renderer condition and layout together and update the dialog expectation in `tests/mac-ui.mjs`.
+- **Window stacking** in `apps/desktop/main.cjs` now lets other Windows apps cover the main editor. The Flowbar, Pip and drawing overlay still float. Mac retains its existing window level. Check focus restoration and Spaces before changing that level.
+- **Windows shortcuts** in Settings now cover dictation, Flow Dive, pending draft insertion and reviewed click confirmation. Dictation retains `shortcut.txt`. The three additional bindings use `action-shortcuts.json` in Electron user data. Escape stays fixed. Recovery and confirmation register only during a pending decision. The typed command shortcut remains reserved. See `guard.cjs`, `shortcuts.cjs`, `main.cjs` and `preload.cjs` for validation, registration and recording.
+- **Bridge for a Mac port** uses optional `actionKeys`, `setActionKey` and `recordShortcut` on the Windows editor. The activation payload from `bar-ready` can include `actionKeys` overrides. The Flowbar, tour and Flow Dive use the current labels. Preserve Mac modifier names, Command+Option+Z recovery and existing permissions when adapting. The wording review rules and native insertion logic are unchanged.
+- **Checks** include `npm test`, `node tests/desktop-design.mjs`, `node tests/tour-ui.mjs` and `node tests/quick-bar.mjs`. After building on the target OS, check switching apps, retained text, conflicting shortcuts, restart persistence and restoring defaults. Desktop browser fixtures simulate the platform bridge.
+
+## Earlier Windows workspace changes
+
 The Windows branch `cloud/signflow-windows-workspace` starts at `01844f7` on `cloud/signflow-ui-redesign` (0.7.0). The Windows renderer uses the existing desktop bridge name and the `.panel.windows` class. Mac UI, permissions, shortcuts, packaging and tests remain with the Mac agent. No preference keys, IPC methods or native shortcut registrations changed.
 
 ## What changed on Windows

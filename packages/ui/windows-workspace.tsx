@@ -1,7 +1,7 @@
-import {useId,useRef,useState,type ReactNode} from 'react'
+import {useEffect,useId,useRef,useState,type ReactNode} from 'react'
 import {Video,Keyboard,MousePointer2,SlidersHorizontal,ShieldCheck,Info,X} from 'lucide-react'
 import {IconButton} from './brand'
-import {recoveryShortcut,signingShortcut} from './platform'
+import {formatShortcut,recoveryShortcut,signingShortcut,type ActionKeys} from './platform'
 
 type Page={label:string,icon?:ReactNode,content:ReactNode}
 
@@ -55,63 +55,82 @@ export function WindowsSwitch({label,value,save}:SwitchProps){
   </label>
 }
 
-function ShortcutEditor({current,save}:{current:string,save:(keys:string)=>Promise<boolean>}){
-  const [editing,edit]=useState(false)
+type SaveAction=(id:keyof ActionKeys,value:string|null)=>Promise<boolean>
+const labels={dive:'Start or finish Flow Dive',recover:'Insert a pending draft',confirm:'Confirm a Flow Dive click'}
+function ShortcutEditor({current,save,action,edit,editing}:{
+  current:string,save:(keys:string)=>Promise<boolean>,action?:keyof ActionKeys,
+  edit:(open:boolean)=>void,editing:boolean
+}){
   const [keys,setKeys]=useState('')
   const [busy,setBusy]=useState(false)
   const change=useRef<HTMLButtonElement>(null)
   const input=useRef<HTMLInputElement>(null)
+  useEffect(()=>{
+    if(editing)return window.platform?.recordShortcut?.(setKeys)
+  },[editing])
+  const id=action?'winKeys-'+action:'winKeys'
+  const label=action?labels[action]:'Start or finish signing'
   function finish(){
     edit(false)
     requestAnimationFrame(()=>change.current?.focus())
   }
   async function apply(value:string){
+    if(busy)return
     setBusy(true)
     try{if(await save(value))finish()}finally{setBusy(false)}
   }
-  return editing?<form className="winKeyEdit" onSubmit={e=>{e.preventDefault();void apply(keys)}}
-    onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();if(!busy)finish()}}}>
-    <label htmlFor="winKeys">Global shortcut</label>
-    <p id="winKeyHelp">Use Ctrl + Shift or Ctrl + Alt with a letter, number, Space or F1–F12.</p>
-    <input id="winKeys" ref={input} value={keys} maxLength={34} aria-describedby="winKeyHelp"
-      placeholder="Ctrl + Shift + K" disabled={busy} onChange={e=>setKeys(e.target.value)}
-      onKeyDown={e=>{
-        if(!e.ctrlKey||!(e.shiftKey||e.altKey)||e.metaKey)return
-        // Shift turns the number row into punctuation on US keyboards.
-        const key=/^Digit[0-9]$/.test(e.code)?e.code.slice(-1):e.key===' '?'Space':e.key.toUpperCase()
-        if(!/^(?:[A-Z0-9]|Space|F[1-9]|F1[0-2])$/.test(key))return
-        e.preventDefault()
-        setKeys(['Ctrl',e.shiftKey&&'Shift',e.altKey&&'Alt',key].filter(Boolean).join('+'))
-      }}/>
-    <div className="row">
-      <button className="primary" disabled={busy||!keys.trim()}>Save</button>
-      <button type="button" disabled={busy} onClick={finish}>Cancel</button>
-      <button type="button" className="link" disabled={busy} onClick={()=>void apply('Double Caps Lock')}>Restore double Caps Lock</button>
-    </div>
-  </form>:<div className="winKeyRow">
-    <kbd>{current==='Double Caps Lock'?'Caps Lock × 2':current||'Unavailable'}</kbd>
-    <button ref={change} onClick={()=>{
-      setKeys(current==='Double Caps Lock'?'':current)
-      edit(true)
-      requestAnimationFrame(()=>input.current?.select())
-    }}>Change shortcut</button>
-  </div>
+  return <section className="winShortcut" aria-label={label}>
+    <h3>{label}</h3>
+    {editing?<form className="winKeyEdit" onSubmit={e=>{e.preventDefault();void apply(keys)}}
+      onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();if(!busy)finish()}}}>
+      <label htmlFor={id}>{action?'New shortcut':'Global shortcut'}</label>
+      <p id={id+'-help'}>Press or type {action?'Ctrl + Shift, Ctrl + Alt or Alt + Shift':'Ctrl + Shift or Ctrl + Alt'} with a letter, number, Space{action?', Enter':''} or F1–F12.</p>
+      <input id={id} aria-label={action?label+' shortcut':undefined} ref={input} value={keys} maxLength={34} aria-describedby={id+'-help'}
+        placeholder="Ctrl + Shift + K" disabled={busy} onChange={e=>setKeys(e.target.value)}
+        onKeyDown={e=>{
+          if(e.metaKey||!(e.ctrlKey&&(e.shiftKey||e.altKey)||action&&e.shiftKey&&e.altKey))return
+          const key=/^Digit[0-9]$/.test(e.code)?e.code.slice(-1):e.key===' '?'Space':e.key==='Enter'?'Enter':e.key.toUpperCase()
+          if(!/^(?:[A-Z0-9]|Space|F[1-9]|F1[0-2])$/.test(key)&&!(action&&key==='Enter'))return
+          e.preventDefault()
+          setKeys([e.ctrlKey&&'Ctrl',e.shiftKey&&'Shift',e.altKey&&'Alt',key].filter(Boolean).join('+'))
+        }}/>
+      <div className="row">
+        <button className="primary" disabled={busy||!keys.trim()}>Save</button>
+        <button type="button" disabled={busy} onClick={finish}>Cancel</button>
+        <button type="button" className="link" disabled={busy} onClick={()=>void apply(action?'':'Double Caps Lock')}>
+          {action?'Restore default':'Restore double Caps Lock'}</button>
+      </div>
+    </form>:<div className="winKeyRow">
+      <kbd>{current==='Double Caps Lock'?'Caps Lock × 2':action?formatShortcut(current):current||'Unavailable'}</kbd>
+      <button ref={change} aria-label={action?'Change shortcut for '+label:undefined} onClick={()=>{
+        setKeys(current==='Double Caps Lock'?'':current)
+        edit(true)
+        requestAnimationFrame(()=>input.current?.select())
+      }}>Change shortcut</button>
+    </div>}
+  </section>
 }
 
 type Sections={
   change:()=>void, current:string, save?:(keys:string)=>Promise<boolean>,
+  actions?:ActionKeys, saveAction:SaveAction,
   camera:ReactNode,automatic:ReactNode,mascot:ReactNode,display:ReactNode,privacy:ReactNode
 }
-export function WindowsSettings({change,current,save,camera,automatic,mascot,display,privacy}:Sections){
-  return <WindowsTabs name="Settings categories" change={change} pages={[
+export function WindowsSettings({change,current,save,actions,saveAction,camera,automatic,mascot,display,privacy}:Sections){
+  const [editing,edit]=useState<'signing'|keyof ActionKeys>()
+  const editor=(id:NonNullable<typeof editing>)=>({
+    editing:editing===id,edit:(open:boolean)=>{if(open)change();edit(open?id:undefined)}
+  })
+  return <WindowsTabs name="Settings categories" change={()=>{edit(undefined);change()}} pages={[
     {label:'Camera',icon:<Video/>,content:camera},
     {label:'Shortcuts',icon:<Keyboard/>,content:<>
-      <h3>Start or finish signing</h3>
-      {save?<ShortcutEditor current={current} save={save}/>:<kbd>{current||'Unavailable'}</kbd>}
+      {save?<ShortcutEditor current={current} save={save} {...editor('signing')}/>:<kbd>{current||'Unavailable'}</kbd>}
       {current==='Double Caps Lock'&&<p>Also works with <kbd>{signingShortcut('Windows')}</kbd></p>}
       {automatic}
+      {actions?(Object.keys(labels) as (keyof ActionKeys)[]).map(id=>
+        <ShortcutEditor key={id} current={actions[id]} action={id} {...editor(id)} save={value=>saveAction(id,value||null)}/>):
+        <div className="winKeyRow">Insert a pending draft <kbd>{recoveryShortcut('Windows')}</kbd></div>}
       <div className="winKeyRow">Cancel signing <kbd>Esc</kbd></div>
-      <div className="winKeyRow">Insert a pending draft <kbd>{recoveryShortcut('Windows')}</kbd></div>
     </>},
     {label:'Flow Dive',icon:<MousePointer2/>,content:<>
       <h3>Flow Dive</h3>

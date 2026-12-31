@@ -19,7 +19,7 @@ import {AvatarReader} from './avatar'
 import {WritingTools} from './writing'
 import {FlowDive} from './flow-dive'
 import {SupportForm} from './form'
-import {recoveryShortcut,signingShortcut,type Platform} from './platform'
+import {recoveryShortcut,signingShortcut,type Platform,type ActionKeys} from './platform'
 import {MacAccess} from './mac-permissions'
 
 const mailbox=[
@@ -151,6 +151,7 @@ function SigningModel({app}:{app:Platform}){
 
 function Settings({app,current,update,close,pending,saved}:{app:Platform,current:string,update:(v:string)=>void,close:()=>void}&SetupNotice){
   const [keys,setKeys]=useState('')
+  const [actions,setActions]=useState<ActionKeys>()
   const [automatic,setAuto]=useState<boolean>()
   const [preview,setPreview]=useState<boolean>()
   const [mascot,setMascot]=useState<boolean>()
@@ -162,6 +163,7 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
   async function showSettings(){
     notify('')
     sheet.current?.showModal()
+    void app.actionKeys?.().then(setActions).catch(()=>notify('Couldn’t read your shortcuts.'))
     if(app.diveMascot)void app.diveMascot().then(setMascot).catch(()=>notify('Couldn’t read the mascot setting.'))
     if(app.preview){
       setPreview(undefined)
@@ -239,7 +241,13 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
     return <dialog ref={sheet} className="settingsSheet winSettings" aria-labelledby="settingsTitle" onClose={close}>
       <div className="sectionTitle"><h2 id="settingsTitle">Settings &amp; privacy</h2>
         <IconButton label="Close settings" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
-      <WindowsSettings change={()=>notify('')} current={current} save={app.shortcut?async value=>{
+      <WindowsSettings change={()=>notify('')} current={current} actions={actions} saveAction={async(id,value)=>{
+        try{
+          const updated=await app.setActionKey?.(id,value)
+          if(!updated){notify('Unavailable. Try another shortcut.');return false}
+          setActions(updated);notify('Saved.');return true
+        }catch{notify('Couldn’t save your shortcut. Try again.');return false}
+      }} save={app.shortcut?async value=>{
         try{return await save(value)}
         catch{notify('Couldn’t save your shortcut. Try again.');return false}
       }:undefined} camera={<>
@@ -368,12 +376,26 @@ export function Workspace(){
     warn('');open(true)
   }
   const tourButton=<button className="link tourButton" onClick={launchTour}>{app&&<BookOpen/>}Quick tour</button>
-  const navigation=app&&<div className="tabs"><button aria-pressed={!form} onClick={()=>setForm(false)}><FileText/>Dictation</button>
-        {app.diveStart&&<button className="openDive" aria-haspopup="dialog" onClick={()=>setDive(true)}><MousePointer2/>Flow Dive</button>}
-        <button aria-pressed={form} onClick={()=>setForm(true)}><ClipboardList/>Support form</button></div>
+  const windows=app?.name==='Windows'
+  const inlineDive=windows&&dive
+  function openDive(){
+    if(windows&&document.querySelector('.capture[data-active=true], .phoneWriter.isActive')){
+      warn('Close the preview or finish your take before opening Flow Dive.')
+      return
+    }
+    warn('');setDive(true)
+  }
+  function showEditor(isForm:boolean){
+    warn('');setDive(false);setForm(isForm)
+  }
+  const navigation=app&&<div className="tabs"><button aria-pressed={!inlineDive&&!form} onClick={()=>showEditor(false)}><FileText/>Dictation</button>
+        {app.diveStart&&<button className="openDive" aria-haspopup={windows?undefined:'dialog'} aria-pressed={windows?dive:undefined} onClick={openDive}><MousePointer2/>Flow Dive</button>}
+        <button aria-pressed={!inlineDive&&form} onClick={()=>showEditor(true)}><ClipboardList/>Support form</button></div>
+  const editor=form?<FormSession key={String(live)+reset} app={app} live={live&&!pendingRestart}/>:
+    <Session key={String(compare)+live+reset} {...{app,compare,shortcut,take}} live={live&&!pendingRestart}/>
   return <div id="workspace" className={'workspace '+(app?'panel '+app.name.toLowerCase():'demo')}>
     {app?<><header className="panelHeader"><Brand/>{app.name==='Windows'&&navigation}<span className="row">{tourButton}<IconButton label="Settings & privacy" onClick={()=>setSettings(true)}><SettingsIcon/></IconButton></span></header>
-      {dive&&<FlowDive app={app} pending={pendingRestart} close={()=>setDive(false)}/>}
+      {dive&&<FlowDive app={app} settingsOpen={settings} pending={pendingRestart} close={()=>setDive(false)}/>}
       {settings&&<Settings app={app} current={shortcut} update={update} close={()=>setSettings(false)} pending={pendingRestart} saved={setPendingRestart}/>}
       {app.liveSetup&&!tour&&(!enabled||pendingRestart)&&<div className="setupPrompt">
         <span>{pendingRestart?'Restart needed':'Live signing is off'}</span>
@@ -394,10 +416,9 @@ export function Workspace(){
       </div>
     </div>}
     {warning&&<p role="status" className="notice">{warning}</p>}
-    {form?<FormSession key={String(live)+reset} app={app} live={live&&!pendingRestart}/>:
-      <Session key={String(compare)+live+reset} {...{app,compare,shortcut,take}} live={live&&!pendingRestart}/>}
+    {windows?<div className="winEditorPage" hidden={inlineDive}>{editor}</div>:editor}
     {tour&&<Tour shortcut={shortcut} close={()=>{open(false);window.dispatchEvent(new Event('signflow:allowance'))}}
-      acceptDraft={live&&!form?s=>take.current?.(s)??false:undefined}/>}
+      acceptDraft={live&&!form&&!inlineDive?s=>take.current?.(s)??false:undefined}/>}
   </div>
 }
 

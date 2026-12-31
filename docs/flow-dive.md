@@ -4,6 +4,8 @@ Flow Dive turns a signed instruction into a tool request using OpenAI GPT-5.4. T
 
 ## Try it
 
+In the Windows editor, **Flow Dive** opens beside **Dictation** and **Support form** as a tab. Finish signing or close your preview before switching. Select the previous tab to get back to your draft or form. Opening the tab alone leaves the camera off. The shortcuts below are defaults. Change them in **Settings & privacy → Shortcuts**.
+
 1. Open SignFlow and finish the tour. Click Pip, the floating butterfly, or use **Ctrl + Alt + Space**. You can also select **Flow Dive → Sign a command** in the editor. The app needs live signing and camera shortcuts enabled.
 2. Wait for **Sign now**, then sign. Click Pip again, use ✓ or repeat the shortcut to finish. The camera stops. Escape cancels. A submitted model request can still count toward the allowance.
 3. Read the caption beside Pip. A simple app launch can happen immediately. For a click, search, uncertain translation or follow-up using recent context, review the proposed action in the bar. Choose **Run** or cancel. Editing the instruction requires a new model request and a fresh review.

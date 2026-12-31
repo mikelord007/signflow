@@ -35,7 +35,7 @@ async function fixture(){
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-function install({scope,dive,typed,holdPlanAt,holdRun,runResult,preview,autoFrame,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
+function install({actionKeys,scope,dive,typed,holdPlanAt,holdRun,runResult,preview,autoFrame,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
   if(panel)window.platform={localLive}
   window.focusedField=label
   let captured=''
@@ -76,7 +76,7 @@ function install({scope,dive,typed,holdPlanAt,holdRun,runResult,preview,autoFram
   }
   const planSizes=new Map()
   window.quickBar={
-    localLive,sounds:async()=>sounds,ready:async()=>({scope,dive,typed,label:holdTarget?'':label,autoStart,dismissSeconds,preview,autoFrame}),resize:window.fit,
+    localLive,sounds:async()=>sounds,ready:async()=>({actionKeys,scope,dive,typed,label:holdTarget?'':label,autoStart,dismissSeconds,preview,autoFrame}),resize:window.fit,
     onConfirmClick:callback=>{window.confirmButton=callback;return ()=>{delete window.confirmButton}},
     divePlan:async value=>{
       const seq=calls.plans.push(value)
@@ -501,10 +501,11 @@ async function diveChecks(){
   await page.waitForFunction(()=>calls.close===1)
   await check(['Choose settings'])
 
-  await start()
+  await start({actionKeys:{confirm:'Ctrl+Alt+H'}})
   await click(finishDive)
   await receive('Choose settings')
   await button('Run').waitFor()
+  await page.getByText('Choose Run or press Ctrl + Alt + H.').waitFor()
   assert.equal(await instruction().count(),0)
   await page.waitForFunction(()=>!!window.confirmButton)
   await page.evaluate(()=>{window.confirmButton();window.confirmButton()})
@@ -1015,6 +1016,9 @@ try{
   await page.evaluate(()=>window.retarget())
   await page.waitForFunction(()=>calls.close===1)
   assert.deepEqual((await calls()).recover,[text])
+
+  await reviewPrompt({actionKeys:{recover:'Ctrl+Shift+P'}})
+  await page.getByText('Ctrl + Shift + P',{exact:true}).waitFor()
 
   // No initial destination: start immediately and arm a fresh user gesture
   // only after the translation is visible. A repeat must not discard edits.

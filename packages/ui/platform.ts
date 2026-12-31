@@ -19,6 +19,8 @@ export type MacPermissions=(action?:'accessibility'|'camera'|'open-camera'|'open
 export function signingShortcut(name:DesktopName){
   return name==='macOS'?'Command + Shift + Space':'Ctrl + Shift + Space'
 }
+export type ActionKeys={dive:string,recover:string,confirm:string}
+export const formatShortcut=(keys:string)=>keys.replaceAll('+',' + ')
 export function recoveryShortcut(name?:DesktopName){
   return name==='macOS'?'Command + Option + Z':'Alt + Shift + Z'
 }
@@ -27,6 +29,9 @@ export type Platform=ScreenBridge & {
   diveStart?:(mode:DiveMode)=>Promise<boolean>,
   diveMascot?:(value?:boolean)=>Promise<boolean>,
   diveKey?:()=>Promise<boolean>,
+  recordShortcut?:(callback:(key:string)=>void)=>()=>void,
+  actionKeys?:()=>Promise<ActionKeys>,
+  setActionKey?:(id:keyof ActionKeys,value:string|null)=>Promise<ActionKeys|false>,
   autoSign?:(value?:boolean)=>Promise<boolean>,
   preview?:(enabled?:boolean)=>Promise<boolean>,
   autoFrame?:(enabled?:boolean)=>Promise<boolean>,
@@ -53,7 +58,7 @@ type QuickBarBridge=TextBridge & {
   divePhase?:(value:string)=>void
   divePlan:(text:string)=>Promise<DivePlan|{message:string}|null>
   diveRun:(id:string)=>Promise<{count:number,error?:string}>
-  ready:()=>Promise<{scope?:Scope,dive?:DiveMode,typed?:boolean,label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off',autoFrame?:boolean}>
+  ready:()=>Promise<{actionKeys?:Partial<ActionKeys>,scope?:Scope,dive?:DiveMode,typed?:boolean,label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off',autoFrame?:boolean}>
   preview:(action:'hide')=>Promise<boolean>
   dismiss:()=>Promise<boolean>
   sounds:()=>Promise<boolean>

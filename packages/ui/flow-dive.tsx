@@ -2,37 +2,43 @@ import {Pip} from './pip'
 import {useEffect,useRef,useState} from 'react'
 import {ArrowUpRight,Check,Search,Video,X} from 'lucide-react'
 import {IconButton} from './brand'
-import type {DiveMode,Platform} from './platform'
+import {formatShortcut,type DiveMode,type Platform} from './platform'
 
-export function FlowDive({app,pending,close}:{app:Platform,pending:string,close:()=>void}){
+export function FlowDive({app,pending,settingsOpen,close}:{app:Platform,pending:string,settingsOpen:boolean,close:()=>void}){
   const sheet=useRef<HTMLDialogElement>(null)
   const [mode,select]=useState<DiveMode>('command')
-  const [shortcut,key]=useState(false)
+  const [shortcut,key]=useState('')
+  const windows=app.name==='Windows'
   const [automatic,enable]=useState<boolean>()
   const [working,busy]=useState(false)
   const [error,warn]=useState('')
   useEffect(()=>{
+    if(settingsOpen)return
     sheet.current?.showModal()
-    void app.diveKey?.().then(key).catch(()=>{})
-    void app.autoSign?.().then(enable).catch(()=>enable(false))
-  },[])
+    let stale=false
+    void Promise.all([app.diveKey?.(),app.actionKeys?.()]).then(([available,keys])=>{
+      if(!stale)key(!available?'':windows?formatShortcut(keys?.dive||'Ctrl+Alt+Space'):'Control + Option + Space')
+    }).catch(()=>key(''))
+    void app.autoSign?.().then(value=>{if(!stale)enable(value)}).catch(()=>enable(false))
+    return ()=>{stale=true}
+  },[settingsOpen])
   const blocked=pending?'Restart SignFlow to apply your changes.':!app.localLive?
     'Enable live signing in Settings & privacy to use Flow Dive.':automatic===false?app.name==='Windows'?
     'In Settings → Shortcuts, turn on “Start the camera with the shortcut”.':
     'In Settings & privacy, enable “Start live signing with the shortcut” to use Flow Dive.':''
   async function start(){
     if(working||blocked||!automatic)return
-    busy(true)
+    busy(true);warn('')
     try{
       if(await app.diveStart!(mode)){sheet.current?.close();return}
       warn('Finish the current take or close the camera preview, then try again.')
     }catch{warn('Couldn’t open Flow Dive. Try again.')}
-    busy(false)
+    finally{busy(false)}
   }
   const command=mode==='command'
-  return <dialog ref={sheet} className="settingsSheet diveSheet" aria-labelledby="diveTitle" onClose={close}>
+  const content=<>
     <div className="sectionTitle"><h2 id="diveTitle"><Pip/>Flow Dive</h2>
-      <IconButton label="Close Flow Dive" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
+      {!windows&&<IconButton label="Close Flow Dive" onClick={()=>sheet.current?.close()}><X/></IconButton>}</div>
     <p className="diveIntro">Ask Pip to do something on your computer.</p>
     <div className="diveChoices" role="group" aria-label="What would you like to do?">
       <button aria-pressed={command} disabled={working} onClick={()=>select('command')}><ArrowUpRight/>Command</button>
@@ -50,7 +56,7 @@ export function FlowDive({app,pending,close}:{app:Platform,pending:string,close:
       {blocked?<p role="status">{blocked}</p>:<>
         <button className="primary" disabled={working||!automatic} onClick={start}><Video/>
           {working?'Starting…':command?'Sign a command':'Sign a search'}</button>
-        {command&&shortcut&&<p className="diveKey">Start or finish with <kbd>{app.name==='macOS'?'Control + Option + Space':'Ctrl + Alt + Space'}</kbd></p>}
+        {command&&shortcut&&<p className="diveKey">Start or finish with <kbd>{shortcut}</kbd></p>}
         {error&&<p role="alert">{error}</p>}
       </>}
     </div>
@@ -66,5 +72,7 @@ export function FlowDive({app,pending,close}:{app:Platform,pending:string,close:
       <p>On the Flowbar, choose <Check aria-label="the check mark"/> to finish or press <kbd>Esc</kbd> to cancel.</p>
     </details>}
     <small>Sign-Speak receives video. OpenAI receives your request and recent destination through Cloudflare. Your screen stays private.</small>
-  </dialog>
+  </>
+  return windows?<section className="diveSheet winDive" aria-labelledby="diveTitle">{content}</section>:
+    <dialog ref={sheet} className="settingsSheet diveSheet" aria-labelledby="diveTitle" onClose={close}>{content}</dialog>
 }

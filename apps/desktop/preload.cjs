@@ -61,6 +61,19 @@ if(process.argv.includes('--signflow-ink')){
   diveStart: mode => invoke('dive-start',mode),
   diveMascot: enabled => invoke('dive-mascot',enabled),
   diveKey: () => invoke('dive-key'),
+  ...(process.platform==='win32'?{
+    recordShortcut(callback){
+      const handler=(_,key)=>callback(key)
+      ipcRenderer.on('signflow:recorded',handler)
+      void invoke('record-shortcut',true)
+      return ()=>{
+        ipcRenderer.removeListener('signflow:recorded',handler)
+        void invoke('record-shortcut',false)
+      }
+    },
+    actionKeys: () => invoke('action-keys'),
+    setActionKey: (id,value) => invoke('action-keys',{id,value})
+  }:{}),
   autoSign: value => invoke('auto-sign',value),
   preview: enabled => invoke('preview',enabled),
   autoFrame: enabled => invoke('auto-frame',enabled),

@@ -7,7 +7,7 @@ import {ReviewPanel,useReview} from './review'
 import {AvatarReader} from './avatar'
 import {Lesson} from './lessons'
 import {MacAccess} from './mac-permissions'
-import {recoveryShortcut,signingShortcut} from './platform'
+import {formatShortcut,recoveryShortcut,signingShortcut} from './platform'
 
 const seen='signflow:tour:1'
 export function firstVisit(){
@@ -73,6 +73,8 @@ function PracticeBar({done,complete}:{done:boolean,complete:()=>void}){
 }
 function InsertExample({shortcut,done,complete}:{shortcut:string,done:boolean,complete:()=>void}){
   const app=window.platform
+  const [recover,setRecover]=useState(recoveryShortcut(app?.name))
+  useEffect(()=>{void app?.actionKeys?.().then(keys=>setRecover(formatShortcut(keys.recover))).catch(()=>{})},[app])
   return <div className="insertExample">
     {app&&<p className="shortcutGuide">{shortcut?
       <>{shortcut==='Double Caps Lock'?<>Double-tap <kbd>Caps Lock</kbd> or press <kbd>{signingShortcut(app.name)}</kbd></>:<>Press <kbd>{shortcut}</kbd></>}.</>:
@@ -84,7 +86,7 @@ function InsertExample({shortcut,done,complete}:{shortcut:string,done:boolean,co
         <button className="primary" disabled={done} onClick={complete}>{done?<><Check/>Inserted once</>:'Insert sample'}</button>}
     </div>
     <p className="tourTip">{app?
-      <>When connected, the shortcut starts your camera immediately unless you turn it off in <b>Settings &amp; privacy</b>. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Cancel with × or Escape. If you signed without a field, click one after translation and press <kbd>{recoveryShortcut(app.name)}</kbd>.</>:
+      <>When connected, the shortcut starts your camera immediately unless you turn it off in <b>Settings &amp; privacy</b>. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Cancel with × or Escape. If you signed without a field, click one after translation and press <kbd>{recover}</kbd>.</>:
       'To write in your own apps, use SignFlow for Windows.'}</p>
   </div>
 }

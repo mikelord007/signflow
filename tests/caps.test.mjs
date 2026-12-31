@@ -126,3 +126,47 @@ test('the field helper handles errors on the process and both pipes',()=>{
   assert.deepEqual(errors,['spawn ENOENT','read ENOTCONN','write EPIPE'])
   reader.close()
 })
+
+test('action remaps survive restart, avoid collisions, and do not keep temporary keys registered',async t=>{
+  const fs=await import('node:fs')
+  fs.mkdirSync('.work',{recursive:true})
+  const profile=fs.mkdtempSync('.work/actions-')
+  t.after(()=>fs.rmSync(profile,{recursive:true,force:true}))
+  const keys=new Map()
+  const system={
+    register(key,callback){
+      if(keys.has(key)||key==='Ctrl+Shift+J')return false
+      keys.set(key,callback)
+      return true
+    },
+    unregister:key=>keys.delete(key)
+  }
+  let count=0
+  function open(){
+    const manager=shortcuts.createActionKeys(system,profile,()=>count++,'Ctrl+Shift+Alt+Space')
+    manager.start()
+    return manager
+  }
+  const first=open()
+  const old=keys.get('Ctrl+Alt+Space')
+  for(const conflict of ['Ctrl+Shift+J','Ctrl+Shift+Space','Ctrl+Alt+Shift+Space','Alt+Shift+Z','Ctrl+Alt+Enter','Escape','Double Caps Lock','Ctrl+K','Ctrl+Alt+R']){
+    assert.equal(first.change('dive',conflict,'Ctrl+Alt+R'),false)
+    assert.equal(keys.get('Ctrl+Alt+Space'),old)
+  }
+  assert(first.change('dive','alt+ctrl+G'))
+  assert(!keys.has('Ctrl+Alt+Space'))
+  old()
+  assert.equal(count,0)
+  keys.get('Ctrl+Alt+G')()
+  assert.equal(count,1)
+  assert(first.change('confirm','shift+alt+enter'))
+  assert(first.change('recover','Ctrl+Shift+P'))
+  assert.deepEqual([...keys.keys()],['Ctrl+Alt+G'])
+  keys.clear()
+  const next=open()
+  assert.deepEqual(next.keys,{dive:'Ctrl+Alt+G',recover:'Ctrl+Shift+P',confirm:'Alt+Shift+Enter'})
+  assert(keys.has('Ctrl+Alt+G'))
+  for(const id of ['confirm','recover','dive'])assert(next.change(id,null))
+  assert.deepEqual(next.overrides,{})
+  assert.deepEqual([...keys.keys()],['Ctrl+Alt+Space'])
+})

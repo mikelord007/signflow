@@ -33,6 +33,19 @@ Canceling also plays the lower tick. To mute all three cues, clear **Play sounds
 - Right-click the bar and choose **Open editor** to stop quick signing and use the editor. The compact controls respond to the pointer without taking keyboard focus from the current field. Review and Copy can take focus.
 - If you finished without a field, leave the translation open. Click the intended text box and press **Alt+Shift+Z**. SignFlow checks the new field and attempts a single insertion. Use **Copy text** if the shortcut is taken or the field can’t be verified. Closing the bar manually discards the pending text. An offline installation can use the editor. Connected Windows builds need no login or access code.
 
+### Custom shortcuts in the Windows 0.7.0 editor
+
+Open **Settings & privacy → Shortcuts**. Choose **Change shortcut** beside an action, press or type a combination, then choose **Save**. You can cancel with Escape or restore that action’s default. If the combination is unavailable, the previous shortcut stays active. The examples in this guide use the defaults.
+
+| Action | Default |
+| --- | --- |
+| Start or finish dictation | Double Caps Lock or Ctrl+Shift+Space |
+| Start or finish Flow Dive | Ctrl+Alt+Space |
+| Insert a pending draft into the focused field | Alt+Shift+Z |
+| Confirm a highlighted Flow Dive click | Ctrl+Alt+Enter |
+
+Choosing a custom dictation shortcut replaces both default triggers. Restore double Caps Lock to bring them back. Escape stays available to cancel signing. Recovery and click confirmation work only while SignFlow is waiting for the corresponding decision.
+
 ### Returning to a chat tab
 
 With context off, you can switch tabs while the bar is green. Click the composer again and place the caret or select the text to replace. Finish with the shortcut or ✓. The app checks that destination again before making one edit. Moving to another field after Finish can prevent insertion.

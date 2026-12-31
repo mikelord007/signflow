@@ -1194,3 +1194,46 @@ test('A reviewed click rechecks its original native identity exactly once and ne
   assert.deepEqual(launched,[])
   close(win)
 })
+
+test('Windows editor uses normal window stacking while only overlays float',async t=>{
+  const {panel,open,close}=fixture(t)
+  assert.equal(panel.alwaysOnTop,false)
+  const {win,ready}=open()
+  win.emit('ready-to-show')
+  await ready
+  assert.equal(win.alwaysOnTop,true)
+  close(win)
+})
+
+test('custom recovery is advertised on activation and only registered for pending drafts',async t=>{
+  const {panel,invoke,open,keys,close}=fixture(t)
+  panel.focused=true
+  const key='Ctrl+Shift+F8'
+  const change=value=>invoke(panel,'action-keys',{id:'recover',value})
+  assert.equal(await change('Ctrl+Alt+Space'),false)
+  assert.equal((await change(key)).recover,key)
+  assert(!keys.has(key))
+  panel.blur()
+  const {win,ready}=open()
+  win.emit('ready-to-show')
+  assert.deepEqual((await ready).actionKeys,{recover:key})
+  assert.equal(await change('Ctrl+Shift+F9'),false)
+  await invoke(win,'bar-resize',{width:356,height:200})
+  assert(await invoke(win,'bar-pending',true))
+  assert(keys.has(key)&&!keys.has(destinationKey))
+  close(win)
+  assert(!keys.has(key))
+})
+
+test('recording a Windows shortcut never starts a live command in the focused editor',async t=>{
+  const {panel,invoke,keys,events,windows}=fixture(t,()=>assert.fail('Unexpected live request'))
+  panel.visible=panel.focused=true
+  const windowsBefore=windows.length
+  await invoke(panel,'record-shortcut',true)
+  assert(await invoke(panel,'action-keys',{id:'dive',value:'Ctrl+Alt+J'}))
+  keys.get('Ctrl+Alt+J')()
+  assert.equal(events.at(-1),'signflow:recorded')
+  assert.equal(windows.length,windowsBefore)
+  assert.equal(await invoke(panel,'action-keys',{id:'recover',value:'Ctrl+Alt+J'}),false)
+  await invoke(panel,'record-shortcut',false)
+})

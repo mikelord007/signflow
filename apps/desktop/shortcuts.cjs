@@ -25,7 +25,7 @@ function createShortcuts(globalShortcut, trigger, label, launch = spawn) {
     if (next) {
       try {
         if (!globalShortcut.register(next, () => {
-          if (!closed && accelerator === next) trigger()
+          if (!closed && accelerator === next) trigger(next)
         })) return false
       } catch { return false }
     }
@@ -68,7 +68,7 @@ function createShortcuts(globalShortcut, trigger, label, launch = spawn) {
           clearTimeout(timer)
           caps = child
           resolve(true)
-        } else if (line === 'tap' && caps === child) trigger()
+        } else if (line === 'tap' && caps === child) trigger(doubleCaps)
       })
     })
   }
@@ -105,4 +105,49 @@ function createShortcuts(globalShortcut, trigger, label, launch = spawn) {
   }
   return {register, current, close}
 }
-module.exports = {createShortcuts, helperLines}
+
+// Only Flow Dive is global while idle. Recovery and confirmation are claimed
+// by the relevant Flowbar for the lifetime of a single pending decision.
+const actionDefaults={dive:'Ctrl+Alt+Space',recover:'Alt+Shift+Z',confirm:'Ctrl+Alt+Enter'}
+const actionName=value=>shortcutName(value,false,true)
+function createActionKeys(globalShortcut,profile,runDive,typedKey){
+  const {readFileSync,writeFileSync}=require('node:fs')
+  const file=path.join(profile,'action-shortcuts.json')
+  const actions=Object.keys(actionDefaults)
+  let keys={...actionDefaults},registered=false
+  const allowed=key=>key&&key!=='Ctrl+Shift+Space'&&key!==typedKey
+  try{
+    const data=JSON.parse(readFileSync(file,'utf8'))
+    const saved=Object.fromEntries(actions.map(id=>[id,actionName(data[id])]))
+    if(Object.values(saved).every(allowed)&&new Set(Object.values(saved)).size===actions.length)keys=saved
+  }catch{ /* New or unreadable profile. */ }
+  function claim(key){
+    try{return globalShortcut.register(key,()=>{if(registered&&key===keys.dive)runDive()})}
+    catch{return false}
+  }
+  function change(id,value,signing){
+    if(!actions.includes(id))return false
+    const next=value===null?actionDefaults[id]:actionName(value)
+    if(!allowed(next)||next===signing||actions.some(other=>other!==id&&keys[other]===next))return false
+    if(id==='dive'&&next===keys.dive&&registered)return true
+    // Claim the replacement first. Never drop a working binding on conflict.
+    if(!claim(next))return false
+    const updated={...keys,[id]:next}
+    try{writeFileSync(file,JSON.stringify(updated))}
+    catch{globalShortcut.unregister(next);return false}
+    if(id==='dive'){
+      if(registered)globalShortcut.unregister(keys.dive)
+      registered=true
+    }else globalShortcut.unregister(next)
+    keys=updated
+    return true
+  }
+  return {
+    start(){registered=claim(keys.dive)},
+    get registered(){return registered},
+    get keys(){return {...keys}},
+    get overrides(){return Object.fromEntries(actions.filter(id=>keys[id]!==actionDefaults[id]).map(id=>[id,keys[id]]))},
+    change
+  }
+}
+module.exports = {createShortcuts, createActionKeys, helperLines}

@@ -4,7 +4,7 @@ const { spawn } = require('node:child_process')
 const { readFileSync, writeFileSync } = require('node:fs')
 const path = require('node:path')
 const { shortcutName, safeText, doubleCaps, parseTarget, barBounds, canDock, dockPanel } = require('./guard.cjs')
-const { createShortcuts, helperLines } = require('./shortcuts.cjs')
+const { createShortcuts, createActionKeys, helperLines } = require('./shortcuts.cjs')
 
 const mac = process.platform === 'darwin' ? require('./mac.cjs') : null
 const page = 'app://signflow/index.html'
@@ -172,11 +172,11 @@ function barEvent(event,item=bar) {
 }
 // During review only an explicit hotkey authorizes a fresh snapshot. Start
 // the helper at the key event, before requesting the edited draft via IPC.
-const destinationKey=mac?'Command+Alt+Z':'Alt+Shift+Z'
+const destinationKey=()=>mac?'Command+Alt+Z':actionKeys.keys.recover
 function disarm(item) {
   if (!item.hotkey) return
   item.hotkey=undefined
-  globalShortcut.unregister(destinationKey)
+  globalShortcut.unregister(destinationKey())
 }
 // Keep the unsent draft in its existing renderer for a bounded recovery
 // window. Only an explicit destination shortcut can initiate insertion.
@@ -216,7 +216,7 @@ function pending(item,enabled) {
     item.win.webContents.send('signflow:destination')
   }
   try {
-    if (!globalShortcut.register(destinationKey,trigger)) return false
+    if (!globalShortcut.register(destinationKey(),trigger)) return false
   } catch { return false }
   item.hotkey=trigger
   return true
@@ -333,7 +333,7 @@ function syncMascot(){
 }
 function releaseConfirm(item){
   if(item?.confirmKey){
-    globalShortcut.unregister('Ctrl+Alt+Enter')
+    globalShortcut.unregister(confirmShortcut())
     item.confirmKey=false
   }
 }
@@ -355,8 +355,15 @@ function divePhase(event,phase){
     case 'done':if(bar.diveComplete&&bar.caption)mascot?.say(bar.caption,'done');break
   }
 }
-const diveKey='Ctrl+Alt+Space'
-let diveRegistered=false
+let diveRegistered=false,actionKeys,recordingShortcut=false
+// Windows consumes already registered combinations before the input receives
+// a keydown. Route them to the recorder instead of opening the camera.
+function recorded(key){
+  if(!recordingShortcut||!panel.isFocused())return false
+  if(key!==typedKey)panel.webContents.send('signflow:recorded',key)
+  return true
+}
+const confirmShortcut=()=>mac?'Ctrl+Alt+Enter':actionKeys.keys.confirm
 // Unlisted keyboard entry is an alternate input, never a privilege. Only
 // this main-process shortcut can create a command bar without a camera.
 const typedKey='Ctrl+Shift+Alt+Space'
@@ -370,7 +377,7 @@ function syncTypedShortcut(){
     return
   }
   try{
-    typedRegistered=globalShortcut.register(typedKey,()=>startDive('command',true))
+    typedRegistered=globalShortcut.register(typedKey,()=>!recorded(typedKey)&&startDive('command',true))
   }catch{ /* Never take over a shortcut another app already owns. */ }
 }
 // The token can only resolve a single built-in destination and browser.
@@ -431,7 +438,7 @@ async function divePlan(item,text){
     item.plan={action,id,visual,snapshot}
     if(snapshot){
       try{
-        item.confirmKey=globalShortcut.register('Ctrl+Alt+Enter',()=>{
+        item.confirmKey=globalShortcut.register(confirmShortcut(),()=>{
           if(bar===item&&item.expanded&&!item.canceled&&item.plan?.id===id)
             item.win.webContents.send('signflow:confirm-click')
         })
@@ -673,7 +680,8 @@ function configureBar(){
     item.win.webContents.invalidate()
     item.dismissSeconds=dismissSeconds()
     item.preview=preview()?'always':'off'
-    return {...(item.strict?{scope:item.setting.scope}:{}),...(item.dive?{dive:item.dive}:{}),...(item.typed?{typed:true}:{}),label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
+    const custom=actionKeys?.overrides
+    return {...(custom&&Object.keys(custom).length?{actionKeys:custom}:{}),...(item.strict?{scope:item.setting.scope}:{}),...(item.dive?{dive:item.dive}:{}),...(item.typed?{typed:true}:{}),label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
   })
   handle('sounds',()=>sounds())
   handle('preview',(item,action)=>{
@@ -886,7 +894,7 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
   configureBar()
   panel = new BrowserWindow({
     title: 'SignFlow', icon, width: 464, height: 780, minWidth: 348, minHeight: 440,
-    show: false, alwaysOnTop: true, backgroundColor: '#fffaf0',
+    show: false, alwaysOnTop: !!mac, backgroundColor: '#fffaf0',
     webPreferences: preferences(ses)
   })
   if(!mac)panel.setMenu(null)
@@ -940,7 +948,17 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
     if(typeof value==='boolean')syncMascot()
     return enabled
   })
-  handle('dive-key',()=>diveRegistered)
+  if(!mac){
+    actionKeys=createActionKeys(globalShortcut,app.getPath('userData'),triggerDive,typedKey)
+    handle('record-shortcut',active=>{recordingShortcut=active===true})
+    handle('action-keys',async change=>{
+      if(change===undefined)return actionKeys.keys
+      const signing=await shortcuts?.current()
+      if(bar||quitting||inserting||!panel.isFocused())return false
+      return actionKeys.change(change?.id,change?.value,signing)?actionKeys.keys:false
+    })
+  }
+  handle('dive-key',()=>mac?diveRegistered:actionKeys.registered)
   handle('dive-start',mode=>panel.isVisible()&&panel.isFocused()&&startDive(mode))
   handle('sounds',sounds)
   handle('dismiss-seconds',dismissSeconds)
@@ -964,8 +982,10 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
   handle('reset', ()=>{if(!bar)reset()})
   handle('currentShortcut', () => shortcuts?.current() || '')
   handle('shortcut', async keys => {
+    const next=shortcutName(keys)
+    if(!mac&&(next===typedKey||Object.values(actionKeys.keys).includes(next)))return false
     if (!await shortcuts?.register(keys)) return false
-    try { writeFileSync(pref, shortcutName(keys)) } catch { /* active for this session */ }
+    try { writeFileSync(pref, next) } catch { /* active for this session */ }
     return true
   })
 
@@ -989,16 +1009,18 @@ function activate() {
     { label: 'Quit SignFlow', click: () => app.quit() }
   ]))
   if(!mac)tray.on('click', show)
-  shortcuts = createShortcuts(globalShortcut, pickTarget, label => tray.setToolTip('SignFlow · '+label))
+  shortcuts = createShortcuts(globalShortcut, key=>{if(!recorded(key))pickTarget()}, label => tray.setToolTip('SignFlow · '+label))
   let saved = doubleCaps
   try { saved = shortcutName(readFileSync(pref, 'utf8')) || saved } catch {}
   void shortcuts.register(saved)
   syncTypedShortcut()
-  try{
-    diveRegistered=globalShortcut.register(diveKey,()=>{
-      if(bar?.dive&&!bar.diveComplete)pickTarget()
-      else if(!startDive()&&!bar&&!editorCapturing)show()
-    })
-  }catch{ /* The editor button is available when the shortcut is taken. */ }
+  if(!mac)actionKeys.start()
+  else try{diveRegistered=globalShortcut.register('Ctrl+Alt+Space',triggerDive)}
+  catch{ /* The editor button is available when the shortcut is taken. */ }
+}
+function triggerDive(){
+  if(!mac&&recorded(actionKeys.keys.dive))return
+  if(bar?.dive&&!bar.diveComplete)pickTarget()
+  else if(!startDive()&&!bar&&!editorCapturing)show()
 }
 module.exports = {start, configure, initMascot}

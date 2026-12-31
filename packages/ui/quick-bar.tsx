@@ -6,7 +6,7 @@ import {Live} from '../media/live'
 import {useQuickSounds} from './quick-sounds'
 import {MissingDetail} from './detail'
 import {checkOutput,Provisional,restarts,sentences,type Phrase} from '../core/review'
-import {desktopLiveError,signingStatus,recoveryShortcut,type DiveMode,type DivePlan} from './platform'
+import {desktopLiveError,signingStatus,recoveryShortcut,formatShortcut,type ActionKeys,type DiveMode,type DivePlan} from './platform'
 
 type Phase='opening'|'typing'|'starting'|'signing'|'finishing'|'inserting'|'review'|'error'|'done'
 
@@ -152,7 +152,9 @@ function countdown(card:HTMLElement,seconds:number,expire:()=>void|(()=>void)){
 
 export function QuickBar(){
   const bar=window.quickBar!
-  const recoverKeys=recoveryShortcut(bar.name)
+  const [keys,setKeys]=useState<Partial<ActionKeys>>({})
+  const recoverKeys=keys.recover?formatShortcut(keys.recover):recoveryShortcut(bar.name)
+  const confirmKeys=keys.confirm?formatShortcut(keys.confirm):bar.name==='macOS'?'Control + Option + Enter':'Ctrl + Alt + Enter'
   const [phase,renderPhase]=useState<Phase>('opening')
   const closeSound=useQuickSounds(phase)
   // Shortcut events arrive outside React and can repeat before the next paint.
@@ -540,10 +542,11 @@ export function QuickBar(){
     })
     window.addEventListener('keydown',key)
     document.addEventListener('visibilitychange',hide)
-    void bar.ready().then(({autoStart,dismissSeconds=5,preview='always',autoFrame=true,dive,typed:keyboard,scope:setting})=>{
+    void bar.ready().then(({actionKeys,autoStart,dismissSeconds=5,preview='always',autoFrame=true,dive,typed:keyboard,scope:setting})=>{
       scope.current=dive?'off':setting||'off'
       mode.current=dive
       if(closed.current)return
+      if(actionKeys)setKeys(actionKeys)
       // Standby windows can wait offscreen for hours. Open only on activation.
       if(animateBar())root.current?.animate([
         {clipPath:'inset(15px 75px round 40px)'},
@@ -699,7 +702,7 @@ export function QuickBar(){
         e.preventDefault()
         submitDive()
       }}>
-        {plan?.click?<p>{plan.confirmKey?'Choose Run or press '+(bar.name==='macOS'?'Control + Option + Enter.':'Ctrl + Alt + Enter.'):'Choose Run to confirm the highlighted button.'}</p>:
+        {plan?.click?<p>{plan.confirmKey?'Choose Run or press '+confirmKeys+'.':'Choose Run to confirm the highlighted button.'}</p>:
         <><label htmlFor="instruction">Your request</label><textarea id="instruction" aria-label="Flow Dive instruction" rows={2} maxLength={384} value={text}
           autoFocus={phase==='typing'} spellCheck={false} placeholder={typed.current?'What would you like me to do?':undefined}
           onKeyDown={e=>{

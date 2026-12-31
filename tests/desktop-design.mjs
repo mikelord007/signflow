@@ -24,6 +24,8 @@ async function fixture(scale=1){
    const live=!query.has('practice')
    const listen=()=>()=>{}
    const flag=(v=true)=>async value=>v=value??v
+   const defaults={dive:'Ctrl+Alt+Space',recover:'Alt+Shift+Z',confirm:'Ctrl+Alt+Enter'}
+   const bindings={...defaults}
    let scope={scope:'off'},shortcut='Double Caps Lock'
    window.edits=[]
    window.fetch=async(url,opt)=>{
@@ -71,6 +73,12 @@ async function fixture(scale=1){
        sounds:async()=>false,resize:async(w,h)=>{window.size=[w,h]},preview:async()=>true,onCancel:listen,onDestination:listen,
        destination:async()=>'',onRepeat:listen,pending:async()=>true,close(){},editor(){}}
    }else window.platform={name,localLive:live,version:'fixture',liveSetup:async()=>live?'shared':'practice',
+     recordShortcut:callback=>{window.record=callback;return ()=>{delete window.record}},
+     actionKeys:async()=>({...bindings}),setActionKey:async(id,value)=>{
+       if(value===shortcut||Object.values(bindings).includes(value))return false
+       bindings[id]=value??defaults[id]
+       return {...bindings}
+     },
      currentShortcut:async()=>shortcut,shortcut:async value=>{if(value==='Ctrl+Shift+1')return false;shortcut=value;return true},diveStart:async()=>true,diveKey:async()=>true,
      preview:flag(),autoSign:flag(),autoFrame:flag(),diveMascot:flag(),sounds:flag(false),dismissSeconds:async()=>5,
      signingModel:async()=>'iris.5.view',context:async v=>({setting:scope=v||scope,base:'off',pins:[],displays:[]}),
@@ -123,11 +131,21 @@ try{
    assert(!await passage.isVisible())
    await p.getByRole('tab',{name:'Context'}).click()
    assert.equal(await passage.inputValue(),'Ada')
+   await click(p,'Flow Dive')
+   assert(!await passage.isVisible())
+   await click(p,'Dictation')
+   assert.equal(await passage.inputValue(),'Ada')
    await passage.fill('')
    await photo(p,'maximized')
    await click(p,'Support form')
    await fit(p)
    assert((await p.locator('.formAnswers').boundingBox()).x>(await p.locator('.formTarget').boundingBox()).x)
+   const explanation=p.locator('.supportForm textarea').first()
+   await explanation.fill('Keep my answer.')
+   await click(p,'Flow Dive')
+   assert(!await explanation.isVisible())
+   await click(p,'Support form')
+   assert.equal(await explanation.inputValue(),'Keep my answer.')
    await click(p,'Dictation')
  }
  await click(p,'Settings & privacy')
@@ -162,6 +180,24 @@ try{
    await click(p,'Restore double Caps Lock')
    await button(p,'Change shortcut').waitFor()
    assert.equal(await p.evaluate(()=>platform.currentShortcut()),'Double Caps Lock')
+   for(const [action,field,letter] of [['dive','Start or finish Flow Dive','g'],['recover','Insert a pending draft','p'],['confirm','Confirm a Flow Dive click','y']]){
+     const original=await p.evaluate(id=>platform.actionKeys().then(keys=>keys[id]),action)
+     await click(p,'Change shortcut for '+field)
+     const input=settings.getByLabel(field+' shortcut',{exact:true})
+     await input.waitFor()
+     await p.waitForFunction(()=>!!window.record)
+     await p.evaluate(()=>window.record('Ctrl+Alt+Space'))
+     assert.equal(await input.inputValue(),'Ctrl+Alt+Space')
+     await click(p,'Save')
+     await settings.getByText('Unavailable. Try another shortcut.').waitFor()
+     await input.press('Control+Shift+'+letter)
+     await click(p,'Save')
+     await settings.getByText('Ctrl + Shift + '+letter.toUpperCase(),{exact:true}).waitFor()
+     await click(p,'Change shortcut for '+field)
+     await click(p,'Restore default')
+     await button(p,'Change shortcut for '+field).waitFor()
+     assert.equal(await p.evaluate(id=>platform.actionKeys().then(keys=>keys[id]),action),original)
+   }
    await p.emulateMedia({forcedColors:'active'})
    for(const [width,height] of [[464,748],[348,440],[320,568]]){
      await p.setViewportSize({width,height})
@@ -192,6 +228,9 @@ try{
  await photo(p,'signing')
  await p.waitForTimeout(700) // Recognition must sustain the earlier reading.
  if(!before){
+   await click(p,'Flow Dive')
+   await p.getByText('Close the preview or finish your take before opening Flow Dive.').waitFor()
+   assert(!await p.locator('.winDive').isVisible())
    await click(p,'Hide preview')
    assert.equal(await p.locator('.frame').isVisible(),false)
    assert(await p.evaluate(()=>stream.active))
