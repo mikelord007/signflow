@@ -80,10 +80,10 @@ function dockPanel(panel,work,field) {
 }
 
 // Use the monitor work area (DIPs), leaving room above the taskbar.
-function barBounds(work, width, height) {
+function barBounds(work, width, height, sourceReview=false) {
   if (!rectangle(work) || !Number.isFinite(width) || !Number.isFinite(height)) return
   const w=Math.min(work.width,Math.max(164,Math.min(450,Math.ceil(width))))
-  const h=Math.min(work.height,Math.max(44,Math.min(360,Math.ceil(height))))
+  const h=Math.min(work.height,Math.max(44,Math.min(sourceReview?590:360,Math.ceil(height))))
   return {x:work.x+Math.floor((work.width-w)/2), y:work.y+Math.max(0,work.height-h-18), width:w, height:h}
 }
 

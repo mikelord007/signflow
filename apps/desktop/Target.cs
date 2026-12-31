@@ -20,6 +20,7 @@ internal sealed class Target {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiThread info);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd,uint flag);
     [DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr child);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder output, int count);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder output, int count);
@@ -408,15 +409,22 @@ internal sealed class Target {
         if (e.Current.IsPassword || !e.Current.HasKeyboardFocus || e.Current.ProcessId!=t.pid ||
             !e.Current.IsEnabled || e.Current.IsOffscreen || !SupportedRole(e.Current.ControlType,t.style)) return null;
         if(contextMode){
-            var parent=e;
-            for(int i=0;i<40;i++){
-                parent=TreeWalker.RawViewWalker.GetParent(parent);
-                if(parent==null || parent.Current.ProcessId!=t.pid)return null;
+            // Edit and RichEdit have real HWNDs. A provider's raw UIA tree
+            // can omit the form or insert anonymous non-HWND wrappers.
+            // Bind every native container up to the saved window instead.
+            IntPtr container=t.field;
+            for(int i=0;container!=t.window;i++){
+                uint owner;
+                container=GetAncestor(container,1); // GA_PARENT
+                if(i>=40 || container==IntPtr.Zero ||
+                    GetWindowThreadProcessId(container,out owner)==0 || owner!=t.pid)return null;
+                t.path.Add(container.ToInt64().ToString(CultureInfo.InvariantCulture));
+                if(container==t.window)break; // title, PID and HWND already checked
+                var parent=AutomationElement.FromHandle(container);
+                if(parent.Current.ProcessId!=t.pid)return null;
                 t.path.Add(String.Join(".",parent.GetRuntimeId()));
                 t.path.Add(parent.Current.AutomationId);
                 t.path.Add(parent.Current.Name);
-                if((IntPtr)parent.Current.NativeWindowHandle==t.window)break;
-                if(i==39)return null;
             }
         }
         t.identity = e.GetRuntimeId();

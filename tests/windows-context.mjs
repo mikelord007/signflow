@@ -30,7 +30,8 @@ async function nativeEditor(){
 async function chrome(run){
   const browser=await chromium.launch({channel:'chrome',headless:false,args:['--disable-extensions','--disable-background-networking','--force-renderer-accessibility','--host-resolver-rules=MAP * ~NOTFOUND']})
   try{
-    const page=await browser.newPage({offline:true,serviceWorkers:'block'})
+    const context=await browser.newContext({offline:true,serviceWorkers:'block'})
+    const page=await context.newPage()
     await run(page,browser)
   }finally{await browser.close()}
 }
@@ -41,15 +42,21 @@ async function chromeEditor(page,browser){
   await page.setContent(`<title>SignFlow Composer Fixture</title>
     <p id="invitation">Tuesday at 10 AM or Thursday at 3 PM</p>
     <form><textarea aria-label="Reply"></textarea><button>Send</button></form>
-    <script>window.edits=window.sends=0;document.oninput=()=>edits++;document.onsubmit=e=>{e.preventDefault();sends++}</script>`)
+    <script>window.edits=[];window.sends=0;document.oninput=e=>edits.push(e.target.value);document.onsubmit=e=>{e.preventDefault();sends++}</script>`)
   await page.locator('textarea').click()
   await runBar({context:'chrome-context',doubleCaps:press(pid),move:async()=>{
     await page.locator('p').evaluate(el=>{el.textContent='Friday at 11 AM or Saturday at 2 PM'})
     await wait(500)
   }})
-  assert.equal(await page.locator('textarea').inputValue(),'I can do Thursday at 3 PM. Could we meet online?')
-  assert.deepEqual(await page.evaluate(()=>[edits,sends]),[1,0])
-  console.log('Clean Chrome · one edit and zero submits')
+  const expected='I can do Thursday at 3 PM. Could we meet online?'
+  const log=await page.evaluate(()=>({edits,sends}))
+  assert.equal(await page.locator('textarea').inputValue(),expected)
+  // Chromium can emit one input per Unicode key. Every intermediate
+  // value must be exactly the next prefix, with no retyping or clearing.
+  assert.deepEqual(log.edits,log.edits.length===1?[expected]:
+    Array.from(expected,(_,i)=>expected.slice(0,i+1)))
+  assert.equal(log.sends,0)
+  console.log('Clean Chrome · one complete reply and zero submits')
 }
 
 const failures=[]

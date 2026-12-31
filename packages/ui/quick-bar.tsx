@@ -244,12 +244,16 @@ export function QuickBar(){
       if(phase!=='opening'&&phase!=='inserting'&&!(typed.current&&phase==='finishing'))void bar.resize(164,height).catch(()=>{})
       return
     }
-    const resize=()=>{void bar.resize(356,Math.min(358,node.offsetHeight+4)).catch(()=>{})}
+    const resize=()=>{void bar.resize(contextual?404:356,Math.min(contextual?590:358,node.offsetHeight+4)).catch(()=>{})}
     const observer=new ResizeObserver(resize)
     observer.observe(node)
     resize()
     return ()=>observer.disconnect()
   },[expanded,phase,height])
+
+  useLayoutEffect(()=>{
+    if(contextual&&phase==='review')root.current?.scrollTo(0,0)
+  },[contextual,editingSource,phase])
 
   function hidePreview(){
     if(hiding.current||closed.current)return
@@ -648,7 +652,7 @@ export function QuickBar(){
     phase==='signing'?status+'. Select a text box before finishing.':status
   const cross=<button type="button" className="quickCancel" disabled={phase==='inserting'&&!dive} onClick={cancel}
     aria-label="Cancel" title="Cancel (Esc)"><X/></button>
-  return <><main data-dive={dive} data-phase={phase} className={'quickBar '+(expanded?'quickDetail':'quickPill')} ref={root} aria-label="SignFlow">
+  return <><main data-context={contextual||undefined} data-dive={dive} data-phase={phase} className={'quickBar '+(expanded?'quickDetail':'quickPill')} ref={root} aria-label="SignFlow">
     {autoDismiss&&<Countdown/>}
     {expanded?<><div className="quickHead">
       <strong>{dive?'Flow Dive':phase==='review'?'Your translation':'SignFlow'}</strong>
@@ -750,7 +754,7 @@ export function QuickBar(){
         {!blocked&&<p className="quickTarget" role="status">
           {target&&!recovery.checking&&<>Selected field · {target}<br/></>}
           {recovery.checking?'Checking the selected text box…':!hasText?'Enter text to insert.':
-            hotkey==='unavailable'?'Alt + Shift + Z is unavailable. Choose Copy text and paste it yourself.':
+            contextual&&target?'Check the recipient before inserting.':hotkey==='unavailable'?'Alt + Shift + Z is unavailable. Choose Copy text and paste it yourself.':
             hotkey==='loading'?'Preparing shortcut…':<>
               {!target&&commit.current!=='failed'&&'SignFlow couldn’t confirm a text box. '}
               Click a text box, then press <b>Alt + Shift + Z</b> to insert your text.

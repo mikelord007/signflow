@@ -696,7 +696,7 @@ function configureBar(){
   handle('dive-plan',divePlan)
   handle('dive-run',diveRun)
   handle('resize',(item,size)=>{
-    const bounds=barBounds(item.area,size?.width,size?.height)
+    const bounds=barBounds(item.area,size?.width,size?.height,item.strict&&size?.width>200)
     if(!item.ready||!bounds)return
     item.size=bounds
     item.win.setBounds(bounds)

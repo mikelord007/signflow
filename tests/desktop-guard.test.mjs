@@ -69,5 +69,8 @@ test('floating bar uses the active work area and stays centered above its bottom
   assert.deepEqual(guard.barBounds(work,0,0),{x:-1042,y:978,width:164,height:44})
   assert.deepEqual(guard.barBounds(work,4500,4500),{x:-1185,y:662,width:450,height:360})
   assert.deepEqual(guard.barBounds({x:0,y:-60,width:187,height:60},200,58),{x:0,y:-60,width:187,height:58})
+  const context=guard.barBounds(work,404,700,true)
+  assert.equal(context.height,590)
+  assert.equal(context.y+context.height,work.y+work.height-18)
   assert.equal(guard.barBounds(work,NaN,66),undefined)
 })
