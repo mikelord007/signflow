@@ -10,7 +10,7 @@ The unsigned ZIP is a private testing aid. It passed staging with simulated nati
 
 ## Build the full installer on Windows
 
-[Download the one-click Windows builder](https://github.com/mikelord007/signflow/raw/refs/heads/cloud/signflow-windows-preview/downloads/Build-SignFlow-Windows.zip). Extract it on x64 Windows 10 or 11 and double-click **Build SignFlow.cmd**. It offers to install missing tools with WinGet, fetches the latest Windows branch and opens the verified output folder. [Setup and troubleshooting](https://github.com/mikelord007/signflow/blob/cloud/signflow-windows-workspace/docs/windows-local-build.md).
+[Download the one-click Windows builder](https://github.com/mikelord007/signflow/raw/refs/heads/cloud/signflow-windows-preview/downloads/Build-SignFlow-Windows.zip). Extract it on x64 Windows 10 or 11 and double-click **Build SignFlow.cmd**. It fetches the latest Windows branch, offers to install missing tools and opens the verified output folder. With Git and PowerShell 7 installed, it can download tools directly if WinGet is unavailable. Existing users can rerun the same launcher. [Setup and troubleshooting](https://github.com/mikelord007/signflow/blob/cloud/signflow-windows-workspace/docs/windows-local-build.md).
 
 ### Manual build
 
