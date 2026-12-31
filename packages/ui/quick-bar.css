@@ -220,3 +220,39 @@ button.quickHide svg.lucide{width:13px;height:13px}
   .quickBar[data-nova][data-phase=inserting] :is(.quickLabel,.quickCancel,.quickFinish){display:none}
   .quickBar[data-nova] button.novaFace{width:36px;height:36px}
 }
+
+/* Live Flow Dive: camera, what you are signing and the conversation stay
+   together beside the work for the whole session. */
+.quickBar.novaLive{
+  position:relative;display:flex;flex-direction:column;gap:9px;width:300px;
+  border-radius:22px;padding:11px 12px 13px;overflow:hidden;overflow-wrap:anywhere;
+  box-shadow:0 0 0 1px #94f2cb33
+}
+.quickBar.novaLive[data-phase=inserting]{border-color:#94f2cb;box-shadow:0 0 0 1px #94f2cb}
+.quickBar.novaLive .quickHead strong{font-size:14px}
+.novaCamera{position:relative;border-radius:14px;overflow:hidden;background:#141518;min-height:30px}
+.novaCamera video{
+  display:block;width:100%;height:156px;object-fit:cover;transform:scaleX(-1);
+  border-radius:inherit;clip-path:inset(0 round 14px)
+}
+.novaCameraOff video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.novaStatus{
+  position:absolute;left:8px;bottom:7px;max-width:calc(100% - 16px);box-sizing:border-box;
+  padding:3px 9px;border-radius:12px;font-size:11px;line-height:15px;font-weight:650;
+  background:#242456;color:#fff;border:1px solid #c9ceff
+}
+.novaCameraOff .novaStatus{position:static;display:inline-block;margin:6px 8px}
+.novaStatus.on{background:#133f38;color:#baffdd;border-color:#94f2cb}
+.novaLive p{margin:0;color:#c8c8cb;font-weight:450}
+.novaLive p b,.novaTurns b{display:block;font-size:10.5px;line-height:14px;font-weight:700;letter-spacing:.02em;color:#9a9ca3}
+.novaCaption{padding:6px 10px;border-radius:10px;border:1px dashed #5c5d66;color:#e9eaee!important}
+.novaTurns{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:190px;overflow:hidden;justify-content:flex-end}
+.novaTurns li{padding:6px 10px;border-radius:10px;background:#1d1e22;color:#e9eaee;user-select:text}
+.novaTurns li[data-who=nova]{background:#37386e;color:#fff}
+.novaTurns li[data-who=nova] b{color:#cbcfff}
+.novaHint{font-size:12px}
+.novaConfirm{display:flex;flex-direction:column;gap:8px;padding:9px 10px;border-radius:12px;background:#2a2416;border:1px solid #e7c46a}
+.novaConfirm ol{margin:0;padding-left:18px;color:#fff}
+@media(forced-colors:active){.quickBar.novaLive,.novaCamera,.novaTurns li{outline:1px solid CanvasText}}
+.quickBar.novaLive button.novaFace,.quickBar.novaLive button.novaFace:hover{width:34px;height:34px;padding:0;border:0}
+.quickBar.novaLive button.novaFace .pip{width:32px;height:32px}

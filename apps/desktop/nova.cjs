@@ -4,10 +4,22 @@ const {join}=require('node:path')
 const fs=require('node:fs')
 const {setTimeout:delay}=require('node:timers/promises')
 
-// Opt-in diagnostics for a developer: set SIGNFLOW_NOVA_LOG to a file path to
-// record each helper call, service call and step. Never screenshots. Off by
-// default, because goals and typed text appear in it.
-const traceFile=process.env.SIGNFLOW_NOVA_LOG
+// A local activity record of each helper call, service call and step, so a
+// task that stops for no visible reason can be explained afterwards. Never
+// screenshots and never the text Nova typed. It stays on this PC, in the
+// SignFlow data folder, and is cut back when it passes about 400 KB.
+// SIGNFLOW_NOVA_LOG names a different file for a developer.
+let traceFile=process.env.SIGNFLOW_NOVA_LOG
+function record(file){
+  if(traceFile)return
+  traceFile=file
+  try{
+    if(fs.statSync(file).size>400000){
+      const text=fs.readFileSync(file,'utf8')
+      fs.writeFileSync(file,text.slice(text.indexOf('\n',text.length-200000)+1))
+    }
+  }catch{ /* No record yet. */ }
+}
 function trace(...parts){
   if(!traceFile)return
   try{fs.appendFileSync(traceFile,new Date().toISOString().slice(11,23)+' '+parts.map(part=>typeof part==='string'?part:JSON.stringify(part)).join(' ')+'\n')}
@@ -28,7 +40,7 @@ function native(data,signal){
   return new Promise((resolve,reject)=>{
     const child=execFile(join(__dirname,'SignFlowLocate.exe'),['--nova',String(process.pid)],
       {signal,shell:false,windowsHide:true,timeout:5500,maxBuffer:1500000},(error,result)=>{
-        const what=[data.op,data.kind,data.value,Number.isInteger(data.x)?data.x+','+data.y:''].filter(Boolean).join(' ')
+        const what=[data.op,data.kind,data.kind==='type'?'('+String(data.value||'').length+' characters)':data.value,Number.isInteger(data.x)?data.x+','+data.y:''].filter(Boolean).join(' ')
         if(error||!result||signal.aborted){
           trace('helper',what,'refused',error?.killed?'timeout':error?.code??'',Date.now()-began+'ms')
           return reject(desktopError(data))
@@ -192,6 +204,14 @@ async function follow(task,text,signal,request=fetch,pause){
     queued:task.after,latest:text},signal,request,pause)
   return ['continue','append','replace','stop','unclear'].includes(result?.intent)?result.intent:'unclear'
 }
+// Decide whether a finished utterance is conversation or work, and answer
+// the conversation. Text only, no screenshot.
+async function talk(text,chat,signal,request=fetch,pause){
+  if(!plain(text,384))return
+  const result=await shared({op:'talk',goal:text,history:chat.slice(-10)},signal,request,pause)
+  if(!['reply','task'].includes(result?.kind)||typeof result.reply!=='string')return
+  return {kind:result.kind,reply:result.reply.replace(/\s+/g,' ').trim().slice(0,600)}
+}
 function nextGoal(task,result){
   if(!task.after.length||!result.completed)return false
   task.previous={goal:task.goal,outcome:result.done.replace(/\s+/g,' ')}
@@ -224,7 +244,7 @@ async function suggest(task,frame,signal,request=fetch){
       break
     }
   }
-  trace('model steps',steps.map(({window,...step})=>step))
+  trace('model steps',steps.map(({window,...step})=>step.kind==='type'?{...step,value:'('+step.value.length+' characters)'}:step))
   return {steps}
 }
 // Check the effect of the next input, not the eventual goal. Navigating to
@@ -341,8 +361,19 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
     task.pending=null
     await show(target,step)
     active()
-    let sent=false,settle=0
-    try{sent=!!(await run({...step,op:'apply',stamp:target.stamp},signal))?.ok}
+    let sent=false,settle=0,stamp=target.stamp
+    // Start and Search redraw their results while they load, which gives the
+    // same row a new identity and made Windows refuse the click every so
+    // often. For a control with no name, take the identity again right before
+    // the input and use it when the window, app and kind of control still
+    // match. A step the user approved keeps its original identity.
+    if(!confirmed&&Number.isInteger(step.x)&&!target.control){
+      const fresh=await run({...step,op:'prepare'},signal).catch(()=>undefined)
+      active()
+      if(fresh?.stamp&&!fresh.control&&fresh.window===target.window&&fresh.app===target.app&&
+         (fresh.roleName||'')===(target.roleName||''))stamp=fresh.stamp
+    }
+    try{sent=!!(await run({...step,op:'apply',stamp},signal))?.ok}
     catch(error){
       active()
       if(!error.desktopNotice)throw error
@@ -361,6 +392,9 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
       // Picking something in Start or Search launches an app. Looking too
       // soon shows the old desktop and the model opens Start again.
       else if(step.kind!=='type'&&/^(?:StartMenuExperienceHost|SearchHost|SearchApp)$/i.test(target.app||''))settle=1600
+      // Search results arrive a moment after the last letter. A look taken
+      // too early shows an empty or half-filled list.
+      else if(step.kind==='type'&&/^(?:StartMenuExperienceHost|SearchHost|SearchApp)$/i.test(target.app||''))settle=1100
       continuingBatch=task.queue.length>0
       task.history.push(describe(step,target))
     }else{
@@ -429,4 +463,4 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
     return task.pending={label:label(step,target),target,step}
   }
 }
-module.exports={trace,available,mapAction,native,createTask,advance,suggest,label,describe,routine,assess,follow,nextGoal}
+module.exports={trace,record,talk,available,mapAction,native,createTask,advance,suggest,label,describe,routine,assess,follow,nextGoal}

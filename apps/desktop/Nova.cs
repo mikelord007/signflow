@@ -30,6 +30,93 @@ internal static class NovaComputer {
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd,uint flag);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern uint SendInput(uint count,Input[] events,int size);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+    [DllImport("user32.dll")] static extern bool SetSystemCursor(IntPtr cursor,uint id);
+    [DllImport("user32.dll")] static extern IntPtr CopyIcon(IntPtr icon);
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
+    [DllImport("user32.dll")] static extern bool GetIconInfo(IntPtr icon,out IconInfo info);
+    [DllImport("user32.dll")] static extern IntPtr CreateIconIndirect(ref IconInfo info);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action,uint param,IntPtr value,uint flags);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr handle);
+    [StructLayout(LayoutKind.Sequential)] struct IconInfo {public bool icon;public int x,y;public IntPtr mask,color;}
+    // While a task runs, the Windows pointer itself is drawn as Nova. There is
+    // one pointer on screen, it is the one that clicks, and Windows keeps it
+    // above Start, Search and every other surface. The user's own pointer
+    // scheme comes back when the task ends, when SignFlow exits and at the
+    // next start, so a crash cannot leave it behind.
+    static void RestorePointer(){SystemParametersInfo(0x57,0,IntPtr.Zero,0);}
+    static IntPtr NovaPointer(){
+        float k;
+        using(var g=Graphics.FromHwnd(IntPtr.Zero))k=Math.Max(1f,g.DpiX/96f);
+        int size=(int)(44*k);
+        using(var bitmap=new Bitmap(size,size,PixelFormat.Format32bppArgb))
+        using(var g=Graphics.FromImage(bitmap))
+        using(var arrow=new System.Drawing.Drawing2D.GraphicsPath()){
+            g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.ScaleTransform(k,k);
+            // The same mint arrow with an indigo edge as the pointer in the Flowbar.
+            arrow.AddPolygon(new[]{new PointF(4,3),new PointF(4,31),new PointF(11.5f,24.5f),new PointF(17,37),
+                new PointF(23,34.5f),new PointF(17.5f,22),new PointF(27.5f,22)});
+            using(var glow=new Pen(Color.FromArgb(150,255,255,255),6.5f){LineJoin=System.Drawing.Drawing2D.LineJoin.Round})g.DrawPath(glow,arrow);
+            using(var edge=new Pen(Color.FromArgb(0x24,0x24,0x56),3.6f){LineJoin=System.Drawing.Drawing2D.LineJoin.Round})g.DrawPath(edge,arrow);
+            using(var fill=new SolidBrush(Color.FromArgb(0x94,0xf2,0xcb)))g.FillPath(fill,arrow);
+            using(var spark=new SolidBrush(Color.FromArgb(0x94,0xf2,0xcb)))
+            using(var edge=new Pen(Color.FromArgb(0x24,0x24,0x56),1.6f)){
+                g.FillEllipse(spark,31,7,8,8);g.DrawEllipse(edge,31,7,8,8);
+                g.FillEllipse(spark,35,19,5,5);g.DrawEllipse(edge,35,19,5,5);
+            }
+            IntPtr icon=bitmap.GetHicon();
+            IconInfo info;
+            GetIconInfo(icon,out info);
+            info.icon=false;info.x=(int)(4*k);info.y=(int)(3*k);
+            IntPtr cursor=CreateIconIndirect(ref info);
+            DeleteObject(info.mask);DeleteObject(info.color);DestroyIcon(icon);
+            return cursor;
+        }
+    }
+    internal static void WearPointer(uint owner,Func<bool> enablePhysicalCoordinates){
+        RestorePointer();
+        if(owner==0)return;
+        enablePhysicalCoordinates();
+        AppDomain.CurrentDomain.ProcessExit+=(a,b)=>RestorePointer();
+        IntPtr cursor=NovaPointer();
+        if(cursor==IntPtr.Zero)return;
+        // Arrow, text, wait, cross, hand, working, help, unavailable and the resize pointers.
+        foreach(uint id in new uint[]{32512,32513,32514,32515,32516,32642,32643,32644,32645,32646,32648,32649,32650,32651})
+            SetSystemCursor(CopyIcon(cursor),id);
+        DestroyIcon(cursor);
+        Console.Write("on");
+        Console.Out.Flush();
+        // Ends when SignFlow closes the pipe or is no longer running.
+        var closed=new System.Threading.ManualResetEvent(false);
+        var reader=new System.Threading.Thread(()=>{try{while(Console.In.Read()>=0){}}catch{}closed.Set();}){IsBackground=true};
+        reader.Start();
+        try{
+            using(var parent=Process.GetProcessById((int)owner))
+                while(!closed.WaitOne(250)&&!parent.HasExited){}
+        }catch{ /* The owner is already gone. */ }
+        RestorePointer();
+    }
+    // Move the pointer to the target the way a hand would, so the user can
+    // follow it. Stops if the user moves the mouse on the way.
+    static bool Glide(Point to){
+        Point from;
+        if(!GetCursorPos(out from))return true;
+        double far=Math.Sqrt(Math.Pow(to.X-from.X,2)+Math.Pow(to.Y-from.Y,2));
+        int steps=far<6?0:(int)Math.Min(22,Math.Max(8,far/70));
+        Point last=from;
+        for(int i=1;i<=steps;i++){
+            Point now;
+            if(GetCursorPos(out now)&&(Math.Abs(now.X-last.X)>8||Math.Abs(now.Y-last.Y)>8))return false;
+            double t=1-Math.Pow(1-(double)i/steps,3);
+            last=new Point((int)(from.X+(to.X-from.X)*t),(int)(from.Y+(to.Y-from.Y)*t));
+            SetCursorPos(last.X,last.Y);
+            System.Threading.Thread.Sleep(13);
+        }
+        if(steps>0)System.Threading.Thread.Sleep(90);
+        return true;
+    }
     [StructLayout(LayoutKind.Sequential)] struct Mouse { public int x,y,data; public uint flags,time; public UIntPtr extra; }
     [StructLayout(LayoutKind.Sequential)] struct Keyboard { public ushort key,scan; public uint flags,time; public UIntPtr extra; }
     [StructLayout(LayoutKind.Explicit)] struct Data {
@@ -307,6 +394,8 @@ internal static class NovaComputer {
         if(r.op!="apply"||stamp!=r.stamp)return;
         var events=Events(r,point);
         if(events==null||!InputIdle()||GetForegroundWindow()!=hwnd)return;
+        if(r.kind!="type"&&r.kind!="key"&&!Glide(point))return;
+        if(!InputIdle()||GetForegroundWindow()!=hwnd)return;
         if(SendInput((uint)events.Length,events,Marshal.SizeOf(typeof(Input)))==events.Length)Reply(new{ok=true});
     }
 }

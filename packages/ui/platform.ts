@@ -13,7 +13,7 @@ type MascotBridge={
   hide:()=>void
 }
 export type DiveMode='command'|'google'|'maps'|'youtube'|'gmail'
-export type DivePlan={id:string,labels:string[],review:boolean,computer?:boolean,visual?:boolean,goal?:string,click?:boolean,confirmKey?:boolean}
+export type DivePlan={id:string,labels:string[],review:boolean,computer?:boolean,visual?:boolean,goal?:string,click?:boolean,confirmKey?:boolean,ack?:string}
 type DesktopName='Windows'|'macOS'
 export type MacPermissions=(action?:'accessibility'|'camera'|'open-camera'|'open-accessibility'|'open-screen')=>
   Promise<{accessibility:boolean,camera:string,screen:string}>
@@ -63,7 +63,7 @@ type QuickBarBridge=TextBridge & {
   novaWatch?:(id:string|null)=>Promise<boolean>
   novaFollow?:(value:string|null)=>Promise<'listening'|'continue'|'append'|'replace'|'stop'|'unclear'|'gone'|'full'>
   diveRun:(id:string)=>Promise<{count:number,error?:string,superseded?:boolean,next?:DivePlan,message?:string}>
-  ready:()=>Promise<{handsFree?:boolean,followUps?:boolean,actionKeys?:Partial<ActionKeys>,scope?:Scope,dive?:DiveMode,typed?:boolean,label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off',autoFrame?:boolean}>
+  ready:()=>Promise<{handsFree?:boolean,followUps?:boolean,live?:boolean,actionKeys?:Partial<ActionKeys>,scope?:Scope,dive?:DiveMode,typed?:boolean,label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off',autoFrame?:boolean}>
   preview:(action:'hide')=>Promise<boolean>
   dismiss:()=>Promise<boolean>
   sounds:()=>Promise<boolean>
@@ -72,7 +72,7 @@ type QuickBarBridge=TextBridge & {
   pending:(enabled:boolean)=>Promise<boolean>
   recover:(text:string)=>Promise<boolean>
   onDestination:(callback:()=>void)=>()=>void
-  resize:(width:number,height:number)=>Promise<void>
+  resize:(width:number,height:number,live?:boolean)=>Promise<void>
   insert:(text:string)=>Promise<boolean>
   close:()=>void
   editor:()=>void

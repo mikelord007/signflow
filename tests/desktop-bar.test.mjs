@@ -12,6 +12,7 @@ const require=createRequire(import.meta.url)
 const label='Sample - text field'
 function fixture(t,proxy,initial) {
   const screenService=t.mock.method(require('../apps/desktop/nova.cjs'),'available',async()=>false)
+  const talk=t.mock.method(require('../apps/desktop/nova.cjs'),'talk',async()=>undefined)
   mkdirSync('.work',{recursive:true})
   const profile=mkdtempSync(resolve('.work/test-bar-'))
   const windows=[],helpers=[],keys=new Map(),handlers=new Map(),sessions=new Map(),events=[]
@@ -97,7 +98,7 @@ function fixture(t,proxy,initial) {
   const preference=value=>writeFileSync(resolve(profile,'quick-sign.txt'),value)
   const permit=(win,...mediaTypes)=>new Promise(done=>sessions.get('signflow-bar')
     .permission(win.webContents,'media',done,{isMainFrame:true,mediaTypes}))
-  return {open,close,invoke,pickTarget,panel,keys,events,windows,helpers,preference,permit,sessions,profile,syncTypedShortcut,screenService}
+  return {open,close,invoke,pickTarget,panel,keys,events,windows,helpers,preference,permit,sessions,profile,syncTypedShortcut,screenService,talk}
 }
 
 test('Windows dictation pastes without a field snapshot, while screen context still requests one',async t=>{
@@ -958,8 +959,11 @@ async function model(text,mode,context){
   if(text==='Offline')throw Error('sensitive error')
   return replies.get(text)??{kind:'unsupported'}
 }
-async function commandBar(t,mode='command',onLaunch=async()=>{}){
+async function commandBar(t,mode='command',onLaunch=async()=>{},live=false){
   const context=fixture(t,()=>{})
+  // Most of these tests cover the one-request bar. A live session, which
+  // stays open for further requests, has its own test.
+  if(!live)writeFileSync(resolve(context.profile,'nova-follow-ups.txt'),'no')
   const {panel,windows,invoke}=context
   const launched=[],requests=[]
   const planner={reply:model}
@@ -1321,8 +1325,30 @@ test('“Open Settings” has no local shortcut: Nova takes it as a goal and obs
   close(win)
 })
 
+test('A live session answers conversation without the screen and takes another request after a task',async t=>{
+  const f=await commandBar(t,'command',async()=>{},true)
+  const {win,invoke,close,talk}=f
+  f.screenService.mock.mockImplementation(async()=>true)
+  const nova=require('../apps/desktop/nova.cjs')
+  const advance=t.mock.method(nova,'advance',async()=>({done:'Settings is open',completed:true}))
+  talk.mock.mockImplementation(async text=>text==='Hi'?{kind:'reply',reply:'Hello!'}:{kind:'task',reply:'Looking.'})
+  assert.deepEqual(await invoke(win,'bar-dive-plan','Hi'),{message:'Hello!'})
+  assert.equal(advance.mock.callCount(),0)
+  const first=await invoke(win,'bar-dive-plan','Is Bluetooth on?')
+  assert(first.computer&&first.ack==='Looking.')
+  assert.deepEqual(talk.mock.calls[1].arguments[1],['User: Hi','Nova: Hello!'])
+  assert.equal((await invoke(win,'bar-dive-run',first.id)).message,'Settings is open')
+  // A plain action skips the conversation check and the same bar carries on.
+  const second=await invoke(win,'bar-dive-plan','Open Notepad')
+  assert(second.computer&&!second.ack)
+  assert.equal(talk.mock.callCount(),2)
+  assert.equal((await invoke(win,'bar-dive-run',second.id)).message,'Settings is open')
+  assert.deepEqual(await invoke(win,'bar-dive-plan','Hi'),{message:'Hello!'})
+  close(win)
+})
+
 async function computerBar(t){
-  const f=await commandBar(t)
+  const f=await commandBar(t,'command',async()=>{},true)
   const {win,invoke}=f
   f.screenService.mock.mockImplementation(async()=>true)
   const plan=await invoke(win,'bar-dive-plan','Find the Bluetooth switch')
@@ -1437,8 +1463,9 @@ test('Settings navigation runs through Enter and Space, then pauses only at a co
   assert.match(next.labels[0],/Send.*Mail/)
   assert.equal(advance.mock.callCount(),5)
   await assert.rejects(invoke(win,'bar-dive-run',plan.id),/Unavailable/)
-  await assert.rejects(invoke(win,'bar-dive-run',next.id),/Unavailable/)
-  await invoke(win,'bar-resize',{width:356,height:220})
+  // The live panel shows the confirmation without taking the keyboard.
+  await invoke(win,'bar-resize',{width:308,height:300,live:true})
+  assert(!win.focusable)
   assert.equal((await invoke(win,'bar-dive-run',next.id)).message,'Finished')
   assert(!keys.has('Ctrl+Alt+Enter'))
   assert.equal(advance.mock.callCount(),6)

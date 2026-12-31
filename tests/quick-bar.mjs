@@ -35,7 +35,7 @@ async function fixture(){
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-function install({handsFree,name,actionKeys,scope,dive,typed,holdPlanAt,holdRun,runResult,preview,autoFrame,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
+function install({live,handsFree,name,actionKeys,scope,dive,typed,holdPlanAt,holdRun,runResult,preview,autoFrame,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
   if(panel)window.platform={localLive}
   window.focusedField=label
   let captured=''
@@ -76,7 +76,7 @@ function install({handsFree,name,actionKeys,scope,dive,typed,holdPlanAt,holdRun,
   }
   const planSizes=new Map()
   window.quickBar={
-    name,localLive,sounds:async()=>sounds,ready:async()=>({handsFree,followUps:handsFree,actionKeys,scope,dive,typed,label:holdTarget?'':label,autoStart,dismissSeconds,preview,autoFrame}),resize:window.fit,
+    name,localLive,sounds:async()=>sounds,ready:async()=>({live,handsFree,followUps:handsFree,actionKeys,scope,dive,typed,label:holdTarget?'':label,autoStart,dismissSeconds,preview,autoFrame}),resize:window.fit,
     onConfirmClick:callback=>{window.confirmButton=callback;return ()=>{delete window.confirmButton}},
     novaWatch:async()=>true,
     novaFollow:async value=>{
@@ -86,7 +86,7 @@ function install({handsFree,name,actionKeys,scope,dive,typed,holdPlanAt,holdRun,
     },
     divePlan:async value=>{
       const seq=calls.plans.push(value)
-      const action=value==='Find the Bluetooth switch'?{labels:['Start computer control'],computer:true,visual:true,review:false}:await window.planForDive(value)
+      const action=value==='Hi'?{message:'Hello!'}:value==='Find the Bluetooth switch'?{labels:['Start computer control'],computer:true,visual:true,review:false}:await window.planForDive(value)
       if(seq===holdPlanAt)await new Promise(done=>{window.releasePlan=done})
       if(!action||action.message)return action
       const id='plan-'+seq
@@ -432,6 +432,46 @@ async function diveChecks(){
   await page.evaluate(()=>releaseRun())
   await page.getByText('Stopped.').waitFor()
   await check(['Find the Bluetooth switch'],['plan-1'])
+
+  // A live session keeps the camera and the conversation on screen. It
+  // answers, works and goes back to listening in the same bar.
+  await start({handsFree:true,live:true,preview:'always'})
+  await page.locator('.quickBar.novaLive .novaCamera video').waitFor()
+  await click('Finish with Nova')
+  await receive('Hi')
+  await page.locator('.novaTurns li[data-who=nova]',{hasText:'Hello!'}).waitFor()
+  await page.locator('.quickBar.novaLive[data-phase=signing]').waitFor()
+  assert(await page.locator('.novaCamera video').isVisible())
+  await page.evaluate(()=>camera.hooks.delta('Find the','new'))
+  await page.locator('.novaCaption',{hasText:'Find the'}).waitFor()
+  await receive('Find the Bluetooth switch')
+  await page.locator('.novaTurns li[data-who=nova]',{hasText:'Done: Start computer control.'}).waitFor()
+  await page.locator('.quickBar.novaLive[data-phase=signing]').waitFor()
+  assert.equal(await page.locator('.novaCaption').count(),0)
+  await receive('Hi')
+  await page.waitForFunction(()=>calls.plans.length===3)
+  assert.deepEqual((await calls()).plans,['Hi','Find the Bluetooth switch','Hi'])
+  assert.deepEqual((await calls()).runs,['plan-2'])
+  assert.equal((await calls()).latest,undefined)
+  assert.equal(await page.evaluate(()=>camera.stream.active),true)
+  assert.equal((await calls()).starts,1)
+  await page.screenshot({path:'.work/nova-live.png',omitBackground:true})
+  await page.keyboard.press('Escape')
+  await cameraOff()
+
+  // Signing while Nova works still redirects the task, and the bar stays.
+  await start({handsFree:true,live:true,holdRun:true})
+  await click('Finish with Nova')
+  await receive('Find the Bluetooth switch')
+  await page.waitForFunction(()=>calls.starts===1&&!!window.releaseRun)
+  await page.locator('.quickBar.novaLive[data-phase=inserting]').waitFor()
+  await receive('Wait, cancel that')
+  await page.locator('.novaTurns li[data-who=nova]',{hasText:'Stopped.'}).waitFor()
+  await page.locator('.quickBar.novaLive[data-phase=signing]').waitFor()
+  assert.equal((await calls()).latest,'Wait, cancel that')
+  assert.equal(await page.evaluate(()=>camera.stream.active),true)
+  await page.keyboard.press('Escape')
+  await cameraOff()
 
   async function omission(label){
     await page.evaluate(()=>{

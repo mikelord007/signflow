@@ -35,10 +35,13 @@ function start() {
   if(mac)app.on('activate',()=>{if(panel&&!bar)show()})
   app.on('second-instance', () => panel && show())
   app.on('before-quit', () => shortcuts?.close())
+  app.on('before-quit',()=>wearPointer(false))
   app.on('before-quit', () => { quitting = true; mascot?.destroy(); bar?.lifetime.abort(); discardStandby(); reset(); globalShortcut.unregisterAll() })
   const profile=liveProfile(app.getPath('userData'),safeStorage)
   app.once('before-quit',()=>service?.stop())
   app.whenReady().then(async()=>{
+    restorePointer()
+    nova?.record(path.join(app.getPath('userData'),'nova-activity.log'))
     let proxy
     try {
       if (localLive) proxy=await require('./local-proxy.cjs').connectLauncher(process.env)
@@ -395,7 +398,7 @@ const nova=mac?null:require('./nova.cjs')
 function offerConfirmation(item,id){
   try{
     item.confirmKey=globalShortcut.register(confirmShortcut(),()=>{
-      if(bar===item&&item.expanded&&!item.canceled&&item.plan?.id===id)
+      if(bar===item&&(item.expanded||item.live)&&!item.canceled&&item.plan?.id===id)
         item.win.webContents.send('signflow:confirm-click')
     })
   }catch{ /* Use the review button. */ }
@@ -410,62 +413,89 @@ function taskCard(item,task,label,review){
 // Nova keeps no command list. Whatever was signed becomes the goal, and each
 // step is chosen by the model from a fresh screenshot. Only the drawing and
 // search overlays, which are not screen control, stay with the catalog.
+const overlay=/^(?:draw|circle|mark|highlight|point (?:to|at)|search)\b/i
 async function planComputer(item,text,signal){
-  if(!item.redirect&&/^(?:draw|circle|mark|highlight|point (?:to|at)|search)\b/i.test(text))return
+  if(!item.redirect&&overlay.test(text))return
   const enabled=await nova.available(signal)
   signal.throwIfAborted()
   nova.trace('goal',text,enabled?'screen control':'service has no Nova')
   if(!enabled)return
   const task=nova.createTask(text)
   task.prior=item.redirect
+  item.redirect=undefined
   return taskCard(item,task,'Start computer control',false)
 }
-// During a screen task Nova is the pointer. It flies to each target, stays
-// beside it while Windows clicks or types there, and goes on to the next one
-// from where it is. It returns to its place when the task pauses or ends.
-async function moveNova(item,target,step,signal){
+// A live Flow Dive session is a conversation. Keep a few recent lines so a
+// follow-up such as “and close it” has something to refer to. In memory only.
+function recall(item,who,text){
+  if(typeof text!=='string'||!text.trim())return
+  item.chat=[...(item.chat||[]),who+': '+text.replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu,' ').replace(/\s+/g,' ').trim().slice(0,400)].slice(-10)
+}
+// While a task runs the Windows pointer is drawn as Nova, so there is one
+// pointer on screen and it is the one that clicks. The helper restores the
+// user's pointers when this pipe closes or SignFlow is gone.
+let novaPointer
+function wearPointer(on){
+  if(mac)return
+  if(!on){
+    const child=novaPointer
+    novaPointer=undefined
+    child?.stdin.end()
+    return
+  }
+  if(novaPointer)return
+  try{
+    const child=novaPointer=require('node:child_process').spawn(path.join(__dirname,'SignFlowLocate.exe'),
+      ['--nova-pointer',String(process.pid)],{windowsHide:true,shell:false,stdio:['pipe','ignore','ignore']})
+    child.on('error',()=>{if(novaPointer===child)novaPointer=undefined})
+    child.stdin.on('error',()=>{})
+    child.once('exit',()=>{if(novaPointer===child)novaPointer=undefined})
+  }catch{ /* The task still runs with the ordinary pointer. */ }
+}
+function restorePointer(){
+  if(mac)return
+  try{require('node:child_process').execFile(path.join(__dirname,'SignFlowLocate.exe'),['--nova-pointer','0'],
+    {windowsHide:true,shell:false,timeout:4000},()=>{})}catch{ /* Nothing to restore. */ }
+}
+// The Flowbar stays where it is, camera on, while Nova works. It is left out
+// of screenshots, so the model can aim at something underneath it. Step
+// aside first so the click reaches the app and not the Flowbar.
+async function clearOfNova(item,target,signal){
   ink?.clear()
   const win=item.win
-  const {screen,nativeTheme}=require('electron')
-  const sleep=require('node:timers/promises').setTimeout
-  await sleep(60,undefined,{signal})
-  if(!Number.isInteger(target?.x)||!win.getBounds||step.kind==='key')return
-  const dest=screen.screenToDipPoint({x:target.x,y:target.y})
-  const start=win.getBounds()
-  const from=item.parked?start:{x:start.x+start.width/2,y:start.y+start.height/2}
-  if(!item.parked)item.home=start
-  item.parked=true
-  const mouse=screen.getCursorScreenPoint()
-  const frames=nativeTheme?.shouldUseReducedMotion?1:12
-  // Click-through, with its corner just off the target pixel, so the helper
-  // still finds the real control underneath.
-  win.setIgnoreMouseEvents(true)
-  for(let n=1;n<=frames;n++){
-    const p=1-Math.pow(1-n/frames,3)
-    const pos=screen.getCursorScreenPoint()
-    if(Math.hypot(pos.x-mouse.x,pos.y-mouse.y)>18)throw Object.assign(Error(),{notice:'You moved the mouse. Nova stopped.'})
-    win.setBounds({x:Math.round(from.x*(1-p)+(dest.x+3)*p),y:Math.round(from.y*(1-p)+(dest.y+3)*p),width:42,height:44})
-    await sleep(16,undefined,{signal})
-  }
-  await sleep(90,undefined,{signal})
-}
-function homeNova(item){
-  if(!item.parked)return
-  item.parked=false
-  const win=item.win
-  if(win.isDestroyed?.())return
-  win.setIgnoreMouseEvents(false)
-  win.setBounds(item.size||item.home)
+  if(!Number.isInteger(target?.x)||!win.getBounds||!item.area)return
+  const {screen}=require('electron')
+  const at=screen.screenToDipPoint({x:target.x,y:target.y})
+  const b=win.getBounds()
+  if(at.x<b.x-16||at.x>b.x+b.width+16||at.y<b.y-16||at.y>b.y+b.height+16)return
+  const area=item.area
+  const x=at.x>area.x+area.width/2?area.x+18:area.x+area.width-b.width-18
+  if(item.anchor)item.anchor={x:x+b.width/2,y:item.anchor.y}
+  win.setBounds({...b,x})
+  await require('node:timers/promises').setTimeout(140,undefined,{signal})
 }
 async function runComputer(item,task){
   const signal=item.planning.signal
   const active=()=>bar===item&&!item.canceled&&!quitting&&!signal.aborted
   item.computer=task
   task.started=true
+  const {screen}=require('electron')
+  let expected
+  // Every look, check and input goes through here. Once Nova has placed the
+  // pointer, finding it somewhere else means the user took the mouse.
+  const run=async(data,quit)=>{
+    if(expected){
+      const now=screen.getCursorScreenPoint()
+      if(Math.hypot(now.x-expected.x,now.y-expected.y)>24)throw Object.assign(Error(),{notice:'You moved the mouse, so I stopped.'})
+    }
+    try{return await nova.native(data,quit)}
+    finally{if(data.op==='apply'&&!['type','key'].includes(data.kind))expected=screen.getCursorScreenPoint()}
+  }
   try{
     if(task.visual)item.win.setContentProtection?.(true)
-    const options={signal,
-      show:(target,step)=>moveNova(item,target,step,signal)}
+    wearPointer(true)
+    const options={signal,run,
+      show:target=>clearOfNova(item,target,signal)}
     let result,effect
     while(active()){
       result=await nova.advance(task,options)
@@ -491,6 +521,7 @@ async function runComputer(item,task){
     if(!active())return {count:0,superseded:true}
     if(result.done){
       item.diveComplete=true
+      recall(item,'Nova',result.done)
       return {count:0,message:result.done}
     }
     const {target,step}=result
@@ -505,17 +536,20 @@ async function runComputer(item,task){
     if(!active())return {count:0,superseded:true}
     item.diveComplete=true
     nova.trace('task error',error.notice||error.desktopNotice||String(error?.stack||error))
-    return {count:0,error:error.notice||error.desktopNotice||'Nova couldn’t finish this task. Check the result before trying again.'}
+    const reason=error.notice||error.desktopNotice||'Nova couldn’t finish this task. Check the result before trying again.'
+    recall(item,'Nova',reason)
+    return {count:0,error:reason}
   }finally{
-    homeNova(item)
-    if(active()&&item.diveComplete){item.computer=undefined;item.watching=false;item.lifetime.abort();ink?.clear()}
+    wearPointer(false)
+    // A live session keeps its camera connection for the next request.
+    if(active()&&item.diveComplete){item.computer=undefined;item.watching=false;if(!item.live)item.lifetime.abort();ink?.clear()}
   }
 }
 
 const diveModes=['command','google','maps','youtube','gmail']
 function startDive(mode='command',typed=false) {
   if(!diveModes.includes(mode)||editorCapturing||quitting||inserting||restartPending)return false
-  if(bar?.dismissed||bar?.diveComplete)disposeBar(bar)
+  if(bar?.dismissed||bar?.diveComplete&&!bar.live)disposeBar(bar)
   if(bar||!localProxy||!autoSign())return false
   reset()
   watchEscape()
@@ -529,6 +563,8 @@ function commandReady(item){
 // Only a dedicated command session can produce a launch. Never accept URLs,
 // executable paths or steps from the renderer. Consume each plan at most once.
 async function divePlan(item,text){
+  // In a live session each finished request leaves the bar ready for another.
+  if(item.live&&!item.computer){item.diveRan=item.diveComplete=false;item.caption=undefined}
   if(!commandReady(item)||!item.ready||item.diveRan||!item.win.isVisible()||quitting)return null
   releaseConfirm(item)
   item.plan=item.reply=undefined
@@ -541,9 +577,25 @@ async function divePlan(item,text){
   mascot?.say('Thinking…','working','thinking')
   try{
     if(nova&&item.dive==='command'){
+      // Greetings, small talk and general questions get a direct answer
+      // without a screenshot. A request that plainly starts with an action
+      // skips this and goes straight to the screen.
+      let ack
+      if(await nova.available(task.signal)&&current()&&!item.redirect&&!overlay.test(text)&&!/^(?:please )?(?:open|close|click|type|go to|launch|start|scroll|press|turn|switch|maximi[sz]e|minimi[sz]e)\b/i.test(text.trim())){
+        const said=await nova.talk(text,item.chat||[],task.signal).catch(()=>undefined)
+        if(!current())return null
+        if(said?.kind==='reply'){
+          recall(item,'User',text)
+          recall(item,'Nova',said.reply)
+          item.reply=said.reply
+          return {message:said.reply}
+        }
+        ack=said?.reply
+      }
+      recall(item,'User',text)
       const computer=await planComputer(item,text,task.signal)
       if(!current())return null
-      if(computer)return computer
+      if(computer)return ack?{...computer,ack}:computer
     }
     const value=await interpret(text,item.dive,context,task.signal)
     if(!current())return null
@@ -586,7 +638,7 @@ async function divePlan(item,text){
 async function diveRun(item,id){
   const saved=item.plan
   if(!commandReady(item)||!saved||saved.id!==id||item.diveRan||
-    !item.win.isVisible()||quitting||saved.action.review&&!item.expanded)throw Error('Unavailable')
+    !item.win.isVisible()||quitting||saved.action.review&&!item.expanded&&!item.live)throw Error('Unavailable')
   releaseConfirm(item)
   rememberDive()
   item.diveRan=true
@@ -635,7 +687,7 @@ async function diveRun(item,id){
 // The camera-capable surface takes the place of idle Nova. Keep its face
 // anchored across preview and review resizes, including on secondary screens.
 function surfaceBounds(item,width,height){
-  const b=barBounds(item.area,width,height,item.strict&&width>200)
+  const b=barBounds(item.area,width,height,item.strict&&width>200||item.live&&width>200)
   if(!b||!item.anchor)return b
   const {area,anchor}=item
   const clamp=(v,left,right)=>Math.max(left,Math.min(right,Math.round(v)))
@@ -667,6 +719,7 @@ function openBar(target,dive,typed=false) {
   const win=item.win
   item.dive=dive
   item.typed=typed
+  item.live=!mac&&dive==='command'&&!typed&&!!keepSigning()
   if(dive&&!mac){
     item.anchor=mascot?.anchor?.()||screen.getCursorScreenPoint()
     item.area=screen.getDisplayNearestPoint(item.anchor).workArea
@@ -824,7 +877,7 @@ function configureBar(){
     item.dismissSeconds=dismissSeconds()
     item.preview=preview()?'always':'off'
     const custom=actionKeys?.overrides
-    return {...(!mac&&item.dive==='command'&&!item.typed?{handsFree:true,followUps:keepSigning()}:{}),...(custom&&Object.keys(custom).length?{actionKeys:custom}:{}),...(item.strict?{scope:item.setting.scope}:{}),...(item.dive?{dive:item.dive}:{}),...(item.typed?{typed:true}:{}),label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
+    return {...(!mac&&item.dive==='command'&&!item.typed?{handsFree:true,followUps:!!item.live,live:!!item.live}:{}),...(custom&&Object.keys(custom).length?{actionKeys:custom}:{}),...(item.strict?{scope:item.setting.scope}:{}),...(item.dive?{dive:item.dive}:{}),...(item.typed?{typed:true}:{}),label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
   })
   handle('sounds',()=>sounds())
   handle('preview',(item,action)=>{
@@ -904,6 +957,7 @@ function configureBar(){
       catch{
         intent=typeof value==='string'&&/^(?:stop|wait|cancel|pause)[.!?]*$/i.test(value.trim())?'stop':'unclear'
       }
+      nova.trace('signed during task',value,'→',intent)
       if(item.hearing!==turn||signal.aborted||item.computer!==task||!item.watching)return 'gone'
       if(intent==='append'){
         if(task.after.length>=4)return 'full'
@@ -931,6 +985,12 @@ function configureBar(){
     if(!item.ready||!bounds)return
     item.size=bounds
     item.win.setBounds(bounds)
+    // The live panel shows the camera and the conversation beside the work.
+    // It never takes the keyboard from the app Nova is using.
+    if(size?.live&&item.live){
+      if(item.expanded){item.expanded=false;disarm(item);item.win.setFocusable(false)}
+      return
+    }
     // Compact controls are mouse-only to preserve the caret. Review, Copy
     // and any manual access-code entry need a focusable window.
     const expanded=size.width>200

@@ -75,7 +75,8 @@ test('redirect uses the new words, shares a fresh display after the batch and ve
   assert.deepEqual(ops,['look','prepare'])
   assert.equal((await nova.advance(task,options)).step.kind,'type')
   assert.deepEqual(await nova.advance(task,options),{done:'Query entered',completed:false})
-  assert.deepEqual(ops,['look','prepare','apply','prepare','apply','look'])
+  // The unnamed click target is identified again right before the input.
+  assert.deepEqual(ops,['look','prepare','prepare','apply','prepare','apply','look'])
   assert.equal(requests[1].image,'bmV3')
   assert.deepEqual(requests[1].history,['Click','Type “New query”'])
 })

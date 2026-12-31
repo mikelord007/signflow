@@ -45,7 +45,7 @@ if(process.argv.includes('--signflow-ink')){
     pending: enabled => invoke('bar-pending',enabled),
     recover: text => invoke('bar-recover',text),
     onDestination: callback => subscribe('signflow:destination',callback),
-    resize: (width,height) => invoke('bar-resize',{width,height}),
+    resize: (width,height,live) => invoke('bar-resize',{width,height,live:live===true}),
     insert: text => invoke('bar-insert',text),
     close: () => ipcRenderer.send('signflow:bar-close'),
     editor: () => ipcRenderer.send('signflow:bar-editor'),

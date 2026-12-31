@@ -2,6 +2,12 @@
 
 Nova has no built-in command list. Whatever you sign becomes a goal. Nova takes a screenshot of the active display, asks the model for the next step, performs it with the pointer and keyboard, and looks again. SignFlow supplies the OpenAI connection for screen control, signed follow-ups and the drawing and search overlays.
 
+## A live conversation
+
+With **Keep signing while Nova works** on (the default), signed Flow Dive is one continuous session. A panel shows the camera, the words being recognised and a short You/Nova transcript. Each time you pause, Nova either answers or starts working, then goes back to listening in the same panel. Sign “hi” and it says hello. Ask a general question and it answers without looking at the screen. Ask for something on the PC and it works while the camera stays on, so you can sign to change direction or stop. This is turn-based on Sign-Speak’s recognition: Nova responds when a sentence is finished, not while you are mid-sign. The session closes on Esc or ×, or after 150 seconds with no signing, because live recognition uses Sign-Speak credits. A request that starts with a plain action word such as open, click or type skips the conversation check and goes straight to the screen.
+
+While a task runs, the Windows pointer itself is drawn as Nova. It glides to each target and is the pointer that clicks, so there is one pointer on screen and it stays visible over Start and Search. Your own pointer returns when the task pauses or ends, when SignFlow quits and at the next start. Moving the mouse stops the task. The panel stays where it is and steps aside if Nova needs to click underneath it.
+
 ## Computer control and interruptions
 
 1. Open **Flow Dive**. No API key or account setup is required in the app. Screen tasks require the [Nova service update](shared-signing.md#update-nova-on-the-existing-service) by the SignFlow owner.
@@ -10,7 +16,7 @@ Nova has no built-in command list. Whatever you sign becomes a goal. Nova takes 
 4. The same camera connection supports successive requests. Live recognition consumes Sign-Speak credits. Choose **Turn off camera** in a review to stop signing for this task or disable the setting for future tasks. Typed commands and the dedicated Search mode do not use this follow-up listener.
 5. Press **Esc** or choose **×** to cancel. Signing takes time to translate and the current task continues while a new request is being interpreted. Use Esc for an urgent stop. Actions already sent to Windows remain in effect.
 
-“Open Settings” is handled like any other goal. Nova typically presses the Windows key, types the name and picks the result it sees. Nothing is launched from a fixed list, so the same path works for any installed app. During a task Nova itself is the pointer: it flies to each target and stays beside it while Windows clicks or types there.
+“Open Settings” is handled like any other goal. Nova typically presses the Windows key, types the name and picks the result it sees. Nothing is launched from a fixed list, so the same path works for any installed app. Start and Search redraw their results while loading, so Nova identifies an unnamed row again right before clicking it.
 
 When Windows refuses a step (no text field has focus, a control is protected, the screen changed) or the model asks for an unavailable key, Nova tells the model why and it tries another way. Three refusals in a row end the task.
 
@@ -82,4 +88,4 @@ Run `npm run check` and `npm run test:packaged-camera` for isolated checks. Host
 
 ## Diagnosing a task
 
-`node scripts/nova-live.cjs "open settings"` runs the same loop from a terminal and prints each helper call, service call and model step. Add `--act` to send the input. Starting SignFlow.exe with `SIGNFLOW_NOVA_LOG` set to a file path records the same events from the app. Neither stores screenshots. Both are for development only.
+SignFlow keeps a local activity record of each helper call, service call and step in `nova-activity.log` in its data folder (`%APPDATA%\SignFlow`). It holds goals and outcomes, never screenshots or the text Nova typed, stays on the PC and is cut back at about 400 KB. `node scripts/nova-live.cjs "open settings"` runs the same loop from a terminal; add `--act` to send the input. `SIGNFLOW_NOVA_LOG` names a different record file for development.

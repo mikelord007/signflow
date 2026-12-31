@@ -110,6 +110,11 @@ internal static class SignFlowLocate {
                 if(UInt32.TryParse(args[1],out own)&&own!=0)NovaComputer.Run(own,()=>SetProcessDpiAwarenessContext(new IntPtr(-4)));
                 return;
             }
+            if(args.Length==2 && args[0]=="--nova-pointer"){
+                uint own;
+                if(UInt32.TryParse(args[1],out own))NovaComputer.WearPointer(own,()=>SetProcessDpiAwarenessContext(new IntPtr(-4)));
+                return;
+            }
             // Only the trusted main process requests a focus handoff. The
             // identifier contains no title, document text or control labels.
             if(args.Length==2 && args[0]=="--foreground"){
