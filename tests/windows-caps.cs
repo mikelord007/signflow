@@ -15,7 +15,7 @@ class DoubleCaps {
         uint pid=uint.Parse(args[0]);
         var hwnd=GetForegroundWindow();
         bool away=args.Length==2 && args[1]=="away";
-        string expected=away?"SignFlow Away Fixture":"SignFlow Composer Fixture";
+        string expected=args.Length==2 && args[1]=="notepad"?"Notepad":away?"SignFlow Away Fixture":"SignFlow Composer Fixture";
         for(int i=0;i<2;i++){
             uint current;
             var title=new StringBuilder(200);

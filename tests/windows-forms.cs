@@ -95,7 +95,7 @@ class FormsFixture {
         Check(checkedDialog,"The file name target was not checked.");
     }
 
-    static async Task Exercise(Form form,TextBoxBase field,string[] args,bool redirect=false) {
+    static async Task Exercise(Form form,TextBoxBase field,string[] args,bool redirect=false,bool context=false) {
         const string initial="Hello Maya!";
         field.Text=initial;
         Check(field.Focus(),"Could not focus the fixture.");
@@ -107,7 +107,7 @@ class FormsFixture {
         counter.AssignHandle(field.Handle);
         int keys=0;
         field.KeyDown+=(s,e)=>keys++;
-        using(var helper=Process.Start(new ProcessStartInfo(args[0],args[1]) {
+        using(var helper=Process.Start(new ProcessStartInfo(args[0],args[1]+(context?" --context":"")) {
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true
         })) {
             try {
@@ -172,6 +172,7 @@ class FormsFixture {
                         Console.WriteLine("Testing "+field.Name);
                         await Exercise(form,field,args);
                     }
+                    await Exercise(form,fields[1],args,false,true);
                     result=0;
                 }catch(Exception error){
                     Console.Error.WriteLine(error.Message);

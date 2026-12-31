@@ -1,6 +1,6 @@
 import {chromium} from 'playwright'
 import assert from 'node:assert/strict'
-import {execFileSync,spawn} from 'node:child_process'
+import {execFileSync} from 'node:child_process'
 import {resolve} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
 import {runBar} from './comet-bar.mjs'
@@ -15,17 +15,16 @@ const keys=compile('windows-caps')
 const press=pid=>()=>execFileSync(keys,[String(pid)],{windowsHide:true,timeout:5000})
 // Keep each fixture independent. Report every failure while still exercising
 // the other destinations on this disposable runner. Never share a profile.
-async function nativeEditor(){
-  const editor=spawn(compile('windows-context','/r:System.Windows.Forms.dll'),[],{windowsHide:true})
-  let events=''
-  editor.stdout.on('data',d=>{events+=d})
-  try{
-    for(let i=0;i<100&&!events;i++)await wait(70)
-    assert.match(events,/ready/)
-    await runBar({context:'native-context',doubleCaps:press(editor.pid),move:()=>wait(350)})
-    await wait(300)
-    assert.deepEqual(events.trim().split(/\s+/),['ready','exact'])
-  }finally{editor.kill()}
+if(process.argv[2]==='--notepad'){
+  const pid=Number(process.argv[3])
+  assert(Number.isInteger(pid)&&pid>0)
+  await runBar({context:'native-context',doubleCaps:()=>execFileSync(keys,[String(pid),'notepad'],
+    {windowsHide:true,timeout:5000}),move:()=>wait(350)})
+  process.exit(0)
+}
+function nativeEditor(){
+  execFileSync('pwsh',['-NoProfile','-File',resolve('tests/windows-notepad.ps1'),'-ContextCheck'],
+    {stdio:'inherit',timeout:70000,windowsHide:true})
 }
 async function chrome(run){
   const browser=await chromium.launch({channel:'chrome',headless:false,args:['--disable-extensions','--disable-background-networking','--force-renderer-accessibility','--host-resolver-rules=MAP * ~NOTFOUND']})

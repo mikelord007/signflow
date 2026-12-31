@@ -1,4 +1,5 @@
 # Disposable GitHub-hosted Windows runner only. Never open or save a file.
+param([switch]$ContextCheck)
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'Notepad integration requires an isolated GitHub-hosted Windows runner.'
@@ -48,6 +49,14 @@ $target = $null
 try {
     if (!$app.WaitForInputIdle(10000)) { throw 'Notepad did not start.' }
     [NotepadFixture]::Check($app, '')
+    if ($ContextCheck) {
+        # Only this unsaved document on the clean hosted runner may receive keys.
+        node "$PSScriptRoot/windows-context.mjs" --notepad $app.Id
+        if ($LASTEXITCODE) { throw 'Notepad shortcut review failed.' }
+        [NotepadFixture]::Check($app, 'I can do Thursday at 3 PM. Could we meet online?')
+        Write-Output 'Verified exactly one context reply using double Caps in fresh Notepad.'
+        return
+    }
     $target = [Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]@{
         FileName=$helper; Arguments="$PID"; UseShellExecute=$false; CreateNoWindow=$true
         RedirectStandardInput=$true; RedirectStandardOutput=$true
