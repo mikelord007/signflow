@@ -106,11 +106,6 @@ async function clickOrb(win){
   wc.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...point})
   wc.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...point})
 }
-function expectCaption(win,state,text){
-  stage='mascot '+state+' caption'
-  return waitForMascot(win,view=>view.state===state&&view.status===text&&view.typed===text)
-}
-
 // This function runs only in a hidden test renderer. The browser captures
 // its synthetic camera and sends video to a real, local peer.
 function installPeer(text){
@@ -228,9 +223,15 @@ app.whenReady().then(async()=>{
     if(scenario==='cancel')await run("document.querySelector('.quickCancel').click()")
     else{
       if(scenario==='command'){
-        await expectCaption(orb,'signing','Sign now. Click me when you’re done.')
+        assert(!orb.isVisible())
+        assert.equal(await run("document.querySelector('.quickLabel').textContent"),'Sign now')
         stage='mascot finish click'
-        await clickOrb(orb)
+        const point=await run(`(()=>{
+          const r=document.querySelector('.novaFace').getBoundingClientRect()
+          return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}
+        })()`)
+        for(const type of ['mouseDown','mouseUp'])
+          bar.webContents.sendInputEvent({type,button:'left',clickCount:1,...point})
       }else pickTarget()
       const expected=scenario==='dictation'?'review':'done'
       for(let i=0;i<180&&await phase()!==expected;i++){
@@ -246,7 +247,7 @@ app.whenReady().then(async()=>{
       }else{
         assert(!bar.isFocused())
         assert.match(await run("document.querySelector('.diveReceipt').textContent"),/Open Gmail in Chrome/)
-        await expectCaption(orb,'done','Opening Gmail in Chrome.')
+        assert(!orb.isVisible())
         stage='Chrome destination'
         await verifyChrome()
       }

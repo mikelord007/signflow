@@ -174,6 +174,10 @@ function createMascot({panel,page,preferences,start,active,enabled,cancel}){
   })
   for(const name of channels)ipcMain.on('signflow:mascot-'+name,listeners[name])
   for(const event of changes)screen.on(event,reposition)
-  return {show,hide,visible,say,settle,destroy}
+  function anchor(){
+    layout()
+    return {x:point.x+size/2,y:point.y+size/2}
+  }
+  return {show,hide,visible,say,settle,destroy,anchor}
 }
 module.exports={createMascot}

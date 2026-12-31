@@ -1,0 +1,235 @@
+// One foreground observation or one user-approved operation per process.
+// No command lines, model-supplied paths or clipboard. Requests travel on stdin.
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Web.Script.Serialization;
+using System.Windows.Automation;
+using System.Windows.Forms;
+
+internal static class NovaComputer {
+    internal class Request {
+        public string op {get;set;}
+        public string kind {get;set;}
+        public string value {get;set;}
+        public string stamp {get;set;}
+        public string window {get;set;}
+        public int x {get;set;}
+        public int y {get;set;}
+        public int toX {get;set;}
+        public int toY {get;set;}
+    }
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd,uint flag);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] static extern uint SendInput(uint count,Input[] events,int size);
+    [StructLayout(LayoutKind.Sequential)] struct Mouse { public int x,y,data; public uint flags,time; public UIntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] struct Keyboard { public ushort key,scan; public uint flags,time; public UIntPtr extra; }
+    [StructLayout(LayoutKind.Explicit)] struct Data {
+        [FieldOffset(0)] public Mouse mouse;
+        [FieldOffset(0)] public Keyboard key;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct Input { public uint type; public Data data; }
+    static Input Key(ushort key,bool up,bool text=false){
+        var input=new Input {type=1};
+        input.data.key=new Keyboard{key=text?(ushort)0:key,scan=text?key:(ushort)0,flags=(up?2u:0u)|(text?4u:0u)};
+        return input;
+    }
+    static Input Pointer(uint flags,int delta=0){
+        var input=new Input();
+        input.data.mouse=new Mouse{flags=flags,data=delta};
+        return input;
+    }
+    static Input Move(Point point){
+        var r=SystemInformation.VirtualScreen;
+        var input=Pointer(0xC001);
+        input.data.mouse.x=(int)((point.X-r.X+.5)*65536/r.Width);
+        input.data.mouse.y=(int)((point.Y-r.Y+.5)*65536/r.Height);
+        return input;
+    }
+    static Input[] Events(Request r,Point point){
+        if(r.kind=="type"){
+            if(String.IsNullOrWhiteSpace(r.value)||r.value.Length>1500||r.value.Any(Char.IsControl))return null;
+            return r.value.SelectMany(c=>new[]{Key(c,false,true),Key(c,true,true)}).ToArray();
+        }
+        if(r.kind=="key"){
+            // No arbitrary key codes or shell shortcuts.
+            var keys=new System.Collections.Generic.Dictionary<string,ushort[]>{
+                {"enter",new ushort[]{13}},{"tab",new ushort[]{9}},{"space",new ushort[]{32}},
+                {"backspace",new ushort[]{8}},{"up",new ushort[]{38}},{"down",new ushort[]{40}},
+                {"left",new ushort[]{37}},{"right",new ushort[]{39}},{"home",new ushort[]{36}},
+                {"end",new ushort[]{35}},{"page up",new ushort[]{33}},{"page down",new ushort[]{34}},
+                {"windows",new ushort[]{91}},{"shift+tab",new ushort[]{16,9}},{"alt+tab",new ushort[]{18,9}},
+                {"ctrl+a",new ushort[]{17,65}},{"ctrl+f",new ushort[]{17,70}},{"ctrl+l",new ushort[]{17,76}},
+                {"ctrl+t",new ushort[]{17,84}},{"ctrl+z",new ushort[]{17,90}},{"ctrl+s",new ushort[]{17,83}}
+            };
+            var codes=keys[r.value];
+            return codes.Select(k=>Key(k,false)).Concat(codes.Reverse().Select(k=>Key(k,true))).ToArray();
+        }
+        var move=Move(point);
+        switch(r.kind){
+            case "click": case "label":return new[]{move,Pointer(2),Pointer(4)};
+            case "double_click":return new[]{move,Pointer(2),Pointer(4),Pointer(2),Pointer(4)};
+            case "right_click":return new[]{move,Pointer(8),Pointer(16)};
+            case "move":return new[]{move};
+            case "scroll":return new[]{move,Pointer(0x800,r.value=="up"?480:-480)};
+            case "drag":return new[]{move,Pointer(2),Move(new Point(r.toX,r.toY)),Pointer(4)};
+            default:return null;
+        }
+    }
+    static uint Owner(IntPtr hwnd,uint excluded){
+        uint pid;
+        if(hwnd==IntPtr.Zero||GetWindowThreadProcessId(hwnd,out pid)==0||pid==excluded)throw new Exception();
+        return pid;
+    }
+    static string Window(IntPtr hwnd,uint excluded){
+        return hwnd.ToInt64()+","+Owner(hwnd,excluded);
+    }
+    static bool Sensitive(AutomationElement e){
+        var c=e.Current;
+        return c.IsPassword||FieldPolicy.Sensitive((c.Name??"")+" "+(c.AutomationId??""));
+    }
+    static string Id(AutomationElement e){
+        return String.Join(".",e.GetRuntimeId())+"|"+e.Current.AutomationId+"|"+e.Current.Name;
+    }
+    static Point Center(AutomationElement e){
+        var r=e.Current.BoundingRectangle;
+        if(r.IsEmpty||r.Width<2||r.Height<2)throw new Exception();
+        return new Point((int)(r.X+r.Width/2),(int)(r.Y+r.Height/2));
+    }
+    static void Reply(object obj){
+        Console.Write(new JavaScriptSerializer().Serialize(obj));
+    }
+    static string Fingerprint(string value){
+        using(var sha=System.Security.Cryptography.SHA256.Create())
+            return Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(value)));
+    }
+    // Resolve the actual installed Start entry. Never run a path supplied by a user or model.
+    static void App(Request r){
+        var type=Type.GetTypeFromProgID("Shell.Application");
+        dynamic shell=Activator.CreateInstance(type);
+        dynamic apps=shell.NameSpace("shell:AppsFolder").Items();
+        dynamic found=null;
+        foreach(dynamic app in apps){
+            if(!String.Equals((string)app.Name,r.value,StringComparison.OrdinalIgnoreCase))continue;
+            if(found!=null)return;
+            found=app;
+        }
+        if(found==null)return;
+        string stamp=Fingerprint((string)found.Path);
+        if(r.op=="prepare"){Reply(new{stamp});return;}
+        if(r.op=="apply"&&r.stamp==stamp){found.InvokeVerb("");Reply(new{ok=true});}
+    }
+    internal static void Run(uint excluded){
+        Console.OutputEncoding=new UTF8Encoding(false);
+        var r=new JavaScriptSerializer().Deserialize<Request>(Encoding.UTF8.GetString(Convert.FromBase64String(Console.ReadLine())));
+        if(r.kind=="open"){
+            var thread=new System.Threading.Thread(()=>{try{App(r);}catch{ /* No unverified launch. */ }});
+            thread.SetApartmentState(System.Threading.ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            return;
+        }
+        IntPtr hwnd=GetForegroundWindow();
+        var window=Window(hwnd,excluded);
+        if(!String.IsNullOrEmpty(r.window)&&r.window!=window)return;
+        var bounds=Screen.FromHandle(hwnd).Bounds;
+        var focused=AutomationElement.FocusedElement;
+        if(r.op=="look"){
+            if(focused!=null && Sensitive(focused))return;
+            double scale=Math.Min(1,1440.0/Math.Max(bounds.Width,bounds.Height));
+            using(var full=new Bitmap(bounds.Width,bounds.Height))
+            using(var g=Graphics.FromImage(full))
+            using(var stream=new MemoryStream()){
+                g.CopyFromScreen(bounds.Location,Point.Empty,bounds.Size);
+                using(var small=new Bitmap(full,(int)(bounds.Width*scale),(int)(bounds.Height*scale))){
+                    small.Save(stream,ImageFormat.Jpeg);
+                    if(stream.Length>900000||GetForegroundWindow()!=hwnd)return;
+                    Reply(new{window,left=bounds.X,top=bounds.Y,width=bounds.Width,height=bounds.Height,
+                        w=small.Width,h=small.Height,image=Convert.ToBase64String(stream.ToArray())});
+                }
+            }
+            return;
+        }
+        Point point=new Point(r.x,r.y);
+        string identity=window;
+        bool navigation=false;
+        string control="", roleName="";
+        var destination=hwnd;
+        bool keyboard=r.kind=="key"||r.kind=="type";
+        if(keyboard){
+            if(focused==null||Sensitive(focused)||!focused.Current.HasKeyboardFocus)return;
+            var root=AutomationElement.FromHandle(hwnd);
+            var node=focused;
+            for(int i=0;node!=null&&i<64&&!Automation.Compare(node,root);i++)
+                node=TreeWalker.RawViewWalker.GetParent(node);
+            if(node==null||!Automation.Compare(node,root))return;
+            if(r.kind=="type"){
+                var c=focused.Current;
+                if(c.ControlType!=ControlType.Edit&&c.ControlType!=ControlType.Document&&
+                    c.ControlType!=ControlType.Group&&c.ControlType!=ControlType.ComboBox)return;
+                object pattern;
+                if(focused.TryGetCurrentPattern(ValuePattern.Pattern,out pattern)&&((ValuePattern)pattern).Current.IsReadOnly)return;
+                if(FieldPolicy.Recipient(c.Name)||FieldPolicy.Recipient(c.AutomationId,true))return;
+            }
+            point=Center(focused);
+            roleName=focused.Current.ControlType.ProgrammaticName;
+            control=focused.Current.Name??"";
+            identity+="|"+Id(focused);
+        }else{
+            AutomationElement named=null;
+            if(r.kind=="label"){
+                var root=AutomationElement.FromHandle(hwnd);
+                var matches=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.NameProperty,r.value,PropertyConditionFlags.IgnoreCase));
+                foreach(AutomationElement item in matches){
+                    var c=item.Current;
+                    if(c.IsOffscreen||!c.IsEnabled||c.ControlType==ControlType.Text||c.ControlType==ControlType.Image||c.BoundingRectangle.IsEmpty)continue;
+                    if(named!=null)return;
+                    named=item;
+                }
+                if(named==null)return;
+                point=Center(named);
+            }
+            if(r.kind=="scroll"&&String.IsNullOrEmpty(r.window))point=Center(AutomationElement.FromHandle(hwnd));
+            if(!bounds.Contains(point)||r.kind=="drag"&&!bounds.Contains(r.toX,r.toY))return;
+            var owner=GetAncestor(WindowFromPoint(point),2);
+            if((r.kind=="label"||String.IsNullOrEmpty(r.window))&&owner!=hwnd)return;
+            var hit=AutomationElement.FromPoint(new System.Windows.Point(point.X,point.Y));
+            if(hit==null||hit.Current.IsPassword||!hit.Current.IsEnabled)return;
+            destination=owner;
+            var role=hit.Current.ControlType;
+            if(!Sensitive(hit)){
+                roleName=role.ProgrammaticName;
+                control=hit.Current.Name??"";
+            }
+            navigation=owner==hwnd&&!Sensitive(hit)&&(role==ControlType.Edit||role==ControlType.TabItem);
+            identity+="|"+role.Id+"|"+navigation;
+            if(named!=null){
+                var candidate=hit;
+                for(int i=0;candidate!=null&&i<8&&!Automation.Compare(candidate,named);i++)
+                    candidate=TreeWalker.RawViewWalker.GetParent(candidate);
+                if(candidate==null||!Automation.Compare(candidate,named))return;
+            }
+            identity+="|"+Window(owner,excluded)+"|"+Id(hit)+"|"+point;
+            if(r.kind=="drag")identity+="|"+Window(GetAncestor(WindowFromPoint(new Point(r.toX,r.toY)),2),excluded);
+        }
+        var stamp=Fingerprint(identity);
+        if(GetForegroundWindow()!=hwnd)return;
+        if(r.op=="prepare"){
+            using(var process=Process.GetProcessById((int)Owner(destination,excluded)))
+                Reply(new{stamp,window,x=point.X,y=point.Y,app=process.ProcessName,navigation,roleName,control=control.Length>100?"":control});
+            return;
+        }
+        if(r.op!="apply"||stamp!=r.stamp)return;
+        var events=Events(r,point);
+        if(events==null||new[]{1,2,16,17,18,91,92}.Any(k=>GetAsyncKeyState(k)<0)||GetForegroundWindow()!=hwnd)return;
+        if(SendInput((uint)events.Length,events,Marshal.SizeOf(typeof(Input)))==events.Length)Reply(new{ok=true});
+    }
+}

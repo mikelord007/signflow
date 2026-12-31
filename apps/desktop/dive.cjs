@@ -199,4 +199,4 @@ async function launch(step,{env=process.env,isFile:exists=isFile,spawn:start=spa
     throw failure('launch_failed','Couldn’t open '+app.name+'. Try again.')
   }
 }
-module.exports={interpret,plan,contextFor,visualFor,launch}
+module.exports={interpret,plan,contextFor,visualFor,launch,known:name=>[...destinations.keys()].some(v=>v.toLowerCase()===name.toLowerCase())}

@@ -1,10 +1,10 @@
 # SignFlow · Quick signing on Windows
 
-For commands, select **[Flow Dive](flow-dive.md)** or click Nova, the floating butterfly. The ordinary dictation shortcut never interprets a new take as an action.
+For commands, select **[Flow Dive](flow-dive.md)** or click Nova, the floating butterfly. The camera preview sits above Nova with × and ✓ beside the butterfly. A pause ends a Nova command automatically. The ordinary dictation shortcut never interprets a new take as an action.
 
 Launch **SignFlow** from Start. Double-tap **Caps Lock** or press **Ctrl+Shift+Space**. With live signing enabled and permitted, the camera starts even if there’s no active text box. For literal signing, put the caret in a field or select text before finishing. For [screen context](windows-context.md), choose the source and check the intended destination. Review the result before insertion.
 
-SignFlow can load the bar in advance. It keeps the camera off and uses no recognition credits while idle. Wait for **Sign now**. On the local Windows shortcut, green means the camera is capturing your signing. SignFlow can hold video in memory while it connects to Sign-Speak, then send it in order. If your device lacks this feature, green waits for the live connection. Canceling and starting again can use another credit.
+SignFlow can load the bar in advance. It keeps the camera off and uses no recognition credits while idle. Wait for **Sign now**. Windows dictation continues through pauses until you finish or cancel. There is no 45-second cutoff. Live recognition uses credits while active. Double-tap Caps Lock or use the assigned shortcut to finish in the editor or signing bar. On the bar, ✓ finishes and × cancels. On the local Windows shortcut, green means the camera is capturing your signing. SignFlow can hold video in memory while it connects to Sign-Speak, then send it in order. If your device lacks this feature, green waits for the live connection. Canceling and starting again can use another credit.
 
 **Settings & privacy → Signing model** changes the final translation model for the next Windows editor or shortcut session. View is the default. Glimpse prioritizes speed, Glance balances speed and quality, and Gaze scores highest on longer clips in [Sign-Speak’s tests](https://docs.sign-speak.com/#choosing-a-recognition-model). All use Glimpse for provisional text. Your choice is stored on this PC. If the last session used a different model, Settings shows its name. Older shared services continue using Glance until the owner updates them.
 

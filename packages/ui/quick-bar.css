@@ -182,3 +182,41 @@ button.quickHide svg.lucide{width:13px;height:13px}
   .quickBar :is(button,textarea),.quickPreview button{border:1px solid ButtonText}
   .quickPill[data-phase=signing]{border-color:Highlight}
 }
+
+/* Nova replaces the dictation pill. The preview, controls and live status
+   move together in one transparent window. */
+.quickBar[data-nova].quickPill[data-phase]{
+  height:72px;padding:0 10px 19px;background:none;border:0;box-shadow:none;animation:none;clip-path:none
+}
+.quickBar[data-nova] .quickHead .pip{width:32px;height:32px}
+.quickBar[data-nova] .quickState{display:grid;position:static;place-items:center}
+.quickBar[data-nova] .quickState .quickHand{display:none}
+.quickBar[data-nova] .quickLabel{
+  position:absolute;bottom:0;left:50%;transform:translateX(-50%);border-radius:14px;
+  padding:3px 10px;white-space:nowrap;background:#242456;color:white;border:1px solid #c9ceff
+}
+.quickBar[data-nova] .quickLive .quickLabel{background:#133f38;color:#baffdd;border-color:#94f2cb}
+.quickBar[data-nova] button.novaFace,.quickBar[data-nova] button.novaFace:hover{
+  width:52px;height:52px;background:none;opacity:1;filter:drop-shadow(0 2px 1px #12103e77)
+}
+.quickBar[data-nova] button.novaFace .pip{width:50px;height:50px}
+.quickBar[data-nova] button.novaFace svg.novaPointer{width:32px;height:32px;fill:#94f2cb;color:#242456;filter:drop-shadow(0 0 1px white)}
+.quickBar[data-nova].quickPill button:is(.quickCancel,.quickFinish){
+  width:34px;height:34px;border:1.5px solid #d8ddff;box-shadow:0 2px 5px #12103e61
+}
+.quickBar[data-nova].quickPill .quickCancel{background:#242456}
+.quickBar[data-nova].quickPill button.quickFinish:enabled{background:#94f2cb;color:#172045;border-color:white}
+.quickBar[data-nova].quickPill button.quickFinish:enabled:hover{background:#d5ffec}
+.quickBar[data-nova] + :is(.quickPreview,.quickPreviewNote){bottom:80px}
+@media(prefers-reduced-motion:no-preference){
+  .quickBar[data-nova] .quickLive .pipWings{animation:pipFlutter 1.6s ease-in-out infinite}
+  .novaPointer{animation:novaShrink .22s ease-out}
+  @keyframes novaShrink{from{transform:scale(1.5)}}
+}
+.quickBar[data-nova] .novaListening{color:#94f2cb;font-size:11px;line-height:1.2}
+.quickBar[data-nova] .quickLabel:has(.novaListening){bottom:-1px;line-height:11px}
+@media(max-width:60px){
+  .quickBar[data-nova][data-phase=inserting]{display:block;padding:0;width:100%;height:40px}
+  .quickBar[data-nova][data-phase=inserting] :is(.quickLabel,.quickCancel,.quickFinish){display:none}
+  .quickBar[data-nova] button.novaFace{width:36px;height:36px}
+}

@@ -68,6 +68,7 @@ function mockTake(t,opts={}) {
     })
   }
   const take=new Live({
+    followUps:opts.followUps,manualFinish:opts.manualFinish,
     status:value=>status.push(value), preview:value=>previews.push(value),
     delta:value=>deltas.push(value), final:(value,id,segments,turns,notice)=>{
       finals.push(value);turnDetails.push({turns,notice})
@@ -964,3 +965,50 @@ test('automatic take limit and finalization timeout stop capture, then abandon t
   assert.deepEqual(f.finals,[])
   assert.equal(f.peers[0].closed,true)
 })
+
+test('Nova hears multiple follow-ups beyond 45 seconds on a single live camera and lease',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const f=mockTake(t,{followUps:true})
+  await f.start()
+  f.channel.open()
+  f.channel.emit('session.admitted')
+  t.mock.timers.tick(90000)
+  assert.deepEqual(f.sent.map(m=>m.type),['slr.start'])
+  for(const item_id of ['A','B']){
+    f.channel.emit('slr.transcript.delta',{item_id,text:'After that'})
+    f.take.stop()
+    f.channel.emit('slr.stopped')
+    f.channel.emit('slr.transcript.done',{item_id,text:item_id})
+    f.channel.emit('slr.transcript.done',{item_id,text:'stale'})
+    t.mock.timers.tick(60000)
+    assert.equal(f.track.stops,0)
+  }
+  assert.deepEqual(f.finals,['A','B'])
+  assert.deepEqual(f.sent.map(m=>m.type),['slr.start','slr.stop','slr.start','slr.stop','slr.start'])
+  assert.equal(f.requests.filter(r=>r.url===origin+'/api/session').length,1)
+  f.take.cancel()
+  assert.equal(f.track.stops,1)
+  assert.equal(f.requests.filter(r=>r.url.endsWith('/release')).length,1)
+})
+
+for(const buffered of [true,false]){
+  test('Windows dictation continues for ten minutes until explicit Finish, buffered '+buffered,async t=>{
+    t.mock.timers.enable({apis:['setTimeout']})
+    const f=buffered?bufferedTake(t,{manualFinish:true}):mockTake(t,{manualFinish:true,origin:local})
+    await f.start()
+    f.ready?.()
+    f.channel.open()
+    f.channel.emit('session.admitted')
+    t.mock.timers.tick(600000)
+    assert.deepEqual(f.errors,[])
+    assert.equal(f.track.stops,0)
+    assert.deepEqual(f.sent.map(m=>m.type),['slr.start'])
+    f.take.stop()
+    f.drained?.()
+    await flush()
+    assert.equal(f.track.stops,1)
+    assert.deepEqual(f.sent.map(m=>m.type),['slr.start','slr.stop'])
+    f.channel.emit('slr.transcript.done',{item_id:'one',text:'The entire message.'})
+    assert.deepEqual(f.finals,['The entire message.'])
+  })
+}

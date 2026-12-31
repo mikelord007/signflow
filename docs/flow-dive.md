@@ -1,18 +1,29 @@
 # Flow Dive on Windows
 
-Flow Dive turns a signed instruction into a tool request using OpenAI GPT-5.4. The model chooses the action and invents the pen strokes for each drawing. Windows handles the camera, finds real controls, checks permissions and performs approved actions. A missing model, a lost connection or an invalid action leaves the desktop unchanged.
+Nova can open Windows Settings, find an installed app by name and perform simple actions locally. Basic commands also use the shared OpenAI service. For tasks that depend on what you see, you can connect your own OpenAI API key and let Nova look at the active display, navigate and request input.
+
+## Computer control and interruptions
+
+1. Go to **Settings & privacy → Flow Dive → Computer control**. Enter your personal OpenAI API key and select **Save key**. Your API project needs access to GPT-5.4 and the computer tool. OpenAI API charges apply. You can remove the key here.
+2. Close private windows before starting a screen task. Click Nova or press **Ctrl + Alt + Space**. Sign a goal such as “Find the Bluetooth switch and show me whether it’s on.” Pause. When translated words stop changing for 1.8 seconds, Nova asks Sign-Speak to finish the sentence and acts on the final translation. You can finish sooner with ✓. Screen tasks automatically share the active display with OpenAI through your connected key.
+3. **Keep signing while Nova works** defaults on under **Settings & privacy → Flow Dive**. During a screen task the camera stays active, including while an action awaits review. Sign naturally. “When you finish, open YouTube in Chrome” queues another goal. “Actually, open Calendar instead” replaces the plan. A request to wait or cancel ends it. The first provisional words alone never halt a task. OpenAI interprets completed requests with the active goal, recent actions and queued requests. Unclear or unrelated input leaves the plan unchanged. There is no required keyword.
+4. The same camera connection supports successive requests. Live recognition consumes Sign-Speak credits. Choose **Turn off camera** in a review to stop signing for this task or disable the setting for future tasks. Typed commands and the dedicated Search mode do not use this follow-up listener.
+5. Press **Esc** or choose **×** to cancel. Signing takes time to translate and the current task continues while a new request is being interpreted. Use Esc for an urgent stop. Actions already sent to Windows remain in effect.
+
+Nova observes the display after each group of actions. It can navigate with the pointer and keyboard, select identifiable Windows settings and type in supported fields. Some actions, including less certain clicks, typing and dragging, still require **Run**. Windows rechecks the target before acting. The current limits are four queued goals, 16 model responses for screen actions and 32 actions in a task including queued goals. A queued goal begins only when the model reports completion of the preceding goal. Check the outcome yourself. Protected fields, elevated windows, unrecognized controls, unsupported keys and display changes can interrupt a task.
 
 ## Try it
 
 In the Windows editor, **Flow Dive** opens beside **Dictation** and **Support form** as a tab. Finish signing or close your preview before switching. Select the previous tab to get back to your draft or form. Opening the tab alone leaves the camera off. The shortcuts below are defaults. Change them in **Settings & privacy → Shortcuts**.
 
 1. Open SignFlow and finish the tour. Click Nova, the floating butterfly, or use **Ctrl + Alt + Space**. You can also select **Flow Dive → Sign a command** in the editor. The app needs live signing and camera shortcuts enabled.
-2. Wait for **Sign now**, then sign. Click Nova again, use ✓ or repeat the shortcut to finish. The camera stops. Escape cancels. A submitted model request can still count toward the allowance.
-3. Read the caption beside Nova. A simple app launch can happen immediately. For a click, search, uncertain translation or follow-up using recent context, review the proposed action in the bar. Choose **Run** or cancel. Editing the instruction requires a new model request and a fresh review.
+2. Wait for **Sign now**, then sign. Pause to finish a command, or click Nova, use ✓ or repeat the shortcut. For a dedicated search, finish explicitly. Escape cancels. A submitted model request can still count toward the allowance.
+3. Read the proposal on Nova’s card. A simple app launch can happen immediately. For a click, search, uncertain translation or follow-up using recent context, review the proposed action on the card. Choose **Run** or cancel. Editing the instruction requires a new model request and a fresh review.
 4. Drag Nova wherever you like. On Windows, choose **×** to close Nova and cancel a pending command. The Flow Dive shortcut brings Nova back. Right-click to hide Nova between commands. Restore idle display in **Settings & privacy → Flow Dive → Show Nova on the desktop**. Change the shortcut in **Settings & privacy → Shortcuts**. The idle butterfly uses no camera or model calls. **Double Caps Lock** starts ordinary dictation when no bar is active. Dictating an instruction never runs it.
 
 | Try signing | Expected behavior |
 | --- | --- |
+| “Can you open Settings?” | Open the Windows Settings app directly without a screenshot or API key. |
 | “Go to Chrome, open Gmail.” | Open the Gmail inbox in installed Chrome, using the browser’s existing profile. The website may ask you to sign in. |
 | “Open Calendar there.” | The model can refer to the previous site and browser for one minute. Check the resolved browser before running. |
 | “Find beginning ASL lessons on YouTube.” | Review the search before any words go to YouTube. Alternatively choose **Flow Dive → Search**, select a service and sign just the query. |
@@ -21,22 +32,24 @@ In the Windows editor, **Flow Dive** opens beside **Dictation** and **Support fo
 | “Draw an engine.” | Animate the model’s original line segments on a click-through surface. Escape dismisses the overlay. Illustrations can contain mistakes. |
 | “What does a carburetor do?” | Display the model’s short answer beside the mascot. |
 
-The examples illustrate intentions. They are not stored phrase mappings. Sign-Speak can misunderstand a sign, and OpenAI can misinterpret an accurate translation. Check the result before taking further action.
+These examples include local commands and shared service examples without a personal connection. Sign-Speak can misunderstand a sign, and OpenAI can misinterpret an accurate translation. Check the result before taking further action.
 
 Nova’s wings move together in a nod to the [ASL sign for butterfly](https://www.lifeprint.com/asl101/pages-signs/b/butterfly.htm). Captions and status indicators stay visible with reduced motion or sound turned off.
 
-## Capabilities and limits
+## Shared service capabilities and limits
 
 - The model can request up to three destinations. The Windows adapter resolves five browsers, five local apps and common web destinations. See [the tool catalog](../apps/desktop/dive.cjs). No model text goes to a shell, executable path or arbitrary URL. A receipt confirms the handoff to Windows. It cannot confirm page load or account state.
 - The model can locate a named control. Windows UI Automation must expose an unambiguous accessible name and bounds. Hidden, custom-drawn, differently localized or duplicate controls may fail. Keep the intended app in front. Coordinates are local, and the overlay does not intercept clicks.
 - Invocations are limited to ordinary visible buttons named Help, Settings, Preferences, Back, Forward, Next page, Previous page, Zoom in, Zoom out, View, Menu or More options. Labels alone do not establish what a third-party app will do. Check the highlighted target. No blind mouse injection, file operations, message sending or unattended workflows.
 - Sketches use arrays of bounded points on a 600 × 400 canvas. The renderer creates the paths. It never runs model-provided JavaScript, HTML or SVG markup.
 - The mascot shares the signing bar’s dismissal time for receipts and errors. A decision requiring your input remains available. The app respects reduced motion. Disabling camera shortcuts also hides the mascot.
-- Flow Dive never reads the contents of the screen into a model. It does not continuously observe apps or operate them in an open-ended loop. It cannot answer questions about unseen page contents, infer a recipient from an inbox, or reproduce Skydive’s complete video-editing workflow.
+- The shared service receives no screenshots. A personal connection supplies the separate computer control option described above.
 
 ## Who receives what
 
-Sign-Speak receives signing video under the same terms as dictation. Only in Flow Dive, the desktop sends the final, typed or edited text, command/search mode and optional recent site/browser names through the shared Cloudflare service to OpenAI. The model request uses `store: false`. Provider retention policies still apply. This feature does not send microphone audio, screenshots, local control names found by Windows or accessibility trees. An approved web search shares the visible query with the selected site.
+Sign-Speak receives signing video, including video for optional follow-ups. The microphone stays off. Shared commands can send the final, typed or edited text, command mode and recent site or browser names through Cloudflare to OpenAI. An approved web search shares the query with the selected site.
+
+Windows encrypts the saved personal key using Electron safeStorage. When a screen task starts, the desktop automatically sends the task, active-display screenshots and action history directly to OpenAI. A redirected request may include the previous goal and recent steps. Screenshots can contain private data even when no password field has focus. SignFlow keeps the working images in memory. API calls use `store: false`. Provider retention policies still apply.
 
 The [owner updater](shared-signing.md#connect-flow-dive) enables the model once for connected installations. The shared endpoint is anonymous. Server-side quotas constrain use. No desktop installer contains either provider key.
 
@@ -52,7 +65,7 @@ In *Meet Skydive in ChatGPT*, a calendar request becomes a rescheduling task (0:
 
 **Technical hypotheses.** [Folkbench study 08](https://folkbench.com/en/research/openai-skydive-realtime-cua-architecture) reports macOS client evidence of WebRTC/H.264, capture timestamps, display changes and incremental accessibility-tree updates. These observations do not establish how the server uses those updates, what inference hardware runs it, or how the model encodes video. [DeskDive](https://github.com/lymvista/DeskDive/blob/main/docs/architecture.md) and [Opensky](https://github.com/saadkamal/opensky/blob/main/docs/commands.md) are independent designs. Their separation of model requests, local capabilities and visible controls informed this implementation.
 
-**SignFlow’s design.** Only the final signed instruction after an explicit finish reaches the model. Waiting avoids acting on a partial translation that could still change meaning. The main process validates a structured proposal and issues a single-use ID scoped to that bar. A new instruction supersedes the last one. Escape invalidates pending work. Control activation rechecks the local snapshot. A new session never inherits a pending command. No second offline interpreter takes over if the model fails.
+**SignFlow’s design.** Nova uses the public [computer use API](https://developers.openai.com/api/docs/guides/tools-computer-use/) with screenshots between groups of actions. Sign-Speak streams the separate signing translation. Interim text helps identify the end of a request. A separate structured OpenAI response classifies the completed follow-up before the app changes plans. The listener uses standard real-time recognition turns on one connection. See [Sign-Speak’s real-time documentation](https://docs.sign-speak.com/guides/realtime). The main process holds the action details, rechecks targets and consumes each review ID once. Closing Nova discards the task.
 
 ## Verification
 

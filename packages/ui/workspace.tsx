@@ -305,7 +305,7 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
                 try{setMascot(await app.diveMascot!(e.target.checked))}
                 catch{notify('Couldn’t save your mascot setting.')}
               }}/>Show the floating Flow Dive mascot</label>
-          <p id="mascotHint">With live shortcuts enabled, click the mascot to sign a command. Drag to move it or right-click to hide. Flow Dive sends the translation and recent destination to OpenAI via Cloudflare. Your screen stays on this {app.name==='macOS'?'Mac':'PC'}.</p>
+          <p id="mascotHint">With live shortcuts enabled, click the mascot to sign a command. Drag to move it or right-click to hide. Flow Dive sends the translation and recent destination to OpenAI via Cloudflare. {app.name==='macOS'?'Your screen stays on this Mac.':'Computer control shares the active display with OpenAI.'}</p>
         </>}
         <h3 id="setting3" tabIndex={-1}>Display &amp; sound</h3>
         {app.preview&&<>

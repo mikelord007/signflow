@@ -157,7 +157,7 @@ try {
       log.push('stopped')
       stopped()
     }
-    const live=new S.Live({framing:crop=>{peak=Math.max(peak,1/crop.span)},preview(){},status:m=>{
+    const live=new S.Live({manualFinish:true,framing:crop=>{peak=Math.max(peak,1/crop.span)},preview(){},status:m=>{
       status.push(m)
       if(m.startsWith('Signing')){
         log.push('ready')

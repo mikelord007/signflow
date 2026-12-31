@@ -33,6 +33,8 @@ const setupFailures={
 export type Segment={start:number,end:number,text:string}
 export type Turn={text:string,itemId:string,segments?:Segment[]}
 type Hooks={
+  // An explicitly enabled Nova listener owns the connection until cancellation.
+  followUps?:boolean, manualFinish?:boolean,
   framing?:(crop:Crop)=>void,
   status:(status:string)=>void, preview:(stream:MediaStream|null)=>void,
   delta:(text:string,item:string)=>void,
@@ -192,6 +194,7 @@ export class Live {
   private captureReady=()=>{
     if(this.closed()||this.captureState!=='opening')return
     this.captureState='recording'
+    if(this.hooks.manualFinish){this.hooks.status('Signing · finish when ready');return}
     this.captureTimer=setTimeout(()=>this.stop(),45000)
     this.hooks.status('Signing · up to 45 seconds')
   }
@@ -200,10 +203,17 @@ export class Live {
     this.state='signing'
     try{this.send('slr.start')}catch{return this.connectionLost()}
     if(this.capture){
-      // Replace the setup deadline with a playback watchdog. Even a full
-      // 45-second take can still be queued when the provider admits us.
-      this.timeout(60000,this.captureFailed)
+      // Bound delayed playback only after Finish. Active capture has its
+      // own input, decoder and queue guards, independent of take length.
+      if(!this.hooks.manualFinish||this.captureState==='draining')this.timeout(60000,this.captureFailed)
+      else clearTimeout(this.timer)
       try{this.capture.play()}catch{this.captureFailed()}
+      return
+    }
+    if(this.hooks.followUps||this.hooks.manualFinish){
+      this.deadline=Infinity
+      clearTimeout(this.timer)
+      this.hooks.status('Signing · camera on')
       return
     }
     this.deadline=performance.now()+45000
@@ -219,6 +229,7 @@ export class Live {
   }
   private async drain(){
     this.captureState='draining'
+    if(this.hooks.manualFinish&&this.state==='signing')this.timeout(60000,this.captureFailed)
     clearTimeout(this.captureTimer)
     try{
       // finish stops intake synchronously. Never hold the camera while
@@ -236,7 +247,8 @@ export class Live {
     if(this.state!=='signing')return
     this.state='finishing'
     try{this.stopEvent=this.send('slr.stop')}catch{return this.connectionLost()}
-    if(!this.capture){
+    if(this.hooks.followUps)this.hooks.status('Camera on · finalizing')
+    else if(!this.capture){
       this.release()
       this.hooks.status('Camera off · finalizing')
     }
@@ -253,7 +265,7 @@ export class Live {
   private offerContinuation(){
     if(this.canContinue()&&this.hooks.continuation&&!this.continuationTimer){
       this.hooks.continuation(true)
-      this.continuationTimer=setTimeout(()=>this.hooks.continuation?.(false),this.deadline-performance.now()-1000)
+      if(Number.isFinite(this.deadline))this.continuationTimer=setTimeout(()=>this.hooks.continuation?.(false),this.deadline-performance.now()-1000)
     }
   }
   async continueSigning(){
@@ -277,8 +289,13 @@ export class Live {
       this.state='signing'
       this.send('slr.start')
       this.hooks.nextTurn?.(stream)
-      this.hooks.status('Signing · second turn · up to '+Math.ceil(remaining/1000)+' seconds')
-      this.timeout(remaining,()=>this.stop())
+      if(this.hooks.manualFinish){
+        clearTimeout(this.timer)
+        this.hooks.status('Signing · second turn')
+      }else{
+        this.hooks.status('Signing · second turn · up to '+Math.ceil(remaining/1000)+' seconds')
+        this.timeout(remaining,()=>this.stop())
+      }
     }catch{
       if(this.closed())return
       if(this.first.final)return this.fail('Could not start the second turn.')
@@ -331,6 +348,18 @@ export class Live {
         this.offerContinuation()
       }
       else{
+        if(this.hooks.followUps&&!this.capture){
+          // One WebRTC call, one camera track, successive recognition turns.
+          // Never accept a late retransmission as the next instruction.
+          clearTimeout(this.timer)
+          this.rejectedItems.add(m.item_id)
+          this.item=this.stopEvent=''
+          this.acknowledged=false
+          this.state='signing'
+          this.hooks.final(text,m.item_id)
+          if(!this.closed())this.send('slr.start')
+          return
+        }
         if(!text.trim())return this.fail('No translation received. Keep your hands and face in view and try again.')
         const result={text,itemId:m.item_id,segments:Array.isArray(m.segments)?m.segments:undefined}
         // A provider may finish before the last buffered frame arrives,
@@ -422,7 +451,7 @@ export class Live {
       if(this.closed()){stream.getTracks().forEach(t=>t.stop());return}
       const track=this.attach(stream)
       if(earlyPeer&&!this.closed()){
-        this.capture=this.createCapture(stream,this.captureReady,this.captureFailed,frame?this.hooks.framing:undefined)
+        this.capture=this.createCapture(stream,this.captureReady,this.captureFailed,frame?this.hooks.framing:undefined,this.hooks.manualFinish)
         if(this.closed()){this.capture?.cancel();return}
       }
       stage='session'

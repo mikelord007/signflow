@@ -1,4 +1,5 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {Nova} from './pip'
 import {Hand,Check,Copy,EyeOff,X,MousePointer2,Video,TriangleAlert,FileText} from 'lucide-react'
 import {ContextReview,type SourceReview,type Scope} from './screen-context'
 import {direct,replace,type Draft,type Evidence} from '../core/draft'
@@ -240,11 +241,12 @@ export function QuickBar(){
   const capturing=!!stream&&(phase==='starting'||phase==='signing')
   const visible=capturing&&preview
   const hint=capturing&&hiddenNote
-  const height=visible?170:hint?86:44
+  const nova=!!dive&&bar.name!=='macOS'
+  const height=(visible?170:hint?86:44)+(nova?32:0)
   useLayoutEffect(()=>{
     const node=root.current
     if(!node||!expanded){
-      if(phase!=='opening'&&phase!=='inserting'&&!(typed.current&&phase==='finishing'))void bar.resize(164,height).catch(()=>{})
+      if(phase!=='opening'&&(nova||phase!=='inserting')&&!(typed.current&&phase==='finishing'))void bar.resize(164,height).catch(()=>{})
       return
     }
     const resize=()=>{void bar.resize(contextual?404:356,Math.min(contextual?590:358,node.offsetHeight+4)).catch(()=>{})}
@@ -321,7 +323,108 @@ export function QuickBar(){
     return ()=>{idle.current?.();idle.current=undefined}
   },[phase,autoDismiss,dismissSeconds])
 
+  // A partial translation keeps the task open without suspending any steps.
+  // Only a completed utterance can change the plan.
+  const monitor=useRef<Live>()
+  const pauseTimer=useRef<number>()
+  const handsFree=useRef(false)
+  const followUps=useRef(false)
+  const [watchStatus,setWatchStatus]=useState('')
+  function endWatch(){
+    window.clearTimeout(pauseTimer.current)
+    const live=monitor.current
+    monitor.current=undefined
+    live?.cancel()
+    setWatchStatus('')
+  }
+  // The initial command and subsequent turns share one camera and lease.
+  async function beginNova(){
+    let first=true,last=''
+    const active=()=>!closed.current&&(take.current===live||monitor.current===live)
+    const live:Live=new Live({
+      followUps:followUps.current,manualFinish:true,
+      status:s=>{
+        if(!active())return
+        if(s.startsWith('Signing'))setPhase('signing')
+        if(s.includes('finalizing')){
+          if(first)setPhase('finishing')
+          else setWatchStatus('Camera on · Translating')
+        }
+      },
+      preview:s=>{if(first&&!closed.current)setStream(s||undefined)},
+      delta:value=>{
+        if(!active()||!value.trim()||value===last)return
+        if(!first&&!last)void bar.novaFollow?.(null).catch(()=>{})
+        last=value
+        if(!first)setWatchStatus('Camera on · Signing')
+        window.clearTimeout(pauseTimer.current)
+        pauseTimer.current=window.setTimeout(()=>{
+          if(!active())return
+          if(first)finish()
+          else live.stop()
+        },1800)
+      },
+      final:async value=>{
+        if(!active())return
+        window.clearTimeout(pauseTimer.current)
+        last=''
+        if(first){
+          first=false
+          take.current=undefined
+          setStream(undefined)
+          if(!confirmed.current||!value.trim()){
+            live.cancel()
+            return failed('No complete request. Try signing again.')
+          }
+          if(followUps.current){
+            monitor.current=live
+            setWatchStatus('Camera on')
+          }
+          await destination.current
+          if(closed.current)return
+          setText(value)
+          return void prepareDive(value,true)
+        }
+        setWatchStatus('Camera on · Checking')
+        const intent=await bar.novaFollow?.(value.trim()).catch(()=>'gone')
+        if(!active())return
+        if(!intent||intent==='gone')return endWatch()
+        if(intent!=='stop'&&intent!=='replace'){
+          if(!last)setWatchStatus(intent==='append'?'Camera on · Queued':intent==='continue'?'Camera on':
+            intent==='full'?'Camera on · Queue full':'Camera on · Sign again')
+          return
+        }
+        checked.current++
+        commit.current='ready'
+        setPlan(null)
+        setReceipt([])
+        planBusy(false)
+        setReply(false)
+        if(intent==='stop'){
+          endWatch()
+          setMessage('Stopped.')
+          return setPhase('done')
+        }
+        setPhase('finishing')
+        setWatchStatus('Camera on')
+        setText(value)
+        setMessage('')
+        void prepareDive(value,true)
+      },
+      failed:reason=>{
+        if(!active())return
+        if(first)return failed(desktopLiveError(reason))
+        endWatch()
+        void bar.novaWatch?.(null).catch(()=>{})
+        setWatchStatus('Camera off · Esc stops')
+      }
+    })
+    take.current=live
+    await live.start('app://signflow','local',undefined,false,false)
+  }
+
   function stop(){
+    endWatch()
     idle.current?.()
     if(scope.current!=='off')void bar.cancelResolution?.().catch(()=>{})
     closeSound()
@@ -385,15 +488,27 @@ export function QuickBar(){
   async function runDive(action:DivePlan){
     if(closed.current||commit.current!=='ready')return
     commit.current='writing'
-    setPhase('inserting')
+    const seq=checked.current
     try{
-      const result=await bar.diveRun(action.id)
-      if(closed.current)return
+      if(action.visual&&monitor.current&&!await bar.novaWatch?.(action.id))endWatch()
+      if(closed.current||seq!==checked.current)return
+      const pending=bar.diveRun(action.id)
+      setPhase('inserting')
+      const result=await pending
+      if(closed.current||seq!==checked.current)return
+      if(result.superseded)return
+      if(result.next){
+        if(result.next.goal)setText(result.next.goal)
+        setPlan(result.next)
+        setMessage('Check the next step.')
+        return setPhase('review')
+      }
+      endWatch()
       setReceipt(action.labels.slice(0,result.count))
-      setMessage(result.error||'')
+      setMessage(result.error||result.message||'')
       setPhase(result.error?'error':'done')
-    }catch{if(!closed.current)failed('Couldn’t confirm the action. Check your apps before trying again.')}
-    finally{commit.current='ready'}
+    }catch{if(!closed.current&&seq===checked.current){endWatch();failed('Couldn’t confirm the action. Check your apps before trying again.')}}
+    finally{if(seq===checked.current)commit.current='ready'}
   }
   async function prepareDive(value:string,automatic=false){
     const seq=++checked.current
@@ -401,11 +516,12 @@ export function QuickBar(){
     planBusy(true)
     try{
       if(typed.current){
-        await bar.resize(164,44)
+        await bar.resize(164,bar.name==='macOS'?44:76)
         if(closed.current||seq!==checked.current)return
       }
       const action=await bar.divePlan(value)
       if(closed.current||seq!==checked.current)return
+      if(!action||'message' in action||!action.visual)endWatch()
       if(action&&'message' in action){
         setPlan(null)
         setReply(true)
@@ -416,9 +532,9 @@ export function QuickBar(){
       if(automatic&&action&&!action.review)return void runDive(action)
       setPlan(action)
       setMessage(!action?'I couldn’t match that instruction. Edit it below, then check again.':
-        action.labels[0]?.startsWith('Search ')?'Check the search before sharing these words.':'Review the action before running it.')
+        action.computer?'Review this action. Press Esc to stop.':action.labels[0]?.startsWith('Search ')?'Check the search before sharing these words.':'Review the action before running it.')
       setPhase('review')
-    }catch{if(!closed.current&&seq===checked.current)failed('Flow Dive couldn’t check this command.')}
+    }catch{if(!closed.current&&seq===checked.current){endWatch();failed('Flow Dive couldn’t check this command.')}}
     finally{if(seq===checked.current)planBusy(false)}
   }
   function submitDive(){
@@ -451,10 +567,12 @@ export function QuickBar(){
     if(issue)return failed(issue)
     if(closed.current)return
     if(document.hidden)return cancel()
+    if(handsFree.current)return beginNova()
     const review=provisional.current=new Provisional()
     let began=0,duration:number|undefined
     const elapsed=()=>(performance.now()-began)/1000
     const live=new Live({
+      manualFinish:bar.name!=='macOS',
       status:s=>{
         if(closed.current||take.current!==live)return
         if(s.startsWith('Signing')){
@@ -546,9 +664,11 @@ export function QuickBar(){
     })
     window.addEventListener('keydown',key)
     document.addEventListener('visibilitychange',hide)
-    void bar.ready().then(({actionKeys,autoStart,dismissSeconds=5,preview='always',autoFrame=true,dive,typed:keyboard,scope:setting})=>{
+    void bar.ready().then(({actionKeys,autoStart,dismissSeconds=5,preview='always',autoFrame=true,dive,handsFree:auto,followUps:listen,typed:keyboard,scope:setting})=>{
       scope.current=dive?'off':setting||'off'
       mode.current=dive
+      handsFree.current=!!auto&&dive==='command'&&!keyboard
+      followUps.current=!!listen&&handsFree.current
       if(closed.current)return
       if(actionKeys)setKeys(actionKeys)
       // Standby windows can wait offscreen for hours. Open only on activation.
@@ -661,19 +781,19 @@ export function QuickBar(){
     phase==='signing'?status+'. Select a text box before finishing.':status
   const cross=<button type="button" className="quickCancel" disabled={phase==='inserting'&&!dive} onClick={cancel}
     aria-label="Cancel" title="Cancel (Esc)"><X/></button>
-  return <><main data-context={contextual||undefined} data-dive={dive} data-phase={phase} className={'quickBar '+(expanded?'quickDetail':'quickPill')} ref={root} aria-label="SignFlow">
+  return <><main data-nova={nova||undefined} data-context={contextual||undefined} data-dive={dive} data-phase={phase} className={'quickBar '+(expanded?'quickDetail':'quickPill')} ref={root} aria-label="SignFlow">
     {autoDismiss&&<Countdown/>}
     {expanded?<><div className="quickHead">
-      {dive?<MousePointer2/>:phase==='error'?<TriangleAlert/>:<FileText/>}
-      <strong>{dive?'Flow Dive':phase==='review'?'Your translation':'SignFlow'}</strong>
+      {nova?<Nova state={phase==='done'?'done':'review'}/>:dive?<MousePointer2/>:phase==='error'?<TriangleAlert/>:<FileText/>}
+      <strong>{nova?'Nova':dive?'Flow Dive':phase==='review'?'Your translation':'SignFlow'}</strong>
       {cross}
     </div>
       {receipt.length>0&&<div role="status" className="diveReceipt">
         <b>{/^(Draw |Point to |Click )/.test(receipt[0])?'Flow Dive action':'Sent to '+(bar.name||'Windows')}</b>{receipt.map((label,i)=><span key={i}><Check/>{label}</span>)}
       </div>}
-      {dive&&phase==='review'&&!reviewLock.current&&plan?.click&&
+      {dive&&phase==='review'&&!reviewLock.current&&(plan?.click||plan?.computer)&&
         <div className="diveRequest"><b>Your request</b><p>{text}</p></div>}
-      {message&&<p role="status" className={replyOnly?'pipAnswer':undefined}>{replyOnly&&<b>Nova</b>}{message}</p>}
+      {message&&<p role="status" className={replyOnly?'pipAnswer':undefined}>{replyOnly&&!nova&&<b>Nova</b>}{message}</p>}
       {!blocked&&backup&&phase==='review'&&!reviewLock.current&&!plan&&!planning&&!recovery.checking&&<button onClick={()=>{
         if(contextual){result(previous.current||{draft:direct(backup),evidence:[]});previous.current=undefined;revise(n=>n+1)}
         setText(backup);remember('')
@@ -706,7 +826,11 @@ export function QuickBar(){
         e.preventDefault()
         submitDive()
       }}>
-        {plan?.click?<p>{plan.confirmKey?'Choose Run or press '+confirmKeys+'.':'Choose Run to confirm the highlighted button.'}</p>:
+        {plan?.computer?<> {watchStatus&&<p className="novaListening" role="status">{watchStatus}</p>}
+          {monitor.current&&!planning&&<button type="button" onClick={()=>{
+            endWatch()
+            void bar.novaWatch?.(null).catch(()=>{})
+          }}>Turn off camera</button>}</>:plan?.click?<p>{plan.confirmKey?'Choose Run or press '+confirmKeys+'.':'Choose Run to confirm the highlighted button.'}</p>:
         <><label htmlFor="instruction">Your request</label><textarea id="instruction" aria-label="Flow Dive instruction" rows={2} maxLength={384} value={text}
           autoFocus={phase==='typing'} spellCheck={false} placeholder={typed.current?'What would you like me to do?':undefined}
           onKeyDown={e=>{
@@ -783,12 +907,15 @@ export function QuickBar(){
     </>:<>
       {cross}
       <span role="status" aria-label={description} title={description} className={'quickState'+(phase==='signing'?' quickLive':'')}>
+        {nova&&<button className="novaFace" aria-label="Finish with Nova" disabled={phase!=='signing'} onClick={finish}>
+          {phase==='inserting'?<MousePointer2 className="novaPointer"/>:<Nova state={phase==='signing'?'signing':processing?'thinking':'waiting'}/>}
+        </button>}
         {waiting&&!dive&&<Video className="prepareCamera" aria-hidden="true"/>}
-        {processing&&<svg className="quickSpiral" viewBox="0 0 20 20" aria-hidden="true">
+        {processing&&!nova&&<svg className="quickSpiral" viewBox="0 0 20 20" aria-hidden="true">
           {Array.from({length:10},(_,i)=><path key={i} d="M10 1.7v3.8"
             transform={`rotate(${i*36} 10 10)`} opacity={.19+i*.09}/>)}
         </svg>}
-        <span key={status} className="quickLabel">{dive&&!processing&&<small>{diveTitle}</small>}{status}</span>
+        <span key={status} className="quickLabel">{nova&&watchStatus&&phase==='inserting'&&<small className="novaListening">{watchStatus}</small>}{dive&&!processing&&(!nova||dive!=='command')&&<small>{diveTitle}</small>}{status}</span>
         <Motion stream={stream} live={take.current} video={video}/>
       </span>
       <button className="quickFinish" disabled={phase!=='signing'} title={action} aria-label={action} onClick={finish}>

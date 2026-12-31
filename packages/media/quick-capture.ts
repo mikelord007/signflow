@@ -16,9 +16,9 @@ type Processor=new (options:{track:MediaStreamTrack,maxBufferSize:number})=>{
 }
 const maxBytes=32*1024*1024
 const fps=30
-const seconds=45
 
-export function quickCapture(stream:MediaStream,ready:()=>void,fail:()=>void,showCrop?:(crop:Crop)=>void):QuickCapture|undefined {
+export function quickCapture(stream:MediaStream,ready:()=>void,fail:()=>void,showCrop?:(crop:Crop)=>void,manualFinish=false):QuickCapture|undefined {
+  const seconds=manualFinish?Infinity:45
   const Processor=(globalThis as {MediaStreamTrackProcessor?:Processor}).MediaStreamTrackProcessor
   if(!Processor||typeof VideoEncoder==='undefined'||typeof VideoDecoder==='undefined'||
     typeof document==='undefined')return

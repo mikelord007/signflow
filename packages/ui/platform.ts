@@ -13,7 +13,7 @@ type MascotBridge={
   hide:()=>void
 }
 export type DiveMode='command'|'google'|'maps'|'youtube'|'gmail'
-export type DivePlan={id:string,labels:string[],review:boolean,click?:boolean,confirmKey?:boolean}
+export type DivePlan={id:string,labels:string[],review:boolean,computer?:boolean,visual?:boolean,goal?:string,click?:boolean,confirmKey?:boolean}
 type DesktopName='Windows'|'macOS'
 export type MacPermissions=(action?:'accessibility'|'camera'|'open-camera'|'open-accessibility'|'open-screen')=>
   Promise<{accessibility:boolean,camera:string,screen:string}>
@@ -29,6 +29,8 @@ export type Platform=ScreenBridge & {
   macPermissions?:MacPermissions,
   diveStart?:(mode:DiveMode)=>Promise<boolean>,
   diveMascot?:(value?:boolean)=>Promise<boolean>,
+  novaFollowUps?:(value?:boolean)=>Promise<boolean>,
+  novaKey?:(value?:string|null)=>Promise<boolean>,
   diveKey?:()=>Promise<boolean>,
   recordShortcut?:(callback:(key:string)=>void)=>()=>void,
   actionKeys?:()=>Promise<ActionKeys>,
@@ -38,6 +40,7 @@ export type Platform=ScreenBridge & {
   autoFrame?:(enabled?:boolean)=>Promise<boolean>,
   sounds?:(enabled?:boolean)=>Promise<boolean>,
   dismissSeconds?:(value?:number)=>Promise<number>,
+  onFinishSigning?:(callback:()=>void)=>()=>void,
   setCapturing?:(active:boolean)=>void,
   localLive?:boolean,
   signingModel?:(value?:string)=>Promise<string>,
@@ -58,8 +61,10 @@ type QuickBarBridge=TextBridge & {
   localLive:boolean
   divePhase?:(value:string)=>void
   divePlan:(text:string)=>Promise<DivePlan|{message:string}|null>
-  diveRun:(id:string)=>Promise<{count:number,error?:string}>
-  ready:()=>Promise<{actionKeys?:Partial<ActionKeys>,scope?:Scope,dive?:DiveMode,typed?:boolean,label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off',autoFrame?:boolean}>
+  novaWatch?:(id:string|null)=>Promise<boolean>
+  novaFollow?:(value:string|null)=>Promise<'listening'|'continue'|'append'|'replace'|'stop'|'unclear'|'gone'|'full'>
+  diveRun:(id:string)=>Promise<{count:number,error?:string,superseded?:boolean,next?:DivePlan,message?:string}>
+  ready:()=>Promise<{handsFree?:boolean,followUps?:boolean,actionKeys?:Partial<ActionKeys>,scope?:Scope,dive?:DiveMode,typed?:boolean,label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off',autoFrame?:boolean}>
   preview:(action:'hide')=>Promise<boolean>
   dismiss:()=>Promise<boolean>
   sounds:()=>Promise<boolean>

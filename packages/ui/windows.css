@@ -205,3 +205,7 @@
 .windows .novaExamples {display:grid;gap:10px}
 .windows .novaExamples p {margin:0;color:var(--muted);line-height:1.5}
 .windows .novaExamples b {display:block;color:var(--ink)}
+.novaConnection{display:grid;gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid #cecfdf}
+.novaConnection h3,.novaConnection p{margin:0}
+.novaSecret{display:flex;gap:8px;flex-wrap:wrap}
+.novaSecret input{min-width:0;flex:1 1 160px;font:inherit;padding:9px;border:1px solid #77799e;border-radius:10px}

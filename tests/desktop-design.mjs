@@ -74,6 +74,8 @@ async function fixture(scale=1){
        destination:async()=>'',onRepeat:listen,pending:async()=>true,close(){},editor(){}}
    }else window.platform={name,localLive:live,version:'fixture',liveSetup:async()=>live?'shared':'practice',
      recordShortcut:callback=>{window.record=callback;return ()=>{delete window.record}},
+     novaFollowUps:async value=>value===undefined?true:value,
+     novaKey:async value=>value===undefined?!!window.savedKey:window.savedKey=!!value,
      actionKeys:async()=>({...bindings}),setActionKey:async(id,value)=>{
        if(value===shortcut||Object.values(bindings).includes(value))return false
        bindings[id]=value??defaults[id]
@@ -206,6 +208,21 @@ try{
      await button(p,'Change shortcut for '+field).waitFor()
      assert.equal(await p.evaluate(id=>platform.actionKeys().then(keys=>keys[id]),action),original)
    }
+   await settings.getByRole('tab',{name:'Flow Dive'}).click()
+   const secret=settings.getByLabel('OpenAI API key',{exact:true})
+   assert.equal(await secret.getAttribute('type'),'password')
+   const follow=settings.getByRole('checkbox',{name:'Keep signing while Nova works'})
+   assert(await follow.isChecked())
+   await photo(p,'nova-connection')
+   await follow.uncheck()
+   assert(!await follow.isChecked())
+   await secret.fill('synthetic')
+   await click(p,'Save key')
+   await settings.getByText('API key saved').waitFor()
+   assert.equal(await secret.count(),0)
+   await click(p,'Remove key')
+   assert.equal(await secret.inputValue(),'')
+   await shortcuts.click()
    await p.emulateMedia({forcedColors:'active'})
    for(const [width,height] of [[464,748],[348,440],[320,568]]){
      await p.setViewportSize({width,height})

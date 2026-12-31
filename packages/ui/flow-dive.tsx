@@ -48,7 +48,7 @@ export function FlowDive({app,pending,settingsOpen,close}:{app:Platform,pending:
       <button aria-pressed={!command} disabled={working} onClick={()=>select('google')}><Search/>Search</button>
     </div>
     <div className="diveTask">
-      {command?<p>Apps and sites can open right away. Clicks and searches need your approval.</p>:
+      {command?<p>Apps and sites can open right away. Check proposed actions before running them.</p>:
         <>
           <label>Search in<select disabled={working} value={mode} onChange={e=>select(e.target.value as DiveMode)}>
             <option value="google">Google</option><option value="youtube">YouTube</option>
@@ -68,16 +68,17 @@ export function FlowDive({app,pending,settingsOpen,close}:{app:Platform,pending:
     </div>
     {command&&<div className="diveExamples">
       <h3>Try signing</h3>
+      {windows&&<p>“Open Notepad, then type Hello.”</p>}
       <p>“Go to Chrome, open Gmail.”</p>
       <p>“Circle the Close button in this window.”</p>
       <p>“Draw what an engine looks like.”</p>
     </div>}
-    {app.name==='Windows'?<p>Click Nova or use the shortcut to start or finish. Press <kbd>Esc</kbd> to cancel.</p>:<details>
+    {app.name==='Windows'?<p>Click Nova or use the shortcut. Sign, then pause to start. Press <kbd>Esc</kbd> to cancel.</p>:<details>
       <summary>Using Nova and the Flowbar</summary>
       <p>Click Nova to start a command or finish signing. Drag Nova to move or right-click to hide.</p>
       <p>On the Flowbar, choose <Check aria-label="the check mark"/> to finish or press <kbd>Esc</kbd> to cancel.</p>
     </details>}
-    <small>Sign-Speak receives video. OpenAI receives your request and recent destination through Cloudflare. Your screen stays private.</small>
+    <small>Sign-Speak receives video. Basic requests may go to OpenAI through Cloudflare. {windows?'For tasks that need your screen, add your own OpenAI key in Settings → Flow Dive.':'Your screen stays private.'}</small>
   </>
   return windows?<section className="diveSheet winDive" aria-labelledby="diveTitle">{content}</section>:
     <dialog ref={sheet} className="settingsSheet diveSheet" aria-labelledby="diveTitle" onClose={close}>{content}</dialog>

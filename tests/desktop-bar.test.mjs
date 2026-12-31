@@ -1243,7 +1243,7 @@ test('the Windows Flow Dive shortcut summons Nova for one command when idle disp
   let options,visible=false
   t.mock.method(require('../apps/desktop/mascot.cjs'),'createMascot',config=>{
     options=config
-    return {show(){visible=config.enabled()},hide(){visible=false},say(){}}
+    return {anchor:()=>({x:400,y:520}),show(){visible=config.enabled()},hide(){visible=false},say(){}}
   })
   require('../apps/desktop/main.cjs').initMascot()
   panel.visible=panel.focused=true
@@ -1251,10 +1251,110 @@ test('the Windows Flow Dive shortcut summons Nova for one command when idle disp
   assert.equal(options.enabled(),false)
   assert(await invoke(panel,'action-keys',{id:'dive',value:'Ctrl+Alt+J'}))
   keys.get('Ctrl+Alt+J')()
-  assert(visible&&options.active())
+  assert(options.active())
   const win=windows.at(-1)
   assert.notEqual(win,panel)
+  win.emit('ready-to-show')
+  assert.equal((await invoke(win,'bar-ready')).dive,'command')
+  assert(win.isVisible()&&!visible)
+  await invoke(win,'bar-resize',{width:164,height:202})
+  assert.equal(win.x+win.width/2,400)
+  assert.equal(win.y+win.height-47,520)
   close(win)
   assert.equal(visible,false)
   assert.equal(options.enabled(),false)
+})
+
+test('Open Settings works without the catalog, screen or personal key',async t=>{
+  const {win,invoke,requests,close}=await commandBar(t)
+  const opened=[]
+  require('electron').shell={openExternal:async uri=>opened.push(uri)}
+  const action=await invoke(win,'bar-dive-plan','can you open settings?')
+  assert.equal(action.review,false)
+  assert.deepEqual(opened,[])
+  await invoke(win,'bar-dive-run',action.id)
+  assert.deepEqual(opened,['ms-settings:'])
+  assert.deepEqual(requests,[])
+  await assert.rejects(invoke(win,'bar-dive-run',action.id),/Unavailable/)
+  close(win)
+})
+
+async function computerBar(t){
+  const f=await commandBar(t)
+  const {win,invoke,profile}=f
+  writeFileSync(resolve(profile,'nova-openai.bin'),'fixture')
+  const plan=await invoke(win,'bar-dive-plan','Find the Bluetooth switch')
+  assert(plan.visual&&!plan.review)
+  assert.equal(await invoke(win,'bar-nova-watch','wrong-id'),false)
+  assert.equal(await invoke(win,'bar-nova-watch',plan.id),true)
+  return {...f,plan,follow:value=>invoke(win,'bar-nova-follow',value)}
+}
+test('Nova only revokes the live task after a replacement is understood',async t=>{
+  const {win,invoke,plan,close,follow}=await computerBar(t)
+  const gate=Promise.withResolvers()
+  const nova=require('../apps/desktop/nova.cjs')
+  let interrupted
+  t.mock.method(nova,'advance',async(task,{signal})=>{
+    interrupted=signal
+    return gate.promise
+  })
+  const classify=t.mock.method(nova,'follow',async()=>'replace')
+  const pending=invoke(win,'bar-dive-run',plan.id)
+  assert.equal(await follow(null),'listening')
+  assert(!interrupted.aborted)
+  assert.equal(classify.mock.callCount(),0)
+  assert.equal(await follow('Actually open Settings instead'),'replace')
+  assert(interrupted.aborted)
+  const replacement=await invoke(win,'bar-dive-plan','Open Settings')
+  assert(!replacement.review&&replacement.visual)
+  gate.resolve({done:'Late result'})
+  assert.deepEqual(await pending,{count:0,superseded:true})
+  await assert.rejects(invoke(win,'bar-dive-run',plan.id),/Unavailable/)
+  close(win)
+})
+
+test('Nova keeps navigating during signing and starts YouTube only after completing Bluetooth',async t=>{
+  const {win,invoke,plan,close,follow}=await computerBar(t)
+  const gate=Promise.withResolvers()
+  const lastStep=Promise.withResolvers()
+  const classify=Promise.withResolvers()
+  const nova=require('../apps/desktop/nova.cjs')
+  const goals=[]
+  const youtube='After you’re done, open YouTube in Chrome'
+  t.mock.method(nova,'advance',async(task,{signal})=>{
+    assert(!signal.aborted)
+    goals.push(task.goal)
+    if(goals.length===1){
+      await gate.promise
+      return {step:{kind:'key',value:'tab'},label:'Press tab',target:{}}
+    }
+    if(goals.length===2)lastStep.resolve()
+    return {done:task.goal,completed:true}
+  })
+  t.mock.method(nova,'follow',async(task,text)=>text===youtube?classify.promise:'continue')
+  const pending=invoke(win,'bar-dive-run',plan.id)
+  assert.equal(await follow('Yes keep going'),'continue')
+  await follow(null)
+  gate.resolve()
+  await lastStep.promise
+  const intent=follow(youtube)
+  assert.deepEqual(goals,[plan.goal,plan.goal])
+  classify.resolve('append')
+  assert.equal(await intent,'append')
+  assert.equal((await pending).message,youtube)
+  assert.deepEqual(goals,[plan.goal,plan.goal,youtube])
+  close(win)
+})
+
+test('Windows shortcut finishes an active editor take without opening another camera',t=>{
+  const {panel,events,pickTarget,helpers,windows}=fixture(t)
+  panel.visible=true
+  const before=windows.length
+  require('electron').ipcMain.emit('signflow:capturing',{
+    sender:panel.webContents,senderFrame:panel.webContents.mainFrame
+  },true)
+  pickTarget()
+  assert.equal(events.at(-1),'signflow:finish-signing')
+  assert.equal(windows.length,before)
+  assert.equal(helpers.length,0)
 })

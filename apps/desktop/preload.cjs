@@ -28,6 +28,8 @@ if(process.argv.includes('--signflow-ink')){
     localLive: process.argv.includes('--signflow-local-mode'),
     divePhase: phase => ipcRenderer.send('signflow:bar-dive-phase',phase),
     divePlan: text => invoke('bar-dive-plan',text),
+    novaWatch: id=>invoke('bar-nova-watch',id),
+    novaFollow: value=>invoke('bar-nova-follow',value),
     diveRun: id => invoke('bar-dive-run',id),
     ready: () => invoke('bar-ready'),
     source:()=>invoke('bar-source'),
@@ -63,6 +65,8 @@ if(process.argv.includes('--signflow-ink')){
   diveMascot: enabled => invoke('dive-mascot',enabled),
   diveKey: () => invoke('dive-key'),
   ...(process.platform==='win32'?{
+    novaFollowUps:value=>invoke('nova-follow-ups',value),
+    novaKey: value=>invoke('nova-key',value),
     recordShortcut(callback){
       const handler=(_,key)=>callback(key)
       ipcRenderer.on('signflow:recorded',handler)
@@ -82,6 +86,7 @@ if(process.argv.includes('--signflow-ink')){
   effectiveModel: () => invoke('effective-model'),
   dismissSeconds: value => invoke('dismiss-seconds',value),
   sounds: value => invoke('sounds',value),
+  ...(process.platform==='win32'?{onFinishSigning:callback=>subscribe('signflow:finish-signing',callback)}:{}),
   setCapturing: active => ipcRenderer.send('signflow:capturing',active),
   ...(process.platform==='darwin'?{name:'macOS',macPermissions:action=>invoke('mac-permissions',action)}:{name:'Windows'}),
   localLive: process.argv.includes('--signflow-local-mode'),

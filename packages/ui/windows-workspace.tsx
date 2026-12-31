@@ -111,6 +111,49 @@ function ShortcutEditor({current,save,action,edit,editing}:{
   </section>
 }
 
+function NovaConnection(){
+  const key=window.platform?.novaKey
+  const follow=window.platform?.novaFollowUps
+  const [listening,setListening]=useState<boolean>()
+  useEffect(()=>{if(follow)void follow().then(setListening).catch(()=>setError(true))},[follow])
+  const [saved,setSaved]=useState(false)
+  const [value,setValue]=useState('')
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState(false)
+  useEffect(()=>{
+    if(key)void key().then(setSaved).catch(()=>setError(true))
+  },[key])
+  if(!key)return null
+  async function save(remove=false){
+    if(!key||busy)return
+    setBusy(true)
+    setError(false)
+    try{
+      setSaved(await key(remove?null:value.trim()))
+      setValue('')
+    }catch{setError(true)}
+    finally{setBusy(false)}
+  }
+  return <section className="novaConnection">
+    <h3>Computer control</h3>
+    <p>Connect a personal OpenAI API key for tasks that need Nova to see your screen. Windows encrypts the saved key. OpenAI API charges apply.</p>
+    {saved?<div className="winKeyRow"><strong>API key saved</strong>
+      <button disabled={busy} onClick={()=>void save(true)}>Remove key</button></div>:
+      <div className="novaSecret">
+        <input aria-label="OpenAI API key" type="password" autoComplete="off" spellCheck={false} placeholder="OpenAI API key" value={value}
+          maxLength={500} onChange={event=>setValue(event.target.value)} onKeyDown={event=>{
+            if(event.key==='Enter'&&value.trim()){event.preventDefault();void save()}
+          }}/>
+        <button disabled={busy||!value.trim()} onClick={()=>void save()}>Save key</button>
+      </div>}
+    {error&&<p role="alert">Couldn’t update the key. Check the API key and your Windows profile.</p>}
+    <p>Nova starts after a pause in signing. Screen tasks send the active display and request to OpenAI. Press Esc to stop.</p>
+    {follow&&<label className="autoChoice"><input type="checkbox" checked={!!listening} disabled={listening===undefined}
+      onChange={e=>void follow(e.target.checked).then(setListening).catch(()=>setError(true))}/>Keep signing while Nova works</label>}
+    {listening&&<p>Sign another task, change plans or stop. The camera stays on during computer control and review. Sign-Speak and OpenAI usage counts toward your limits.</p>}
+  </section>
+}
+
 type Sections={
   change:()=>void, current:string, save?:(keys:string)=>Promise<boolean>,
   actions?:ActionKeys, saveAction:SaveAction,
@@ -136,7 +179,8 @@ export function WindowsSettings({change,current,save,actions,saveAction,camera,a
       <h3>Flow Dive</h3>
       {mascot}
       <p>Click Nova to sign a command. Drag to move or choose × to close. The Flow Dive shortcut brings Nova back.</p>
-      <p>OpenAI receives your request and recent destination through Cloudflare. Your screen stays on this PC.</p>
+      <p>Basic commands use local controls or send the request and recent destination to OpenAI through Cloudflare.</p>
+      <NovaConnection/>
     </>},
     {label:'Display & sound',icon:<SlidersHorizontal/>,content:<>
       <h3>Flowbar</h3>{display}

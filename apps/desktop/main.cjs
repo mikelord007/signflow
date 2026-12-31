@@ -244,8 +244,7 @@ function disposeBar(item,editor=false) {
   item.planning?.abort()
   disarm(item)
   bar=undefined
-  if(item.dive&&!mac&&!mascotEnabled())mascot?.hide()
-  else if(item.dive)mascot?.settle(!item.diveRan&&!item.reply&&!item.diveComplete,item.dismissSeconds)
+  if(item.dive&&mac)mascot?.settle(!item.diveRan&&!item.reply&&!item.diveComplete,item.dismissSeconds)
   releaseEscape()
   clearTimeout(item.timeout)
   if (!editor||item.recovery) reset()
@@ -255,6 +254,7 @@ function disposeBar(item,editor=false) {
     // Let the renderer dispatch the session release after stopping its tracks.
     setTimeout(()=>{if(!win.isDestroyed())win.destroy()},600)
   }
+  if(item.dive&&!mac)syncMascot()
   if (editor) {
     if (item.field) placeBeside(item.field)
     show()
@@ -318,8 +318,7 @@ function initMascot(){
   configureSession(ses,()=>undefined,()=>false,false)
   mascot=require('./mascot.cjs').createMascot({
     panel,page,cancel:()=>cancelBar(),
-    // A signed command summons Nova even when the idle mascot is hidden.
-    enabled:value=>value===undefined&&!mac&&bar?.dive&&!bar.typed?true:mascotEnabled(value),
+    enabled:mascotEnabled,
     preferences:()=>({...preferences(ses),additionalArguments:['--signflow-mascot']}),
     active:()=>!!bar?.dive&&!bar.diveComplete,
     start:()=>{
@@ -331,7 +330,7 @@ function initMascot(){
 }
 function syncMascot(){
   if(!mascot)return
-  if(!quitting&&localProxy&&!restartPending&&autoSign()&&mascotEnabled())mascot.show()
+  if(!quitting&&localProxy&&!restartPending&&autoSign()&&mascotEnabled()&&(mac||!bar?.dive))mascot.show()
   else mascot.hide()
 }
 function releaseConfirm(item){
@@ -391,6 +390,119 @@ function rememberDive(step){
   previousDive=step&&require('./dive.cjs').contextFor(step)
   if(previousDive)forgetDive=setTimeout(()=>{previousDive=undefined},60000).unref()
 }
+const keepSigning=value=>preference('nova-follow-ups.txt',value)
+const nova=mac?null:require('./nova.cjs')
+const novaKey=nova?.credentials(app.getPath('userData'),safeStorage)
+function taskCard(item,task,labels,review=true){
+  const id=require('node:crypto').randomUUID()
+  item.plan={id,task,action:{review}}
+  return {id,labels,review,computer:true,visual:task.visual,goal:task.goal}
+}
+async function planComputer(item,text,signal){
+  const local=nova.commands(text)
+  const personal=novaKey.has()
+  if(local?.length===1&&local[0].kind==='open'&&require('./dive.cjs').known(local[0].value)&&!item.redirect)return
+  if(!personal&&(!local||/^(?:click|choose) (?:settings|exit|help|back|forward|menu|preferences)\b/i.test(text)))return
+  if(local&&(!personal||!item.redirect&&local.length===1)){
+    const task=nova.createTask(text,local)
+    try{
+      // Capture the first target before showing the review. If it changes
+      // during review, native code refuses the action.
+      const proposal=await nova.advance(task,{signal})
+      signal.throwIfAborted()
+      const card=taskCard(item,task,[proposal.label,...local.slice(1).map(s=>nova.label(s))])
+      if(local.length===1&&['settings','open'].includes(local[0].kind)&&!item.redirect)
+        item.plan.action.review=card.review=false
+      return card
+    }catch{
+      signal.throwIfAborted()
+      if(!personal){
+        if(local[0].kind==='open'&&local.length===1)return
+        return {message:'I couldn’t identify that item. Select the right window or connect an OpenAI key in Settings → Flow Dive.'}
+      }
+    }
+  }
+  if(!item.redirect&&/^(?:draw|circle|mark|point to)\b/i.test(text))return
+  const task=nova.createTask(text)
+  task.prior=item.redirect
+  return taskCard(item,task,['Start computer control'],false)
+}
+async function moveNova(item,target,step,signal){
+  ink?.clear()
+  const win=item.win
+  const {screen,nativeTheme}=require('electron')
+  const sleep=require('node:timers/promises').setTimeout
+  await sleep(110,undefined,{signal})
+  if(!Number.isInteger(target?.x)||!win.getBounds||step.kind==='key')return
+  const dest=screen.screenToDipPoint({x:target.x,y:target.y})
+  const start=win.getBounds()
+  const mouse=screen.getCursorScreenPoint()
+  const frames=nativeTheme?.shouldUseReducedMotion?1:14
+  try{
+    win.setIgnoreMouseEvents(true)
+    for(let n=1;n<=frames;n++){
+      const p=1-Math.pow(1-n/frames,3)
+      const pos=screen.getCursorScreenPoint()
+      if(Math.hypot(pos.x-mouse.x,pos.y-mouse.y)>18)throw Object.assign(Error(),{notice:'You moved the mouse. Nova stopped.'})
+      win.setBounds({x:Math.round((start.x+start.width/2)*(1-p)+dest.x*p),
+        y:Math.round((start.y+start.height/2)*(1-p)+dest.y*p),width:42,height:44})
+      await sleep(16,undefined,{signal})
+    }
+    await sleep(165,undefined,{signal})
+  }finally{
+    if(!win.isDestroyed()){
+      win.setIgnoreMouseEvents(false)
+      win.setBounds(item.size||start)
+    }
+  }
+}
+async function runComputer(item,task){
+  const signal=item.planning.signal
+  const active=()=>bar===item&&!item.canceled&&!quitting&&!signal.aborted
+  item.computer=task
+  task.started=true
+  try{
+    item.win.setContentProtection?.(true)
+    const options={signal,getKey:novaKey.read,
+      openSettings:()=>require('electron').shell.openExternal('ms-settings:'),
+      show:(target,step)=>moveNova(item,target,step,signal)}
+    let result
+    while(active()){
+      result=await nova.advance(task,options)
+      if(!active())return {count:0,superseded:true}
+      if(result.done){
+        // A new signing turn must not block ongoing navigation. Only defer
+        // closing the finished task until we know if there is another goal.
+        if(item.hearing)await item.hearing.promise
+        if(!active())return {count:0,superseded:true}
+        if(nova.nextGoal(task,result))continue
+        if(task.after.length)result.done+=' I didn’t start the queued request. Please check the first task and sign again.'
+        break
+      }
+      if(!task.visual||!nova.routine(result,task.goal))break
+    }
+    if(!active())return {count:0,superseded:true}
+    if(result.done){
+      item.diveComplete=true
+      return {count:0,message:result.done}
+    }
+    const {target,step}=result
+    if(Number.isInteger(target.x)&&step.kind!=='key'){
+      const point=[target.x-10,target.y-10,20,20,1,1,1].join(',')
+      await drawingSurface().show({kind:'click',control:step.kind==='type'?'Type here':'Nova',style:'circle'},point,signal)
+    }
+    if(!active())return {count:0,superseded:true}
+    item.diveRan=false
+    return {count:0,next:taskCard(item,task,[result.label])}
+  }catch(error){
+    if(!active())return {count:0,superseded:true}
+    item.diveComplete=true
+    return {count:0,error:error.notice||'Nova couldn’t verify the active window or control. Check your screen and try again.'}
+  }finally{
+    if(active()&&item.diveComplete){item.computer=undefined;item.watching=false;item.lifetime.abort();ink?.clear()}
+  }
+}
+
 const diveModes=['command','google','maps','youtube','gmail']
 function startDive(mode='command',typed=false) {
   if(!diveModes.includes(mode)||editorCapturing||quitting||inserting||restartPending)return false
@@ -399,10 +511,7 @@ function startDive(mode='command',typed=false) {
   reset()
   watchEscape()
   const opened=!!openBar(undefined,mode,typed)
-  if(opened&&!typed){
-    if(!mac)mascot?.show()
-    mascot?.say('Getting the camera ready…','waiting')
-  }
+  if(opened&&!typed&&mac)mascot?.say('Getting the camera ready…','waiting')
   return opened
 }
 function commandReady(item){
@@ -422,11 +531,17 @@ async function divePlan(item,text){
   const current=()=>!task.signal.aborted&&bar===item&&!item.canceled&&!quitting&&item.win.isVisible()
   mascot?.say('Thinking…','working','thinking')
   try{
+    if(nova&&item.dive==='command'&&(novaKey.has()||nova.commands(text))){
+      const computer=await planComputer(item,text,task.signal)
+      if(!current())return null
+      if(computer)return computer
+    }
     const value=await interpret(text,item.dive,context,task.signal)
     if(!current())return null
     const action=plan(value,item.dive,text)
     if(!action)return null
     if(action.message){
+      if(nova&&/catalog|can.t (?:open|click|interact)|not supported/i.test(action.message))action.message='For this task, connect your OpenAI API key in Settings → Flow Dive.'
       item.reply=action.message
       mascot?.say(item.reply,'review','response')
       return action
@@ -472,6 +587,7 @@ async function diveRun(item,id){
   rememberDive()
   item.diveRan=true
   item.plan=undefined
+  if(saved.task)return runComputer(item,saved.task)
   let count=0
   try{
     for(const step of saved.action.steps){
@@ -512,6 +628,17 @@ async function diveRun(item,id){
     return {count,error:item.reply}
   }finally{item.diveComplete=true}
 }
+// The camera-capable surface takes the place of idle Nova. Keep its face
+// anchored across preview and review resizes, including on secondary screens.
+function surfaceBounds(item,width,height){
+  const b=barBounds(item.area,width,height,item.strict&&width>200)
+  if(!b||!item.anchor)return b
+  const {area,anchor}=item
+  const clamp=(v,left,right)=>Math.max(left,Math.min(right,Math.round(v)))
+  b.x=clamp(anchor.x-b.width/2,area.x,area.x+area.width-b.width)
+  b.y=clamp(anchor.y+47-b.height,area.y,area.y+area.height-b.height)
+  return b
+}
 function openBar(target,dive,typed=false) {
   if (bar||quitting||inserting||editorCapturing) return reset()
   const {screen}=require('electron')
@@ -536,6 +663,11 @@ function openBar(target,dive,typed=false) {
   const win=item.win
   item.dive=dive
   item.typed=typed
+  if(dive&&!mac){
+    item.anchor=mascot?.anchor?.()||screen.getCursorScreenPoint()
+    item.area=screen.getDisplayNearestPoint(item.anchor).workArea
+    win.setBounds(surfaceBounds(item,164,76))
+  }
   if(!dive&&autoSign()&&context.active()){
     mascot?.hide()
     context.begin(item)
@@ -588,7 +720,7 @@ function createBar(area) {
     item.planning?.abort()
     releaseConfirm(item)
     if(standby===item)discardStandby()
-    if(bar===item){disarm(item);clearTimeout(item.timeout);bar=undefined;if(item.dive)mascot?.say('','idle');reset()}
+    if(bar===item){disarm(item);clearTimeout(item.timeout);bar=undefined;if(item.dive){if(mac)mascot?.say('','idle');else syncMascot()}reset()}
   })
   // Only the expanded review card can take focus. Compact-mode destination
   // changes are checked by the native helper.
@@ -678,6 +810,7 @@ function configureBar(){
     }
     clearTimeout(item.timeout)
     item.ready=true
+    if(item.dive&&!mac)mascot?.hide()
     item.win.showInactive()
     // Keep a visible surface through the handoff. On Windows, hiding the
     // only visible window before creating a transparent one can leave the
@@ -687,7 +820,7 @@ function configureBar(){
     item.dismissSeconds=dismissSeconds()
     item.preview=preview()?'always':'off'
     const custom=actionKeys?.overrides
-    return {...(custom&&Object.keys(custom).length?{actionKeys:custom}:{}),...(item.strict?{scope:item.setting.scope}:{}),...(item.dive?{dive:item.dive}:{}),...(item.typed?{typed:true}:{}),label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
+    return {...(!mac&&item.dive==='command'&&!item.typed?{handsFree:true,followUps:novaKey.has()&&keepSigning()}:{}),...(custom&&Object.keys(custom).length?{actionKeys:custom}:{}),...(item.strict?{scope:item.setting.scope}:{}),...(item.dive?{dive:item.dive}:{}),...(item.typed?{typed:true}:{}),label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
   })
   handle('sounds',()=>sounds())
   handle('preview',(item,action)=>{
@@ -717,10 +850,79 @@ function configureBar(){
     return true
   })
   ipcMain.on('signflow:bar-dive-phase',divePhase)
+  function finishHearing(item){
+    const pending=item.hearing
+    if(!pending)return
+    item.hearing=undefined
+    clearTimeout(pending.timer)
+    pending.signal.removeEventListener('abort',pending.finish)
+    pending.resolve()
+  }
+  handle('nova-watch',(item,id)=>{
+    if(id===null){
+      if(!item.watching)return false
+      finishHearing(item)
+      item.watching=false
+      return true
+    }
+    if(mac||item.typed||!item.plan?.task?.visual||item.plan.id!==id||!autoSign()||!keepSigning())return false
+    item.watching=true
+    return true
+  })
+  handle('nova-follow',async(item,value)=>{
+    const task=item.computer
+    if(!item.watching||!task?.visual||!item.dive||item.typed||item.diveComplete)return 'gone'
+    const signal=item.planning.signal
+    if(signal.aborted)return 'gone'
+    // A partial translation only marks a turn in progress. It never cancels
+    // an action or enters the planner.
+    if(!item.hearing){
+      let resolve
+      const promise=new Promise(done=>{resolve=done})
+      const finish=()=>finishHearing(item)
+      item.hearing={signal,promise,resolve,finish,timer:setTimeout(finish,80000),queue:Promise.resolve(),count:0}
+      signal.addEventListener('abort',finish,{once:true})
+    }
+    const turn=item.hearing
+    if(value===null){turn.listening=true;return 'listening'}
+    turn.listening=false
+    // A later utterance may finish before OpenAI classifies the preceding
+    // one. Preserve signing order and recheck the active task after waiting.
+    const previous=turn.queue
+    let release
+    turn.queue=new Promise(resolve=>{release=resolve})
+    turn.count++
+    try{
+      await previous
+      if(item.hearing!==turn||signal.aborted)return 'gone'
+      let intent
+      try{intent=await nova.follow(task,value,novaKey.read,signal)}
+      catch{
+        intent=typeof value==='string'&&/^(?:stop|wait|cancel|pause)[.!?]*$/i.test(value.trim())?'stop':'unclear'
+      }
+      if(item.hearing!==turn||signal.aborted||item.computer!==task||!item.watching)return 'gone'
+      if(intent==='append'){
+        if(task.after.length>=4)return 'full'
+        task.after.push(value)
+      }else if(intent==='replace'||intent==='stop'){
+        item.redirect={goal:task.goal,steps:task.history.slice(-6)}
+        item.planning.abort()
+        item.plan=item.computer=undefined
+        item.diveRan=item.watching=false
+        ink?.clear()
+        releaseConfirm(item)
+      }
+      return intent
+    }finally{
+      release()
+      turn.count--
+      if(item.hearing===turn&&!turn.count&&!turn.listening)finishHearing(item)
+    }
+  })
   handle('dive-plan',divePlan)
   handle('dive-run',diveRun)
   handle('resize',(item,size)=>{
-    const bounds=barBounds(item.area,size?.width,size?.height,item.strict&&size?.width>200)
+    const bounds=surfaceBounds(item,size?.width,size?.height)
     if(!item.ready||!bounds)return
     item.size=bounds
     item.win.setBounds(bounds)
@@ -731,11 +933,11 @@ function configureBar(){
     item.expanded=expanded
     if (!expanded) disarm(item)
     // A local take expands only after completion or failure (e.g. denied camera).
-    else if(localProxy)item.lifetime.abort()
+    else if(localProxy&&!item.watching)item.lifetime.abort()
     // A command receipt must not steal focus back from the app it opened.
     // Review a click without moving focus away from its target. The
     // read-only card has a pointer button and a temporary keyboard command.
-    if(expanded&&(item.diveRan||item.plan?.snapshot||item.plan?.visual?.kind==='mark'))return
+    if(expanded&&(item.diveRan||item.plan?.task||item.plan?.snapshot||item.plan?.visual?.kind==='mark'))return
     // Electron on Windows relinquishes focus to the next visible window
     // in Z order. Keep our own topmost mascot out of that handoff.
     const yieldFocus=item.typed&&!expanded&&mascot?.visible()
@@ -781,7 +983,11 @@ function pickTarget() {
     if (!bar.canceled && !bar.win.isDestroyed()) bar.win.webContents.send('signflow:repeat')
     return
   }
-  if (editorCapturing) return show()
+  if(editorCapturing){
+    if(!mac&&panel.isVisible())panel.webContents.send('signflow:finish-signing')
+    else show()
+    return
+  }
   if (capture && !capture.label) return reset()
   reset()
   watchEscape()
@@ -956,6 +1162,12 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
   })
   if(!mac){
     actionKeys=createActionKeys(globalShortcut,app.getPath('userData'),triggerDive,typedKey)
+    handle('nova-follow-ups',keepSigning)
+    handle('nova-key',value=>{
+      if(value===undefined)return novaKey.has()
+      if(bar||!panel.isVisible()||!panel.isFocused())throw Error('Unavailable')
+      return novaKey.set(value)
+    })
     handle('record-shortcut',active=>{recordingShortcut=active===true})
     handle('action-keys',async change=>{
       if(change===undefined)return actionKeys.keys

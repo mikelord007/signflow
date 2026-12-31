@@ -68,7 +68,7 @@ node scripts/desktop-origin.mjs "$app/signing-origin.txt"
 node scripts/desktop-service.mjs "$service/service.mjs"
 node --check "$service/service.mjs"
 cp dist/desktop/{index.html,icon.ico,app.js,framing.js,style.css,inter.woff2,licenses.txt} "$app/"
-cp apps/desktop/{guard.cjs,context-source.cjs,screen-context.cjs,context-resolver.cjs,context-protocol.mjs,dive.cjs,mascot.cjs,ink.cjs,shortcuts.cjs,local-proxy.cjs,service-client.cjs,main.cjs,preload.cjs,start.cjs,package.json} "$app/"
+cp apps/desktop/{guard.cjs,context-source.cjs,screen-context.cjs,context-resolver.cjs,context-protocol.mjs,dive.cjs,nova.cjs,mascot.cjs,ink.cjs,shortcuts.cjs,local-proxy.cjs,service-client.cjs,main.cjs,preload.cjs,start.cjs,package.json} "$app/"
 
 # Embed UI Automation COM types just as /link does with Windows tlbimp output.
 # The pre-generated type library uses a different namespace.
@@ -94,7 +94,7 @@ compile SignFlowSource "$link" /r:"$ref"/{System.Drawing,System.Windows.Forms,Sy
     /r:"$contracts"/Windows.Foundation.{FoundationContract,UniversalApiContract}.winmd \
     /r:"$build/system.runtime.windowsruntime/ref/netstandard1.0/System.Runtime.WindowsRuntime.dll" \
     "$build/SignFlowSource.cs" apps/desktop/FieldPolicy.cs
-compile SignFlowLocate apps/desktop/SignFlowLocate.cs
+compile SignFlowLocate /r:"$ref"/{System.Drawing,System.Web.Extensions,System.Windows.Forms}.dll apps/desktop/{SignFlowLocate,Nova,FieldPolicy}.cs
 compile SignFlowCaps apps/desktop/Caps.cs
 compile LegacyConfig apps/desktop/LegacyConfig.cs
 

@@ -105,6 +105,11 @@ internal static class SignFlowLocate {
     [MTAThread]
     static void Main(string[] args) {
         try {
+            if(args.Length==2 && args[0]=="--nova"){
+                uint own;
+                if(UInt32.TryParse(args[1],out own)&&own!=0&&SetProcessDpiAwarenessContext(new IntPtr(-4)))NovaComputer.Run(own);
+                return;
+            }
             // Only the trusted main process requests a focus handoff. The
             // identifier contains no title, document text or control labels.
             if(args.Length==2 && args[0]=="--foreground"){

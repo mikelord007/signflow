@@ -113,12 +113,12 @@ function MeetNova(){
       <div><strong>“Open Calculator.”</strong><span>Nova opens the app for you.</span></div>
     </div>
     <p className="novaStart">{off?'Flow Dive needs live signing and camera shortcuts. Check Settings & privacy to turn them on.':
-      <>Click Nova{shortcut&&<> or press <kbd>{shortcut}</kbd></>} to start. Wait for <b>Sign now</b>, sign your request, then click Nova again to finish.</>}</p>
+      <>Click Nova{shortcut&&<> or press <kbd>{shortcut}</kbd></>} to start. Wait for <b>Sign now</b>, sign your request, then pause. Nova starts automatically.</>}</p>
     <div className="novaExamples">
       <p><b>“Circle the Settings button.”</b> Nova shows you where to look.</p>
-      <p><b>“Find ASL lessons on YouTube.”</b> You approve searches and clicks before Nova acts.</p>
+      <p><b>“Find ASL lessons on YouTube.”</b> Review the search before Nova opens it.</p>
     </div>
-    <p className="tourTip">Dictation just writes your words. Flow Dive sends signing video to Sign-Speak and the request text to OpenAI. Press Esc to cancel.</p>
+    <p className="tourTip">Sign-Speak translates video. Nova uses OpenAI for requests and screen tasks. Press Esc to cancel.</p>
   </>
 }
 function PracticeSigns(){

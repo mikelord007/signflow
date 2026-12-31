@@ -102,7 +102,7 @@ foreach ($facade in 'System.Runtime','System.Collections','System.Runtime.Intero
 }
 & "$fw\csc.exe" @common @sourceRefs /platform:anycpu "/out:$work\SignFlowSource.exe" "$src\SignFlowSource.cs" "$src\FieldPolicy.cs"
 if ($LASTEXITCODE) { throw 'Could not build Windows source reader.' }
-& "$fw\csc.exe" @common /platform:anycpu "/out:$work\SignFlowLocate.exe" "$src\SignFlowLocate.cs"
+& "$fw\csc.exe" @common /platform:anycpu /r:Microsoft.CSharp.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll "/out:$work\SignFlowLocate.exe" "$src\SignFlowLocate.cs" "$src\Nova.cs" "$src\FieldPolicy.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile foreground control locator.' }
 & "$fw\csc.exe" @common /platform:anycpu "/out:$work\SignFlowCaps.exe" "$src\Caps.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile Caps Lock shortcut.' }
@@ -165,7 +165,7 @@ foreach ($arch in $architectures) {
     foreach ($asset in 'index.html','icon.ico','app.js','framing.js','style.css','inter.woff2','licenses.txt') {
         Copy-Item -LiteralPath "$built\$asset" -Destination $appDir
     }
-    foreach ($file in 'guard.cjs','context-source.cjs','screen-context.cjs','context-resolver.cjs','context-protocol.mjs','dive.cjs','mascot.cjs','ink.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','main.cjs','preload.cjs','start.cjs','package.json') {
+    foreach ($file in 'guard.cjs','context-source.cjs','screen-context.cjs','context-resolver.cjs','context-protocol.mjs','dive.cjs','nova.cjs','mascot.cjs','ink.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','main.cjs','preload.cjs','start.cjs','package.json') {
         Copy-Item -LiteralPath "$src\$file" -Destination $appDir
     }
     foreach ($helper in $helpers) {

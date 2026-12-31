@@ -7,7 +7,7 @@ import {sharedOrigin} from '../apps/desktop/local-proxy.cjs'
 
 const appFiles = [
   'index.html','icon.ico','app.js','framing.js','style.css','inter.woff2','licenses.txt',
-  'guard.cjs','context-source.cjs','screen-context.cjs','context-resolver.cjs','context-protocol.mjs','dive.cjs','mascot.cjs','ink.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','main.cjs','preload.cjs','start.cjs',
+  'guard.cjs','context-source.cjs','screen-context.cjs','context-resolver.cjs','context-protocol.mjs','dive.cjs','nova.cjs','mascot.cjs','ink.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','main.cjs','preload.cjs','start.cjs',
   'package.json','signing-origin.txt','SignFlowTarget.exe','SignFlowSource.exe','SignFlowCaps.exe','SignFlowLocate.exe','LegacyConfig.exe'
 ]
 const runtime = /^(?:SignFlow\.exe|chrome_(?:100|200)_percent\.pak|d3dcompiler_47\.dll|ffmpeg\.dll|icudtl\.dat|libEGL\.dll|libGLESv2\.dll|LICENSE|LICENSES\.chromium\.html|locales\/[\w-]+\.pak|resources\.pak|snapshot_blob\.bin|v8_context_snapshot\.bin|version|vk_swiftshader\.dll|vk_swiftshader_icd\.json|vulkan-1\.dll)$/

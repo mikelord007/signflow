@@ -35,7 +35,7 @@ async function fixture(){
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-function install({name,actionKeys,scope,dive,typed,holdPlanAt,holdRun,runResult,preview,autoFrame,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
+function install({handsFree,name,actionKeys,scope,dive,typed,holdPlanAt,holdRun,runResult,preview,autoFrame,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
   if(panel)window.platform={localLive}
   window.focusedField=label
   let captured=''
@@ -76,11 +76,17 @@ function install({name,actionKeys,scope,dive,typed,holdPlanAt,holdRun,runResult,
   }
   const planSizes=new Map()
   window.quickBar={
-    name,localLive,sounds:async()=>sounds,ready:async()=>({actionKeys,scope,dive,typed,label:holdTarget?'':label,autoStart,dismissSeconds,preview,autoFrame}),resize:window.fit,
+    name,localLive,sounds:async()=>sounds,ready:async()=>({handsFree,followUps:handsFree,actionKeys,scope,dive,typed,label:holdTarget?'':label,autoStart,dismissSeconds,preview,autoFrame}),resize:window.fit,
     onConfirmClick:callback=>{window.confirmButton=callback;return ()=>{delete window.confirmButton}},
+    novaWatch:async()=>true,
+    novaFollow:async value=>{
+      if(value===null){calls.listening=true;return 'listening'}
+      calls.latest=value
+      return value.includes('YouTube')?'append':value.includes('cancel')?'stop':'replace'
+    },
     divePlan:async value=>{
       const seq=calls.plans.push(value)
-      const action=await window.planForDive(value)
+      const action=value==='Find the Bluetooth switch'?{labels:['Start computer control'],computer:true,visual:true,review:false}:await window.planForDive(value)
       if(seq===holdPlanAt)await new Promise(done=>{window.releasePlan=done})
       if(!action||action.message)return action
       const id='plan-'+seq
@@ -141,7 +147,7 @@ function install({name,actionKeys,scope,dive,typed,holdPlanAt,holdRun,runResult,
     constructor(hooks){this.hooks=hooks;window.camera=this}
     async start(origin,code,preview,parallelSession,frame){
       calls.framing.push(frame)
-      if(origin!=='app://signflow'||code!=='local'||preview||!parallelSession)calls.unexpected.push('configuration')
+      if(origin!=='app://signflow'||code!=='local'||preview||(!parallelSession&&!handsFree))calls.unexpected.push('configuration')
       calls.starts++
       if(denied)return this.hooks.failed('Camera access denied. Check camera permissions.')
       if(rejectStart){
@@ -186,9 +192,9 @@ function install({name,actionKeys,scope,dive,typed,holdPlanAt,holdRun,runResult,
       this.stream.getTracks().forEach(t=>t.stop())
       this.hooks.preview(null)
     }
-    stop(){calls.stops++;this.release();this.hooks.status('Camera off · finalizing')}
+    stop(){calls.stops++;if(!this.hooks.followUps)this.release();this.hooks.status(this.hooks.followUps?'Camera on · finalizing':'Camera off · finalizing')}
     cancel(){this.release()}
-    final(text){this.release();this.hooks.final(text,'sample')}
+    final(text){if(!this.hooks.followUps)this.release();this.hooks.final(text,'sample')}
     fail(){this.release();this.hooks.failed('Camera disconnected.')}
   }
 }
@@ -361,6 +367,60 @@ async function diveChecks(){
     assert.equal(log.parks,0)
     await cameraOff()
   }
+
+  await start({preview:'always',scale:2,holdRun:true,handsFree:true})
+  await page.waitForFunction(()=>innerHeight===202)
+  assert(await page.locator('.quickState .pip').isVisible())
+  const box=await page.locator('.quickPreview').boundingBox()
+  const face=await button('Finish with Nova').boundingBox()
+  assert(box.y+box.height<=face.y&&Math.abs(box.x+box.width/2-face.x-face.width/2)<2)
+  await page.screenshot({path:'.work/nova-active.png',omitBackground:true})
+  await click('Finish with Nova')
+  await receive('Find the Bluetooth switch')
+  await page.waitForFunction(()=>calls.starts===1&&!!window.releaseRun)
+  assert.equal(await button('Share & start').count(),0)
+  await page.evaluate(()=>camera.hooks.delta('Actually show me something different','new'))
+  await page.waitForFunction(()=>calls.listening)
+  assert.equal((await calls()).latest,undefined)
+  await page.locator('.quickBar[data-phase=inserting]').waitFor()
+  await receive('Find coffee shops on Google Maps')
+  await button('Run').waitFor()
+  await page.evaluate(()=>releaseRun())
+  assert.equal(await page.locator('.diveReceipt').count(),0)
+  await button('Run').waitFor()
+  assert.deepEqual((await calls()).plans,['Find the Bluetooth switch','Find coffee shops on Google Maps'])
+  assert.deepEqual((await calls()).runs,['plan-1'])
+  await cameraOff()
+
+  // A queued follow-up keeps the active task and camera running for
+  // another instruction. A later cancellation can still end it.
+  await start({holdRun:true,clock:true,handsFree:true})
+  await page.evaluate(()=>camera.hooks.delta('Find the Bluetooth switch','first'))
+  await page.clock.fastForward(1799)
+  assert.equal((await calls()).stops,0)
+  await page.clock.fastForward(1)
+  assert.equal((await calls()).stops,1)
+  await receive('Find the Bluetooth switch')
+  await page.waitForFunction(()=>calls.starts===1&&!!window.releaseRun)
+  await page.evaluate(()=>camera.hooks.delta('After this','new'))
+  await page.waitForFunction(()=>calls.listening)
+  await receive('After this open YouTube in Chrome')
+  await page.getByText('Camera on · Queued',{exact:true}).waitFor()
+  assert.deepEqual((await calls()).runs,['plan-1'])
+  await page.clock.fastForward(50000)
+  assert.equal((await calls()).starts,1)
+  await page.locator('.quickBar[data-phase=inserting]').waitFor()
+  await page.evaluate(()=>camera.hooks.delta('Actually','new'))
+  await page.clock.fastForward(1500)
+  await page.evaluate(()=>camera.hooks.delta('Wait, cancel','new'))
+  await page.clock.fastForward(1500)
+  assert.equal((await calls()).stops,1)
+  await page.clock.fastForward(300)
+  assert.equal((await calls()).stops,2)
+  await receive('Wait, wait, cancel.')
+  await page.evaluate(()=>releaseRun())
+  await page.getByText('Stopped.').waitFor()
+  await check(['Find the Bluetooth switch'],['plan-1'])
 
   async function omission(label){
     await page.evaluate(()=>{

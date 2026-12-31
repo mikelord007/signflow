@@ -118,6 +118,7 @@ export function CameraPanel({done,hasText,onCode,busy,setBusy,onText,replacing,a
   },[])
   useEffect(()=>{if(hide&&checking)end('Preview closed')},[hide,checking])
   useEffect(()=>{onStatus?.(status)},[status])
+  useEffect(()=>window.platform?.onFinishSigning?.(()=>live.current?.stop()),[])
   useEffect(()=>{if(finishRequested)live.current?.stop()},[finishRequested])
   useEffect(()=>{
     const el=video.current
@@ -187,6 +188,7 @@ export function CameraPanel({done,hasText,onCode,busy,setBusy,onText,replacing,a
     let continued=false
     let input:MediaStream|undefined
     const take=new Live({
+      manualFinish:window.platform?.name==='Windows',
       continuation:allowContinuation&&!piece&&!replacing&&!review?.replacing?offerContinuation:undefined,
       nextTurn:s=>{continued=true;review?.nextTurn(s);setInterim('')},
       status:s=>{
