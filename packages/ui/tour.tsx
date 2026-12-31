@@ -5,21 +5,25 @@ import {CameraPanel,enabled,hosted} from './camera'
 import {ReviewPanel,useReview} from './review'
 import {AvatarReader} from './avatar'
 import {Lesson} from './lessons'
+import {MacAccess} from './mac-permissions'
+import {recoveryShortcut,signingShortcut} from './platform'
 
 const seen='signflow:tour:1'
 export function firstVisit(){
   if(!window.platform&&!/\/try\/?$/.test(location.protocol==='file:'?location.hash.slice(1):location.pathname))return false
   try{return localStorage.getItem(seen)!=='done'}catch{return true}
 }
-const steps=['welcome','camera','context','spelling','review','shortcut','finish'] as const
+const permissions=window.platform?.macPermissions
+const steps=['welcome',...(permissions?['permissions'] as const:[]),'camera','context','spelling','review','shortcut','finish'] as const
 type Page=typeof steps[number]|'form'|'pins'|'preferences'|'phone'|'avatar'|'gap'
 const copy:Record<Page,[string,string]>={
   welcome:['Hi, I’m SignFlow.','Sign in ASL. I’ll turn it into English you can edit and use in a reply.'],
+  permissions:['Set up your Mac.','Choose which features to use. You can change these permissions later in Settings & privacy.'],
   camera:enabled?['Try a sign.','Choose Start signing. When “Signing” appears, try a sign below and choose Finish.']:['Try your camera.','Practice a sign in the preview. Your video stays on this device.'],
   context:['Which time works?','Try sharing Maya’s invitation to see what “the second one” means.'],
   spelling:['Check a name.','Compare the name in this email with the one in your draft. Which spelling fits?'],
   review:['One word changed.','The translation changed from “can’t” to “can”. Which one did you mean?'],
-  shortcut:window.platform?.name==='Windows'?['Try the signing bar.','The bar appears at the bottom of your screen. Try it here without a camera.']:['Insert a reply.','Try adding a draft to the sample field. Nothing will be sent.'],
+  shortcut:window.platform?['Try the signing bar.','The bar appears at the bottom of your screen. Try it here without a camera.']:['Insert a reply.','Try adding a draft to the sample field. Nothing will be sent.'],
   finish:['You’re ready.','Open the editor or explore another tool.'],
   form:['Fill a form.','Pin the order number, then check the answers before filling the sample fields.'],
   pins:['Compare two tabs.','Pin both products to include their names and prices in a question.'],
@@ -67,19 +71,19 @@ function PracticeBar({done,complete}:{done:boolean,complete:()=>void}){
   </div>
 }
 function InsertExample({shortcut,done,complete}:{shortcut:string,done:boolean,complete:()=>void}){
-  const windows=window.platform?.name==='Windows'
+  const app=window.platform
   return <div className="insertExample">
-    {windows&&<p className="shortcutGuide">{shortcut?
-      <>{shortcut==='Double Caps Lock'?<>Double-tap <kbd>Caps Lock</kbd> or press <kbd>Ctrl + Shift + Space</kbd></>:<>Press <kbd>{shortcut}</kbd></>}.</>:
+    {app&&<p className="shortcutGuide">{shortcut?
+      <>{shortcut==='Double Caps Lock'?<>Double-tap <kbd>Caps Lock</kbd> or press <kbd>{signingShortcut(app.name)}</kbd></>:<>Press <kbd>{shortcut}</kbd></>}.</>:
       'Choose a shortcut in Settings & privacy.'}</p>}
     <div className="exampleReply">
       <small>Practice draft</small><b>Thursday works for me.</b>
       <label>Reply<textarea readOnly rows={1} value={done?'Thursday works for me.':''} placeholder="Your text will appear here"/></label>
-      {windows?<PracticeBar done={done} complete={complete}/>:
+      {app?<PracticeBar done={done} complete={complete}/>:
         <button className="primary" disabled={done} onClick={complete}>{done?<><Check/>Inserted once</>:'Insert sample'}</button>}
     </div>
-    <p className="tourTip">{windows?
-      <>When connected, the shortcut starts your camera immediately unless you turn it off in <b>Settings &amp; privacy</b>. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Cancel with × or Escape. If you signed without a field, click one after translation and press <kbd>Alt + Shift + Z</kbd>.</>:
+    <p className="tourTip">{app?
+      <>When connected, the shortcut starts your camera immediately unless you turn it off in <b>Settings &amp; privacy</b>. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Cancel with × or Escape. If you signed without a field, click one after translation and press <kbd>{recoveryShortcut(app.name)}</kbd>.</>:
       'To write in your own apps, use SignFlow for Windows.'}</p>
   </div>
 }
@@ -171,10 +175,11 @@ export function Tour({close,shortcut,acceptDraft}:{close:()=>void,shortcut:strin
         {welcome&&<div className="tourPreview">
           <div><Video/>Try a sign</div><div><Monitor/>Answer an invitation</div><div><Check/>Check your reply</div>
         </div>}
-        {welcome&&window.platform?.name==='Windows'&&<p className="tourTip">
+        {welcome&&window.platform&&<p className="tourTip">
           {enabled?<>No sign-in or access code needed. Live signing sends camera video to Sign-Speak for translation and possible training. Your microphone stays off. The shortcut starts your camera unless you turn it off in <b>Settings &amp; privacy</b>.</>:
             <>You’re in practice mode. Camera previews stay on this device. You can try sample replies without using your camera.</>}
         </p>}
+        {page==='permissions'&&permissions&&<MacAccess permissions={permissions}/>}
         {(page==='camera'||page==='phone')&&<LiveLesson phone={page==='phone'} result={result} accept={s=>{setResult(s);check(true)}}/>}
         {(page==='context'||page==='review'||page==='spelling'||page==='form'||page==='pins'||page==='preferences')&&<Lesson kind={page} onComplete={complete}/>}
         {page==='context'&&<p className="tourTip">{window.platform?'Paste an invitation under Context and choose Use two times.':'You choose which messages SignFlow can use.'}</p>}
@@ -196,8 +201,8 @@ export function Tour({close,shortcut,acceptDraft}:{close:()=>void,shortcut:strin
     </div>
     <div className="tourFoot">
       {welcome?<small>Camera optional</small>:<button className="link" onClick={()=>go(extra?'finish':steps[index-1])}><ArrowLeft/>{extra?'All tools':'Back'}</button>}
-      {!extra&&<button className={welcome||finish||done?'primary':'skipStep'} onClick={()=>finish?exit():go(steps[index+1])}>
-        {welcome?'Let’s start':finish?'Open editor':done?'Continue':'Skip step'}<ArrowRight/>
+      {!extra&&<button className={welcome||finish||page==='permissions'||done?'primary':'skipStep'} onClick={()=>finish?exit():go(steps[index+1])}>
+        {welcome?'Let’s start':finish?'Open editor':page==='permissions'||done?'Continue':'Skip step'}<ArrowRight/>
       </button>}
     </div>
   </dialog>

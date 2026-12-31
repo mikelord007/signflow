@@ -6,7 +6,7 @@ function locate(control,signal,verify,run=execFile){
   const args=[control,'--exclude-pid',String(process.pid)]
   if(verify)args.push('--invoke',verify)
   return new Promise((resolve,reject)=>{
-    run(join(__dirname,'SignFlowLocate.exe'),args,
+    run(process.platform==='darwin'?require('./mac.cjs').helper('SignFlowLocate'):join(__dirname,'SignFlowLocate.exe'),args,
       {windowsHide:true,timeout:2500,maxBuffer:1024,shell:false,signal},(error,stdout)=>{
         const id=stdout?.trim()
         if(error||!snapshot.test(id)||signal.aborted||verify&&verify!==id)
@@ -21,7 +21,7 @@ function layout(screen,visual,id){
   if(!snapshot.test(id))throw Error()
   const [x,y,width,height]=id.split(',').map(Number)
   if(![x,y,width,height].every(Number.isSafeInteger)||width<1||height<1)throw Error()
-  const rect=screen.screenToDipRect(null,{x,y,width,height})
+  const rect=process.platform==='darwin'?{x,y,width,height}:screen.screenToDipRect(null,{x,y,width,height})
   const {bounds}=screen.getDisplayMatching(rect)
   if(rect.x+rect.width<=bounds.x||rect.x>=bounds.x+bounds.width||
      rect.y+rect.height<=bounds.y||rect.y>=bounds.y+bounds.height)throw Error()
@@ -48,6 +48,7 @@ function createInk(page,prefs){
     const win=new BrowserWindow({...bounds,show:false,focusable:false,frame:false,transparent:true,
       skipTaskbar:true,hasShadow:false,alwaysOnTop:true,resizable:false,movable:false,
       backgroundColor:'#00000000',webPreferences:prefs})
+    if(process.platform==='darwin')require('./mac.cjs').float(win)
     overlay={win,scene}
     win.setIgnoreMouseEvents(true)
     win.setMenu(null)

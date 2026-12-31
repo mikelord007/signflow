@@ -1,0 +1,34 @@
+// Run after npm run build. These tests need no Mac, key or network.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {appendFileSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+import {stageApp,verifyApp} from '../../scripts/package-mac.mjs'
+import {signingOrigin} from '../../scripts/desktop-origin.mjs'
+
+test('macOS renderer uses the production entry point and only the chosen shared origin',t=>{
+  mkdirSync('.work',{recursive:true})
+  const stage=mkdtempSync('.work/mac-payload-')
+  t.after(()=>rmSync(stage,{recursive:true,force:true}))
+  const app=join(stage,'app')
+  const {version}=JSON.parse(readFileSync('package.json'))
+  const origin=signingOrigin({SIGNFLOW_SIGNING_ORIGIN:'https://example.org'})
+  const audit=()=>verifyApp(app,version,origin)
+  stageApp(app,origin)
+  audit()
+  assert.throws(()=>verifyApp(app,version,'https://other.example'),/Unexpected signing origin/)
+  for(const name of ['.env','SignFlowSource.exe','signing.dat','local-live.mjs','service.mjs','index.js.map']){
+    writeFileSync(join(app,name),'example')
+    assert.throws(audit,/Unexpected or missing application files/)
+    rmSync(join(app,name))
+  }
+  for(const key of ['SIGN_SPEAK_API_KEY','--signflow-test',Buffer.from('SIGNFLOW_ACCESS_CODE','utf16le')]){
+    const renderer=join(app,'app.js')
+    const bytes=readFileSync(renderer)
+    appendFileSync(renderer,key)
+    assert.throws(audit,/Possible secret or test fixture/)
+    writeFileSync(renderer,bytes)
+  }
+  writeFileSync(join(app,'start.cjs'),"require('./mock.cjs')")
+  assert.throws(audit,/Unexpected entry point/)
+})

@@ -32,6 +32,7 @@ export function ScreenSettings({app,clear}:{app:Platform,clear:()=>void}){
   return <details className="screenOptions">
     <summary>Screen context · {current?labels[current.scope]:'Off'}{config?.once?' · next take':''}</summary>
     <p>Choose what to read locally when you use the shortcut. You’ll review the text before sharing anything with OpenAI.</p>
+    {app.name==='macOS'&&<p>Selected text and Active window use Accessibility. Display and local OCR need Screen Recording. Review permissions in Settings &amp; privacy.</p>}
     <label>Shortcut source <select value={current?.scope||'off'} disabled={!config}
       onChange={e=>{const scope=e.target.value as Scope
         void save({scope,display:config?.displays[0]?.id,once:config?.once||config?.base==='off'})}}>

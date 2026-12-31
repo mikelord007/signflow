@@ -8,7 +8,7 @@ import {framing} from '../core/writing'
 import type {FormCapture} from './form'
 declare const API_ORIGIN:string
 const localLive=!!window.platform?.localLive
-export const hosted=!!API_ORIGIN&&!localLive&&window.platform?.name!=='Windows'
+export const hosted=!!API_ORIGIN&&!window.platform
 export const enabled=hosted||localLive
 type Props=FormCapture & {
   onCode?:(code:string)=>void,

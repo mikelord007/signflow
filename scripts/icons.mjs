@@ -5,7 +5,7 @@ function chunk(type,data){
   const body=Buffer.concat([Buffer.from(type),data])
   return Buffer.concat([integer(data.length),body,integer(crc32(body))])
 }
-function icon(n){
+export function icon(n){
   const buf=Buffer.alloc((4*n+1)*n)
   const line=(x,y,a,b,c,d)=>Math.hypot(x-(a+(b-a)*Math.min(1,Math.max(0,(x-a)/(b-a)))),
      y-(d+(c-d)*(0.5+0.5*Math.cos(Math.PI*Math.min(1,Math.max(0,(x-a)/(b-a)))))))<2.5

@@ -17,14 +17,14 @@ const messages:Record<string,string>={
 const failure='Could not generate the avatar. The original text is still available.'
 
 export function AvatarReader(props:Props){
-  if(!props.text.trim()||(!props.formError&&(!API_ORIGIN||window.platform?.name==='Windows')))return null
+  if(!props.text.trim()||(!props.formError&&(!API_ORIGIN||window.platform)))return null
   // A different selection must never inherit confirmation, a running job or a clip.
   return <Reader key={props.text} {...props}/>
 }
 
 function Reader({text,verify,onReply,formError=false,practice=false}:Props){
   const [excerpt,setExcerpt]=useState(text)
-  const available=!practice&&!!API_ORIGIN&&window.platform?.name!=='Windows'
+  const available=!practice&&!!API_ORIGIN&&!window.platform
   // An error excerpt can omit words or mask them. Never append other context.
   const redacted=()=>{
     if(!formError||text===excerpt)return true

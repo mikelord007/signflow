@@ -6,6 +6,7 @@ const {win32:path}=require('node:path')
 const {statSync}=require('node:fs')
 const {spawn}=require('node:child_process')
 
+const mac=process.platform==='darwin'?require('./mac.cjs'):null
 const destinations=new Map()
 function add(name,action){destinations.set(name,{name,...action})}
 function site(name,url){add(name,{url})}
@@ -145,7 +146,7 @@ function plan(value,mode='command',literal){
     review=kind==='click'
   }else return null
   const steps=items.map(item=>{
-    const label=item.label??(item.query?'Search '+item.name+' for “'+item.query+'”':'Open '+item.name)
+    const label=item.label??(item.query?'Search '+item.name+' for “'+item.query+'”':'Open '+(mac?mac.label(item.name):item.name))
     const step=Object.freeze({label:label+(preferred?' in '+preferred.name:'')})
     actions.set(step,{item,preferred})
     return step
@@ -180,6 +181,7 @@ async function launch(step,{env=process.env,isFile:exists=isFile,spawn:start=spa
   const {item,preferred}=action
   if(item.visual)throw failure('invalid_step')
   const app=preferred??item
+  if(mac&&app.program)return mac.launch(app,item.url)
   const file=app.program&&installed(app,env,exists)
   try{
     if(!file){

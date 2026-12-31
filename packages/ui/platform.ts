@@ -12,7 +12,17 @@ type MascotBridge={
 }
 export type DiveMode='command'|'google'|'maps'|'youtube'|'gmail'
 export type DivePlan={id:string,labels:string[],review:boolean,click?:boolean,confirmKey?:boolean}
+type DesktopName='Windows'|'macOS'
+export type MacPermissions=(action?:'accessibility'|'camera'|'open-camera'|'open-accessibility'|'open-screen')=>
+  Promise<{accessibility:boolean,camera:string,screen:string}>
+export function signingShortcut(name:DesktopName){
+  return name==='macOS'?'Command + Shift + Space':'Ctrl + Shift + Space'
+}
+export function recoveryShortcut(name?:DesktopName){
+  return name==='macOS'?'Command + Option + Z':'Alt + Shift + Z'
+}
 export type Platform=ScreenBridge & {
+  macPermissions?:MacPermissions,
   diveStart?:(mode:DiveMode)=>Promise<boolean>,
   diveMascot?:(value?:boolean)=>Promise<boolean>,
   diveKey?:()=>Promise<boolean>,
@@ -28,13 +38,14 @@ export type Platform=ScreenBridge & {
   liveSetup?:(mode?:'shared'|'legacy'|null)=>
     Promise<'practice'|'shared'|'shared-disabled'|'legacy'|'legacy-disabled'|'configured'|'unavailable'|'saved'|'failed'>,
   restart?:()=>Promise<void>,
-  name:'Windows', version:string, target:()=>Promise<string>,insert:(text:string)=>Promise<boolean>,
+  name:DesktopName, version:string, target:()=>Promise<string>,insert:(text:string)=>Promise<boolean>,
   reset:()=>void,
   shortcut?:(keys:string)=>Promise<boolean>,currentShortcut?:()=>Promise<string>,onTarget?:(cb:()=>void)=>void
 }
 declare global {interface Window {platform?:Platform,quickBar?:QuickBarBridge,mascot?:MascotBridge,ink?:{ready:()=>Promise<InkScene>}}}
 
 type QuickBarBridge=TextBridge & {
+  name?:DesktopName
   source?:()=>Promise<SourceReview>
   onContextBlur?:(cb:()=>void)=>()=>void
   localLive:boolean
@@ -60,7 +71,7 @@ type QuickBarBridge=TextBridge & {
 }
 
 // The web client can ask the person signing to fix credentials or billing.
-// Windows signs through its own service and never collects those details.
+// The desktop app signs through its own service and never collects those details.
 export function desktopLiveError(message:string){
   const kept=' Your completed translation is still here.'
   const suffix=message.endsWith(kept)?kept:''
@@ -72,7 +83,7 @@ export function desktopLiveError(message:string){
 }
 
 
-// Both Windows paths check local readiness before opening the camera. This
+// Both desktop paths check local readiness before opening the camera. This
 // endpoint never starts a session, including on shared installations.
 export async function signingStatus(){
   const response=await fetch('app://signflow/api/local/status',{method:'POST',redirect:'error',

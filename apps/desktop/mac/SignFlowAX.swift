@@ -39,6 +39,8 @@ struct TextState {
               range.length >= 0, range.length <= n - range.location,
               !value.contains("\0"), !value.contains("\u{fffc}"),
               let indices = Range(range, in: value),
+              indices.lowerBound == value.endIndex || value.indices.contains(indices.lowerBound),
+              indices.upperBound == value.endIndex || value.indices.contains(indices.upperBound),
               value[indices].utf16.elementsEqual(selected.utf16) else { throw Refusal.unsafe }
         self.value = value
         self.range = range
@@ -46,7 +48,7 @@ struct TextState {
 
     func replacement(_ text: String, multiline: Bool) throws -> String {
         guard text.utf16.count <= 16384, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !matches(text, #"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x{fffc}]"#),
+              text.utf16.allSatisfy({ ($0 >= 32 && $0 != 127 && $0 != 0xfffc) || [9, 10, 13].contains($0) }),
               multiline || text.rangeOfCharacter(from: .newlines) == nil,
               let indices = Range(range, in: value) else { throw Refusal.unsafe }
         let result = value.replacingCharacters(in: indices, with: text)
@@ -74,15 +76,15 @@ struct Destination<Identity: Equatable> {
     }
 }
 
-private let system = AXUIElementCreateSystemWide()
+let axSystem = AXUIElementCreateSystemWide()
 
-private func pid(_ e: AXUIElement) throws -> pid_t {
+func pid(_ e: AXUIElement) throws -> pid_t {
     var result: pid_t = 0
     guard AXUIElementGetPid(e, &result) == .success, result > 0 else { throw Refusal.unsafe }
     return result
 }
 
-private func attribute(_ e: AXUIElement, _ name: String) throws -> CFTypeRef? {
+func attribute(_ e: AXUIElement, _ name: String) throws -> CFTypeRef? {
     var value: CFTypeRef?
     switch AXUIElementCopyAttributeValue(e, name as CFString, &value) {
     case .success: return value
@@ -91,18 +93,18 @@ private func attribute(_ e: AXUIElement, _ name: String) throws -> CFTypeRef? {
     }
 }
 
-private func element(_ e: AXUIElement, _ name: String) throws -> AXUIElement {
+func element(_ e: AXUIElement, _ name: String) throws -> AXUIElement {
     guard let raw = try attribute(e, name), CFGetTypeID(raw) == AXUIElementGetTypeID() else { throw Refusal.unsafe }
     return raw as! AXUIElement
 }
 
-private func string(_ e: AXUIElement, _ name: String) throws -> String? {
+func string(_ e: AXUIElement, _ name: String) throws -> String? {
     guard let raw = try attribute(e, name) else { return nil }
     guard let s = raw as? String else { throw Refusal.unsafe }
     return s
 }
 
-private func flag(_ e: AXUIElement, _ name: String) throws -> Bool? {
+func flag(_ e: AXUIElement, _ name: String) throws -> Bool? {
     guard let raw = try attribute(e, name) else { return nil }
     guard CFGetTypeID(raw) == CFBooleanGetTypeID(), let b = raw as? Bool else { throw Refusal.unsafe }
     return b
@@ -114,7 +116,7 @@ private func unpack(_ raw: CFTypeRef?, _ kind: AXValueType, _ output: UnsafeMuta
           AXValueGetValue(raw as! AXValue, kind, output) else { throw Refusal.unsafe }
 }
 
-private func bounds(_ e: AXUIElement) throws -> CGRect {
+func bounds(_ e: AXUIElement) throws -> CGRect {
     var point = CGPoint.zero, size = CGSize.zero
     try unpack(attribute(e, "AXPosition"), .cgPoint, &point)
     try unpack(attribute(e, "AXSize"), .cgSize, &size)
@@ -136,12 +138,12 @@ private func selection(_ e: AXUIElement) throws -> NSRange {
     return NSRange(location: range.location, length: range.length)
 }
 
-private func checkVisible(_ e: AXUIElement) throws {
+func checkVisible(_ e: AXUIElement) throws {
     guard try flag(e, "AXHidden") != true, try flag(e, "AXProtectedContent") != true,
           try string(e, "AXSubrole") != "AXSecureTextField" else { throw Refusal.unsafe }
 }
 
-private func metadata(_ e: AXUIElement, field: Bool) throws -> [Data?] {
+func metadata(_ e: AXUIElement, field: Bool) throws -> [Data?] {
     try checkVisible(e)
     var values = [Data?]()
     for key in ["AXRole", "AXSubrole", "AXIdentifier", "AXTitle", "AXDescription", "AXHelp",
@@ -153,23 +155,28 @@ private func metadata(_ e: AXUIElement, field: Bool) throws -> [Data?] {
     return values
 }
 
-private struct Window {
+struct Window {
     let app: AXUIElement
     let window: AXUIElement
     let owner: pid_t
     let name: String
     let frame: CGRect
     let info: [Data?]
+    let browser: Bool
 
-    init(excluding own: pid_t, required: pid_t? = nil) throws {
-        let front = try element(system, "AXFocusedApplication")
+    init(excluding own: pid_t, required: pid_t? = nil, displayApp: AXUIElement? = nil,
+         displayWindow: AXUIElement? = nil) throws {
+        let front = try displayApp ?? element(axSystem, "AXFocusedApplication")
         let id = try pid(front)
         guard id != own, id != getpid(), required == nil || required == id,
               let running = NSRunningApplication(processIdentifier: id),
               let label = running.localizedName, label != "SignFlow" else { throw Refusal.unsafe }
-        let w = try element(front, "AXFocusedWindow")
+        let w = try displayWindow ?? element(front, "AXFocusedWindow")
         guard try pid(w) == id, try string(w, "AXRole") == "AXWindow",
               try flag(w, "AXMinimized") != true else { throw Refusal.unsafe }
+        browser = ["com.apple.Safari", "com.google.Chrome", "com.microsoft.edgemac",
+                   "ai.perplexity.comet", "com.brave.Browser", "org.mozilla.firefox"]
+            .contains(running.bundleIdentifier ?? "")
         app = front
         owner = id
         window = w
@@ -193,32 +200,61 @@ private struct Binding: Equatable {
     let window: Window
     let field: AXUIElement
     let path: [AXUIElement]
+    let address: Bool
     let info: [Data?]
 
     static func == (a: Binding, b: Binding) -> Bool {
-        a.window.owner == b.window.owner && a.window.info == b.window.info &&
+        a.address == b.address && a.window.owner == b.window.owner && a.window.info == b.window.info &&
         CFEqual(a.window.window, b.window.window) && a.info == b.info &&
         a.path.count == b.path.count && zip(a.path, b.path).allSatisfy { CFEqual($0.0, $0.1) }
     }
 
-    init(_ window: Window) throws {
+    init(_ window: Window, selectionOnly: Bool = false) throws {
         let field = try window.focused()
-        guard let role = try string(field, "AXRole"), ["AXTextArea", "AXTextField"].contains(role),
-              try flag(field, "AXEnabled") == true,
+        guard let role = try string(field, "AXRole") else { throw Refusal.unsafe }
+        let document = selectionOnly && (role == "AXWebArea" || role == "AXStaticText")
+        let search = role == "AXComboBox" && window.browser
+        if search {
+            let name = try string(field, "AXDescription") ?? string(field, "AXTitle") ?? ""
+            guard matches(name, #"(?i)\bsearch\b"#), try flag(field, "AXExpanded") == false
+            else { throw Refusal.unsafe }
+        }
+        guard document || search || ["AXTextArea", "AXTextField"].contains(role),
+              try flag(field, "AXEnabled") ?? document,
               try window.frame.intersects(bounds(field)) else { throw Refusal.unsafe }
         var path = [AXUIElement](), info = [Data?]()
-        var node = field
+        var node = field, web = false, toolbar = false
         while !CFEqual(node, window.window) {
             guard path.count < 32, try pid(node) == window.owner else { throw Refusal.unsafe }
-            if !path.isEmpty {
-                guard let role = try string(node, "AXRole"),
-                      ["AXGroup", "AXSplitGroup", "AXScrollArea", "AXLayoutArea", "AXTabGroup"].contains(role)
-                else { throw Refusal.unsafe }
+            if path.isEmpty && role == "AXWebArea" {
+                web = true
+                info.append(try route(node))
+            } else if !path.isEmpty {
+                switch try string(node, "AXRole") {
+                case "AXGroup", "AXSplitGroup", "AXScrollArea", "AXLayoutArea", "AXTabGroup",
+                     "AXSection", "AXForm", "AXLandmark", "AXGenericElement": break
+                case "AXWebArea":
+                    guard !web, !toolbar else { throw Refusal.unsafe }
+                    web = true
+                    info.append(try route(node))
+                case "AXToolbar":
+                    guard !web, !selectionOnly, window.browser, role == "AXTextField" else { throw Refusal.unsafe }
+                    toolbar = true
+                default: throw Refusal.unsafe
+                }
             }
             info += try metadata(node, field: path.isEmpty)
             path.append(node)
             node = try element(node, "AXParent")
         }
+        if toolbar {
+            let hints = try ["AXDescription", "AXIdentifier", "AXTitle", "AXPlaceholderValue"]
+                .compactMap { try string(field, $0) }.joined(separator: " ")
+            guard matches(hints, "(?i)address|location|omnibox|url|smart search") else { throw Refusal.unsafe }
+            info.append(try documentRoute(window))
+        }
+        guard (!window.browser || web || toolbar), !search || web else { throw Refusal.unsafe }
+        address = toolbar
         if try attribute(field, "AXTitleUIElement") != nil {
             let label = try element(field, "AXTitleUIElement")
             guard try pid(label) == window.owner, try string(label, "AXRole") == "AXStaticText" else { throw Refusal.unsafe }
@@ -235,7 +271,7 @@ private struct Binding: Equatable {
     }
 
     func verifyFocus() throws {
-        guard try CFEqual(element(system, "AXFocusedApplication"), window.app),
+        guard try CFEqual(element(axSystem, "AXFocusedApplication"), window.app),
               try CFEqual(element(window.app, "AXFocusedWindow"), window.window),
               try CFEqual(window.focused(), field) else { throw Refusal.unsafe }
     }
@@ -246,8 +282,8 @@ private func capture(_ own: pid_t, required: pid_t?) throws -> Destination<Bindi
     let e = binding.field
     var writable = DarwinBoolean(false)
     guard AXUIElementIsAttributeSettable(e, "AXSelectedText" as CFString, &writable) == .success,
-          writable.boolValue, let value = try string(e, "AXValue"),
-          let selected = try string(e, "AXSelectedText") else { throw Refusal.unsafe }
+          writable.boolValue, let value = try string(e, "AXValue") else { throw Refusal.unsafe }
+    let selected = try string(e, "AXSelectedText") ?? ""
     let state = try TextState(value, selection(e), selected: selected)
     let multiline = try string(e, "AXRole") == "AXTextArea"
     try binding.verifyFocus()
@@ -263,7 +299,7 @@ private func input(_ binding: Binding, own: pid_t) throws -> String {
         guard ready >= 0 else { throw Refusal.unsafe }
         if ready == 0 {
             // Only while a shortcut is pending. Never read another field's contents.
-            if try pid(element(system, "AXFocusedApplication")) != own { try binding.verifyFocus() }
+            if try pid(element(axSystem, "AXFocusedApplication")) != own { try binding.verifyFocus() }
             continue
         }
         let data = FileHandle.standardInput.readData(ofLength: 4096)
@@ -287,13 +323,14 @@ func runTarget(_ own: pid_t, required: pid_t? = nil) throws {
     let count = saved.state.range.length
     let suffix = count == 0 ? "" : " - replace \(count) characters"
     let placement = "\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width)),\(Int(r.height))"
-    let label = "\(binding.window.name) - text field\(suffix)\t\(placement)\n"
+    let kind = binding.address ? "address bar" : "text field"
+    let label = "\(binding.window.name) - \(kind)\(suffix)\t\(placement)\n"
     FileHandle.standardOutput.write(Data(label.utf8))
     let text = try input(binding, own: own)
 
     // Electron may briefly own focus during review. Never activate a window.
     let deadline = ProcessInfo.processInfo.systemUptime + 0.7
-    while try pid(element(system, "AXFocusedApplication")) == own {
+    while try pid(element(axSystem, "AXFocusedApplication")) == own {
         guard ProcessInfo.processInfo.systemUptime < deadline else { throw Refusal.unsafe }
         Thread.sleep(forTimeInterval: 0.025)
     }
@@ -328,8 +365,9 @@ private struct Preview: Encodable {
 
 // Public window metadata supplies the on-screen window number and occlusion
 // geometry. Never ask for images or names. Ambiguous same-size windows fail.
-private struct VisibleArea {
+struct VisibleArea {
     let identity: String
+    let windowID: Int
     let region: CGRect
     let covered: [CGRect]
     let displays: [CGRect]
@@ -360,7 +398,8 @@ private struct VisibleArea {
             }
         }
         guard let number = number else { throw Refusal.unsafe }
-        let fingerprint = try JSONEncoder().encode(window.info + [Data(crop.utf8)])
+        windowID = number
+        let fingerprint = try JSONEncoder().encode(window.info + [try documentRoute(window)])
         let hash = SHA256.hash(data: fingerprint).map { String(format: "%02X", $0) }.joined()
         identity = "\(number),\(window.owner),\(Int64(date.timeIntervalSince1970 * 1000000)),\(hash)"
         covered = blocks
@@ -377,7 +416,7 @@ private struct VisibleArea {
 }
 
 private func selectedLine(_ window: Window, _ area: VisibleArea) throws -> Line {
-    let binding = try Binding(window)
+    let binding = try Binding(window, selectionOnly: true)
     let e = binding.field
     let range = try selection(e)
     guard range.length > 0, range.length <= 4096 else { throw Refusal.unsafe }
@@ -390,7 +429,7 @@ private func selectedLine(_ window: Window, _ area: VisibleArea) throws -> Line 
     try unpack(result, .cgRect, &box)
     guard area.contains(box), try bounds(e).contains(box),
           let text = try string(e, "AXSelectedText"), text.utf16.count == range.length,
-          FieldPolicy.source(text), try selection(e) == range, try Binding(window) == binding
+          FieldPolicy.source(text), try selection(e) == range, try Binding(window, selectionOnly: true) == binding
     else { throw Refusal.unsafe }
     return Line(text, box)
 }
@@ -398,16 +437,12 @@ private func selectedLine(_ window: Window, _ area: VisibleArea) throws -> Line 
 private func staticLines(_ window: Window, _ area: VisibleArea) throws -> [Line] {
     var remaining = 500
     var lines = [Line]()
-    func visit(_ parent: AXUIElement, _ clip: CGRect, depth: Int) throws {
-        guard depth <= 30, let raw = try attribute(parent, "AXChildren"),
-              let children = raw as? [AnyObject], children.count <= remaining else { throw Refusal.unsafe }
-        remaining -= children.count
-        for child in children {
-            guard CFGetTypeID(child) == AXUIElementGetTypeID() else { throw Refusal.unsafe }
-            let e = child as! AXUIElement
+    func visit(_ parent: AXUIElement, _ clip: CGRect, web: Bool, depth: Int) throws {
+        guard depth <= 30 else { throw Refusal.unsafe }
+        for e in try children(parent, budget: &remaining) {
             guard try pid(e) == window.owner, let role = try string(e, "AXRole"),
-                  ["AXGroup", "AXScrollArea", "AXSplitGroup", "AXLayoutArea", "AXStaticText"].contains(role)
-            else { continue }
+                  containers.contains(role) || (role == "AXWebArea" && !web) ||
+                    (role == "AXStaticText" && (web || !window.browser)) else { continue }
             try checkVisible(e)
             guard try CFEqual(element(e, "AXWindow"), window.window),
                   try flag(e, "AXEditable") != true else { continue }
@@ -419,11 +454,11 @@ private func staticLines(_ window: Window, _ area: VisibleArea) throws -> [Line]
                 lines.append(Line(s, r))
                 guard lines.count <= 160 else { throw Refusal.unsafe }
             } else {
-                try visit(e, clip.intersection(r), depth: depth + 1)
+                try visit(e, clip.intersection(r), web: web || role == "AXWebArea", depth: depth + 1)
             }
         }
     }
-    try visit(window.window, area.region, depth: 0)
+    try visit(window.window, area.region, web: false, depth: 0)
     return lines.sorted { $0.y == $1.y ? $0.x < $1.x : $0.y < $1.y }
 }
 
@@ -444,13 +479,14 @@ private func source(_ own: pid_t, _ args: [String]) throws -> Data {
 }
 
 func prepareAX() throws {
-    guard AXUIElementSetMessagingTimeout(system, 0.25) == .success else { throw Refusal.unsafe }
+    guard AXUIElementSetMessagingTimeout(axSystem, 0.25) == .success else { throw Refusal.unsafe }
 }
 
-#if !AX_TEST
+#if !AX_TEST && !AX_LIBRARY
 @main struct SignFlowAX {
     static func main() {
         let args = Array(CommandLine.arguments.dropFirst())
+        if args == ["--caps"] { caps(); return }
         guard AXIsProcessTrusted() else { exit(2) }
         if args == ["--trusted"] { return }
         guard let first = args.first, let own = pid_t(first), own > 0 else { exit(1) }
@@ -458,6 +494,11 @@ func prepareAX() throws {
             try prepareAX()
             if args.count == 1 || (args.count == 2 && args[1] == "--context") {
                 try runTarget(own)
+            } else if args.count == 3 && args[1] == "--bounds" {
+                let info = try masks(Window(excluding: own), own: own, previous: args[2])
+                FileHandle.standardOutput.write(try JSONEncoder().encode(info))
+            } else if args.count == 3 && args[1] == "--display" {
+                FileHandle.standardOutput.write(try JSONEncoder().encode(display(own, rect: args[2])))
             } else if args.count == 6 {
                 FileHandle.standardOutput.write(try source(own, args))
             } else { exit(1) }
@@ -465,3 +506,174 @@ func prepareAX() throws {
     }
 }
 #endif
+
+// Observe only changes in the Caps Lock latch. This requires no keyboard
+// event tap, Accessibility grant, or interception of another app's keys.
+struct CapsGesture {
+    var enabled: Bool
+    private var previous: Double?
+    private var cooldown = 0.0
+
+    init(_ enabled: Bool) { self.enabled = enabled }
+
+    mutating func sample(_ state: Bool, now: Double) -> Bool {
+        guard state != enabled else { return false }
+        enabled = state
+        guard now >= cooldown else { return false }
+        if let first = previous, (0.025...0.50).contains(now - first) {
+            previous = nil
+            cooldown = now + 0.45
+            return true
+        }
+        previous = now
+        return false
+    }
+}
+
+private func caps() {
+    func state() -> Bool { CGEventSource.flagsState(.combinedSessionState).contains(.maskAlphaShift) }
+    let parent = getppid()
+    var gesture = CapsGesture(state())
+    FileHandle.standardOutput.write(Data("ready\n".utf8))
+    while parent > 1 && parent == getppid() {
+        Thread.sleep(forTimeInterval: 0.025)
+        if gesture.sample(state(), now: ProcessInfo.processInfo.systemUptime) {
+            FileHandle.standardOutput.write(Data("tap\n".utf8))
+        }
+    }
+}
+
+private func route(_ web: AXUIElement) throws -> Data {
+    guard let value = try attribute(web, "AXURL") else { throw Refusal.unsafe }
+    let url = (value as? URL)?.absoluteString ?? (value as? String)
+    guard let url = url, !url.isEmpty, url.utf8.count <= 8192 else { throw Refusal.unsafe }
+    return Data(url.utf8)
+}
+
+private let containers = ["AXGroup", "AXScrollArea", "AXSplitGroup", "AXLayoutArea", "AXTabGroup",
+                          "AXSection", "AXLandmark", "AXForm", "AXGenericElement"]
+
+private func children(_ parent: AXUIElement, budget: inout Int) throws -> [AXUIElement] {
+    guard let raw = try attribute(parent, "AXChildren") else { return [] }
+    guard let list = raw as? [AnyObject], list.count <= budget else { throw Refusal.unsafe }
+    budget -= list.count
+    return try list.map { item in
+        guard CFGetTypeID(item) == AXUIElementGetTypeID() else { throw Refusal.unsafe }
+        return item as! AXUIElement
+    }
+}
+
+private func documentRoute(_ window: Window) throws -> Data? {
+    var remaining = 500, document: Data?
+    func find(_ parent: AXUIElement, depth: Int) throws {
+        guard depth <= 30 else { throw Refusal.unsafe }
+        for e in try children(parent, budget: &remaining) {
+            guard try pid(e) == window.owner, let role = try string(e, "AXRole") else { continue }
+            if role == "AXWebArea" {
+                guard try window.frame.intersects(bounds(e)) else { continue }
+                guard document == nil else { throw Refusal.unsafe }
+                document = try route(e)
+            } else if containers.contains(role) {
+                try find(e, depth: depth + 1)
+            }
+        }
+    }
+    try find(window.window, depth: 0)
+    guard !window.browser || document != nil else { throw Refusal.unsafe }
+    return document
+}
+
+private struct MaskBox: Codable, Equatable {
+    let x, y, width, height: CGFloat
+    init(_ r: CGRect) {
+        let box = r.insetBy(dx: -3, dy: -3).integral
+        x = box.minX
+        y = box.minY
+        width = box.width
+        height = box.height
+    }
+}
+
+private struct WindowMasks: Encodable {
+    let identity, app, rect: String
+    let windowID: Int
+    let blocked: [MaskBox]
+}
+
+// Guard OCR before and after capture. Any unclassified subtree is excluded
+// in full, even if that leaves no useful pixels. Never traverse an edit.
+private func masks(_ window: Window, own: pid_t, previous: String, screen: CGRect? = nil) throws -> WindowMasks {
+    let area = try VisibleArea(window, crop: "0,0,1,1")
+    guard previous == "-" || previous == area.identity else { throw Refusal.unsafe }
+    var blocked = area.covered.map(MaskBox.init), remaining = 700
+    func visit(_ parent: AXUIElement, web: Bool, depth: Int) throws {
+        guard depth < 32 else { throw Refusal.unsafe }
+        let list = try children(parent, budget: &remaining)
+        guard !list.isEmpty else { throw Refusal.unsafe }
+        for e in list {
+            let box = try bounds(e)
+            guard box.intersects(window.frame) else { continue }
+            guard try pid(e) == window.owner, let role = try string(e, "AXRole") else {
+                blocked.append(MaskBox(box))
+                continue
+            }
+            if try flag(e, "AXProtectedContent") == true || flag(e, "AXEditable") == true ||
+                string(e, "AXSubrole") == "AXSecureTextField" || flag(e, "AXHidden") == true {
+                blocked.append(MaskBox(box))
+            } else if role == "AXWebArea" && !web || containers.contains(role) {
+                try visit(e, web: web || role == "AXWebArea", depth: depth + 1)
+            } else if window.browser && !web || !["AXStaticText", "AXImage", "AXHeading", "AXLink"].contains(role) {
+                blocked.append(MaskBox(box))
+            } else if role == "AXStaticText" {
+                if let value = try string(e, "AXValue"), !FieldPolicy.source(value) { blocked.append(MaskBox(box)) }
+            }
+        }
+    }
+    try visit(window.window, web: false, depth: 0)
+    let final = try Window(excluding: own, required: window.owner,
+                           displayApp: screen == nil ? nil : window.app,
+                           displayWindow: screen == nil ? nil : window.window)
+    let after = try VisibleArea(final, crop: "0,0,1,1")
+    guard CFEqual(final.window, window.window), after.identity == area.identity, final.frame == window.frame,
+          area.covered == after.covered, blocked.count <= 256 else { throw Refusal.unsafe }
+    let f = window.frame.integral.intersection(screen ?? window.frame.integral)
+    let rect = "\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))"
+    return WindowMasks(identity: area.identity, app: window.name, rect: rect, windowID: area.windowID, blocked: blocked)
+}
+
+private func display(_ own: pid_t, rect: String) throws -> [WindowMasks] {
+    let parts = rect.components(separatedBy: ",")
+    let v = parts.compactMap { Double($0) }
+    guard parts.count == 4, v.count == 4, v.allSatisfy({ abs($0) < 1000000 }),
+          v[2] > 0, v[3] > 0 else { throw Refusal.unsafe }
+    let screen = CGRect(x: v[0], y: v[1], width: v[2], height: v[3])
+    var ids = [CGDirectDisplayID](repeating: 0, count: 32)
+    var n: UInt32 = 0
+    guard CGGetActiveDisplayList(32, &ids, &n) == .success,
+          ids.prefix(Int(n)).contains(where: { CGDisplayBounds($0) == screen }),
+          let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                 kCGNullWindowID) as? [[String: Any]] else { throw Refusal.unsafe }
+    var result = [WindowMasks]()
+    for row in rows {
+        guard let id = row[kCGWindowOwnerPID as String] as? pid_t, id > 0, id != own,
+              row[kCGWindowLayer as String] as? Int == 0,
+              let values = row[kCGWindowBounds as String] as? [String: CGFloat],
+              let x = values["X"], let y = values["Y"], let w = values["Width"], let h = values["Height"],
+              let number = row[kCGWindowNumber as String] as? Int else { continue }
+        let frame = CGRect(x: x, y: y, width: w, height: h)
+        guard screen.intersects(frame) else { continue }
+        let app = AXUIElementCreateApplication(id)
+        guard let list = try? attribute(app, "AXWindows") as? [AnyObject], list.count <= 128 else { continue }
+        for item in list where CFGetTypeID(item) == AXUIElementGetTypeID() {
+            let target = item as! AXUIElement
+            guard let box = try? bounds(target), box.integral == frame.integral,
+                  let window = try? Window(excluding: own, displayApp: app, displayWindow: target),
+                  let info = try? masks(window, own: own, previous: "-", screen: screen),
+                  info.windowID == number else { continue }
+            result.append(info)
+            break
+        }
+        if result.count == 12 { break }
+    }
+    return result
+}

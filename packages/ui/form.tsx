@@ -31,7 +31,7 @@ function ControlBox({field,label,value,change,save,disabled}:{field:Field,label:
 }
 
 export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}:Props){
-  const win=app?.name==='Windows', sample=!app&&!live
+  const sample=!app&&!live
   const initial=()=>fixture.map(selected)
   const [rows,setRows]=useState<Entry[]>(initial)
   const [text,update]=useState(sample?explanation:'')
@@ -55,7 +55,7 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
   const locked=useRef(false)
   const targets=useRef(new Map<string,Control>())
   const disabled=busy||writing||reviewBlocked
-  const scope=win?(native?'Windows:'+native.split(' - text field')[0]:''):location.origin==='null'?'':location.origin
+  const scope=app?(native?app.name+':'+native.split(' - text field')[0]:''):location.origin==='null'?'':location.origin
   const clearReview=useRef(onReset)
   clearReview.current=onReset
   const sources={text,pin,preference}
@@ -179,7 +179,7 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
     const {field,answer,override}=row
     if(!undo&&(!answer||!validAnswer(field,sources,answer,override)))return false
     const next=undo?field.previous:row.value
-    if(win)return !undo&&!!native&&await app!.insert(next)
+    if(app)return !undo&&!!native&&await app.insert(next)
     const el=targets.current.get(field.id)
     if(!el||!el.isConnected||el.disabled||el.value!==(undo?row.written:field.previous))return false
     el.value=next
@@ -207,7 +207,7 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
     }catch{/* uncertain writes stay unconfirmed */}
     finally{
       if(run===guard.current){
-        if(win)setNative('')
+        if(app)setNative('')
         const summary=completed.length?(undo?'Restored ':'Filled ')+completed.join(', ')+'. ':''
         notify(summary+(stopped?'Stopped at '+stopped+'. Check the page before retrying or copying.':'Nothing was submitted.'))
         setWriting(false);locked.current=false
@@ -230,8 +230,8 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
     <section className="editor" aria-label="Review form answers">
       <div className="sectionTitle"><div className="eyebrow"><ClipboardList/>Form answers</div>
         <button disabled={busy||writing} className="link" onClick={reset}><Trash2/>Clear form</button></div>
-      {win&&<div className="formTarget">
-        <p>Windows cannot link website errors to these answers. Check the form yourself and copy each answer. If you chose Open editor on the floating bar, check the selected text box before inserting an answer.</p>
+      {app&&<div className="formTarget">
+        <p>{app.name} cannot link website errors to these answers. Check the form yourself and copy each answer. If you chose Open editor on the floating bar, check the selected text box before inserting an answer.</p>
         <strong>{native||'No text box selected'}</strong>
       </div>}
       <div className="formPin">
@@ -257,7 +257,7 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
       </div>
       <Fragment key={scope+'-'+epoch}>{extras?.({text,setText,pin,applyPreference,disabled,scope})}</Fragment>
       {preference&&<small>Selected preference · {preference} <button className="link" disabled={disabled} onClick={()=>applyPreference('')}>Remove preference</button></small>}
-      {!win&&review.some(r=>r.include)&&<div className="answerChecks">
+      {!app&&review.some(r=>r.include)&&<div className="answerChecks">
         <button disabled={disabled||!!replacement} onClick={()=>checkAnswers()}>Check answers</button>
         {checking&&<small role="status">Checking selected answers…</small>}
         {summary&&<>
@@ -311,7 +311,7 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
                 {!written&&(live||scripted)&&!(row.current&&row.checked?.error)&&<button className="link" disabled={frozen||!!replacement} onClick={()=>resign(row)}><RefreshCw/>{scripted?'Try another sample':'Sign again'} · {label}</button>}
                 {override&&!written&&<button className="link" disabled={frozen} onClick={()=>patch(id,{override:undefined,approved:undefined})}>Restore suggestion</button>}
                 <button className="link" aria-label={'Copy '+label} disabled={disabled||!answer&&!written} onClick={()=>copy(value)}><Copy/>Copy</button>
-                {win&&native&&!written&&<button disabled={disabled||!answer||!!replacement} onClick={()=>fill(false,row)}>Insert into {native}</button>}
+                {app&&native&&!written&&<button disabled={disabled||!answer||!!replacement} onClick={()=>fill(false,row)}>Insert into {native}</button>}
               </div>
               {summary&&(!row.current||row.checked?.stale)&&!written&&<button className="recheck" disabled={disabled||!!replacement} onClick={()=>checkAnswers(row)}>Recheck this answer</button>}
               {view===id&&evidence&&!written&&<div className="formEvidence">
@@ -322,7 +322,7 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
           </div>
         })}
       </div>
-      {!win&&<>
+      {!app&&<>
         {!!held.length&&<small>Review or exclude {held.map(r=>r.field.label).join(', ')} before filling.</small>}
         <div className="actions">
           <button className="primary" disabled={disabled||!!replacement||!ready.length||!!held.length||checkedHold} onClick={()=>fill()}>Fill selected fields</button>

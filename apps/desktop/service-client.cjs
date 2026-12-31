@@ -24,7 +24,7 @@ function liveProfile(profile,storage,appDir=__dirname){
     try{
       const disabled=existsSync(file)
       if(disabled&&readFileSync(file,'utf8')!=='off')return 'configured'
-      if(existsSync(launcher))return disabled?'legacy-disabled':'legacy'
+      if(process.platform!=='darwin'&&existsSync(launcher))return disabled?'legacy-disabled':'legacy'
       if(publicOrigin())return disabled?'shared-disabled':'shared'
       return 'practice'
     }catch{return 'unavailable'}

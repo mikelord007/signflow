@@ -3,7 +3,8 @@ const { spawn } = require('node:child_process')
 const { createInterface } = require('node:readline')
 const path = require('node:path')
 const { shortcutName, doubleCaps } = require('./guard.cjs')
-const fallback = 'Ctrl+Shift+Space'
+const mac=process.platform==='darwin'?require('./mac.cjs'):null
+const fallback = mac?'Command+Shift+Space':'Ctrl+Shift+Space'
 
 // A failed Windows spawn can emit ENOENT on the process and ENOTCONN on
 // its pipes. Readline forwards the input error on the interface itself.
@@ -41,7 +42,7 @@ function createShortcuts(globalShortcut, trigger, label, launch = spawn) {
     return new Promise(resolve => {
       let child
       try {
-        starting = child = launch(path.join(__dirname,'SignFlowCaps.exe'), [String(process.pid)], {
+        starting = child = launch(mac?mac.helper('SignFlowAX'):path.join(__dirname,'SignFlowCaps.exe'), mac?['--caps']:[String(process.pid)], {
           windowsHide:true, shell:false, stdio:['ignore','pipe','ignore']
         })
       } catch { return resolve(false) }

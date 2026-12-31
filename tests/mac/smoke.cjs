@@ -1,0 +1,214 @@
+// Replaces start.cjs in a disposable, re-signed app on a hosted macOS runner.
+// Keep the packaged start path, shortcuts, preload, IPC, renderer and WebRTC.
+// No TCC prompts, system key injection, real camera, remote API or app launch.
+'use strict'
+const {app,session,globalShortcut}=require('electron')
+const assert=require('node:assert/strict')
+const {randomUUID}=require('node:crypto')
+const {writeFileSync,readFileSync}=require('node:fs')
+const {join}=require('node:path')
+const {setTimeout:wait}=require('node:timers/promises')
+
+assert(process.platform==='darwin'&&process.env.GITHUB_ACTIONS==='true'&&process.env.RUNNER_ENVIRONMENT==='github-hosted')
+assert(app.commandLine.hasSwitch('use-fake-device-for-media-stream'))
+assert(app.commandLine.hasSwitch('user-data-dir'))
+const profile=app.getPath('userData')
+let stage='startup'
+function finish(code,detail){
+  writeFileSync(join(profile,'result.txt'),(code?'FAIL '+stage+' ':'PASS ')+detail+'\n')
+  app.exit(code)
+}
+setTimeout(()=>finish(1,'timed out'),55000)
+async function until(label,test){
+  stage=label
+  for(let n=0;n<240;n++){
+    const value=await test()
+    if(value)return value
+    await wait(60)
+  }
+  throw Error('condition timed out')
+}
+
+// Exercise the real shared broker adapter, stubbing only its HTTP boundary.
+const origin=readFileSync(join(__dirname,'signing-origin.txt'),'utf8').trim()
+const lease=randomUUID(),requests=[]
+let external=0
+globalThis.fetch=async(url,options)=>{
+  const route=new URL(url).pathname
+  requests.push(route)
+  assert.equal(options.method,'POST')
+  assert.equal(new URL(url).origin,origin)
+  if(route==='/desktop/session'){
+    assert.equal(options.headers['X-SignFlow-Model'],'iris.5.gaze')
+    return Response.json({secret:'fixture',lease,ice:[],model:'iris.5.gaze'})
+  }
+  if(route==='/desktop/session/release'){
+    assert.equal(options.headers.Authorization,'Bearer '+lease)
+    return new Response(null,{status:204})
+  }
+  if(route==='/desktop/dive'){
+    const command=JSON.parse(options.body)
+    assert.equal(command.mode,'command')
+    assert.equal(command.text,'Search for ASL')
+    return Response.json({kind:'search',engine:'google',query:'ASL'})
+  }
+  throw Error('Unexpected request')
+}
+
+// Only a hidden bar gets this local receiver. Its camera, video sender and
+// data channel are the same ones the shipping app creates on activation.
+function installPeer(){
+  const f=window.fixture={calls:0,frames:0,starts:0,stops:0,deletes:0,tracks:[],unexpected:0}
+  const devices=navigator.mediaDevices,capture=devices.getUserMedia.bind(devices)
+  devices.getUserMedia=async options=>{
+    if(options.audio!==false||!options.video){f.unexpected++;throw Error('Expected video only')}
+    const stream=await capture(options)
+    f.tracks.push(...stream.getTracks())
+    return stream
+  }
+  const append=document.head.append.bind(document.head)
+  document.head.append=(...nodes)=>append(...nodes.filter(n=>n.rel!=='preconnect'))
+  const local=window.fetch.bind(window)
+  window.fetch=async(url,init)=>{
+    const target=new URL(url)
+    if(target.host==='signflow'&&target.protocol==='app:')return local(url,init)
+    if(target.origin!=='https://api.sign-speak.com'){f.unexpected++;throw Error('Unexpected origin')}
+    if(init.method==='DELETE'){f.deletes++;f.peer.close();return new Response(null,{status:204})}
+    if(init.method==='PATCH')return new Response(null,{status:204})
+    if(target.pathname!=='/v1/realtime/calls'||init.method!=='POST'){f.unexpected++;throw Error('Unexpected request')}
+    f.calls++
+    const peer=f.peer=new RTCPeerConnection({iceServers:[]})
+    peer.ontrack=({track})=>{
+      if(track.kind!=='video'){f.unexpected++;return}
+      const sink=f.sink=document.createElement('video')
+      sink.srcObject=new MediaStream([track])
+      sink.muted=true
+      sink.requestVideoFrameCallback(()=>f.frames++)
+      void sink.play()
+    }
+    peer.ondatachannel=({channel})=>{
+      const send=type=>channel.send(JSON.stringify({type,item_id:'one',text:'Hello Mac'}))
+      channel.onmessage=event=>{
+        const {type}=JSON.parse(event.data)
+        if(type==='slr.start'){f.starts++;send('slr.transcript.delta')}
+        else if(type==='slr.stop'){f.stops++;send('slr.transcript.done')}
+        else f.unexpected++
+      }
+      if(channel.readyState==='open')send('session.admitted')
+      else channel.onopen=()=>send('session.admitted')
+    }
+    await peer.setRemoteDescription({type:'offer',sdp:init.body})
+    await peer.setLocalDescription(await peer.createAnswer())
+    if(peer.iceGatheringState!=='complete')await new Promise(resolve=>{
+      peer.onicegatheringstatechange=()=>{if(peer.iceGatheringState==='complete')resolve()}
+    })
+    return new Response(peer.localDescription.sdp,{status:201,headers:{Location:target.href+'/fixture'}})
+  }
+  return window.quickBar?.name==='macOS'&&window.quickBar.localLive&&!window.require&&!window.platform
+}
+
+// Capture handlers only for shortcuts the OS really accepted.
+const registered=new Map()
+const register=globalShortcut.register.bind(globalShortcut)
+globalShortcut.register=(key,callback)=>{
+  const ok=register(key,callback)
+  if(ok)registered.set(key,callback)
+  return ok
+}
+function press(key){
+  assert(globalShortcut.isRegistered(key),'Unregistered '+key)
+  registered.get(key)()
+}
+const bars=[]
+let panel,mascot
+const run=(win,js)=>win.webContents.executeJavaScript(js)
+const editor=js=>run(panel,js)
+app.whenReady().then(async()=>{
+  const panelSession=session.fromPartition('persist:signflow',{cache:false})
+  const barSession=session.fromPartition('signflow-bar',{cache:false})
+  const mascotSession=session.fromPartition('signflow-mascot',{cache:false})
+  for(const ses of [panelSession,barSession]){
+    ses.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*','ws://*/*','wss://*/*']},
+      (_,done)=>{external++;done({cancel:true})})
+  }
+  app.on('browser-window-created',(_,win)=>{
+    const ses=win.webContents.session
+    if(ses===panelSession)panel=win
+    if(ses===mascotSession)mascot=win
+    if(ses===barSession)win.once('ready-to-show',()=>bars.push(win))
+  })
+  await until('editor',()=>panel?.isVisible()&&editor("!!document.querySelector('.tourExit')"))
+  const prefs=panel.webContents.getLastWebPreferences()
+  assert(prefs.sandbox&&prefs.contextIsolation&&!prefs.nodeIntegration)
+  assert(await editor("platform.name==='macOS'&&platform.localLive&&!window.require&&!window.quickBar"))
+  assert.equal(await editor('platform.liveSetup()'),'shared')
+  assert.equal(await editor('platform.insert("untargeted")'),false)
+  const permissions=await editor('platform.macPermissions()')
+  assert.equal(typeof permissions.accessibility,'boolean')
+  assert.equal(typeof permissions.camera,'string')
+  assert.equal(typeof permissions.screen,'string')
+  await editor("document.querySelector('.tourExit').click()")
+  await until('settings button',()=>editor('!!document.querySelector("button[aria-label=\'Settings & privacy\']")'))
+  await editor('document.querySelector("button[aria-label=\'Settings & privacy\']").click()')
+  await until('settings',()=>editor("document.querySelector('.settingsSheet[open] .macAccess')?.innerText.includes('Screen Recording')"))
+  assert(await editor("!!document.querySelector('.openDive')&&!document.querySelector('input[type=password]')"))
+  assert.equal(await editor("platform.signingModel('iris.5.gaze')"),'iris.5.gaze')
+  assert.equal(await editor('platform.dismissSeconds(0)'),0)
+  assert.equal(await editor('platform.sounds(false)'),false)
+  await editor("document.querySelector('.settingsSheet').close()")
+  stage='shortcuts'
+  assert.equal(await editor('platform.currentShortcut()'),'Double Caps Lock')
+  assert(globalShortcut.isRegistered('Command+Shift+Space'))
+  assert(await editor("platform.shortcut('Command+Option+K')"))
+  assert(globalShortcut.isRegistered('Command+Option+K'))
+  assert(!globalShortcut.isRegistered('Command+Shift+Space'))
+  assert(await editor("platform.shortcut('Double Caps Lock')"))
+  assert(await editor('platform.diveKey()'))
+  await until('floating mascot',()=>mascot?.isVisible()&&run(mascot,
+    "!!document.querySelector('.mascotOrb')&&!!window.mascot&&!window.platform&&!window.quickBar&&!window.require"))
+  assert(!mascot.isFocused())
+  assert.equal(await editor('platform.diveMascot(false)'),false)
+  await until('hide mascot',()=>!mascot.isVisible())
+  assert.equal(await editor('platform.diveMascot(true)'),true)
+  await until('restore mascot',()=>mascot.isVisible())
+
+  const bar=await until('signing standby',()=>bars.shift())
+  const quick=js=>run(bar,js)
+  assert(!bar.isVisible()&&await quick('('+installPeer+')()'))
+  assert.deepEqual(requests,[])
+  assert(await quick('fixture.tracks.length===0'))
+  press('Command+Shift+Space')
+  await until('local camera and WebRTC video',()=>bar.isVisible()&&quick(
+    "fixture.frames>0&&fixture.starts===1&&document.querySelector('.quickBar')?.dataset.phase==='signing'"))
+  assert(!panel.isVisible()&&!bar.isFocused())
+  assert(await quick("fixture.calls===1&&fixture.tracks.length===1&&fixture.tracks[0].readyState==='live'&&!!document.querySelector('.quickPreview video')"))
+  press('Command+Shift+Space')
+  await until('review without target',()=>quick(
+    "document.querySelector('[aria-label=Translation]')?.value==='Hello Mac'&&document.body.innerText.includes('Command + Option + Z')"))
+  assert(await quick("fixture.unexpected===0&&fixture.stops===1&&fixture.deletes===1&&fixture.tracks[0].readyState==='ended'"))
+  assert(globalShortcut.isRegistered('Command+Alt+Z'))
+  await quick("document.querySelector('.quickCancel').click()")
+  await until('cleanup',()=>bar.isDestroyed()&&!globalShortcut.isRegistered('Command+Alt+Z'))
+  assert.deepEqual(requests,['/desktop/session','/desktop/session/release'])
+
+  const typed=await until('typed standby',()=>bars.shift())
+  assert(await run(typed,'('+installPeer+')()'))
+  await until('typed controls mounted',()=>run(typed,"!!document.querySelector('.quickBar')"))
+  press('Ctrl+Shift+Alt+Space')
+  await until('typed Flow Dive',()=>typed.isVisible()&&run(typed,"!!document.querySelector('.diveReview textarea')"))
+  await run(typed,`(()=>{
+    const box=document.querySelector('.diveReview textarea')
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(box,'Search for ASL')
+    box.dispatchEvent(new Event('input',{bubbles:true}))
+  })()`)
+  await until('typed send enabled',()=>run(typed,"!!document.querySelector('.diveReview button[type=submit]:enabled')"))
+  await run(typed,"document.querySelector('.diveReview button[type=submit]').click()")
+  await until('search review',()=>run(typed,"document.querySelector('.diveReview li')?.textContent.includes('ASL')"))
+  assert(await run(typed,'fixture.tracks.length===0&&fixture.calls===0&&fixture.unexpected===0'))
+  await run(typed,"document.querySelector('.quickCancel').click()")
+  await until('close typed review',()=>typed.isDestroyed())
+  assert.deepEqual(requests,['/desktop/session','/desktop/session/release','/desktop/dive'])
+  assert.equal(external,0)
+  finish(0,'Packaged Mac editor, permissions, shortcuts, mascot, synthetic WebRTC signing, recovery and typed Flow Dive review.')
+}).catch(error=>finish(1,error.message))
+require('./main.cjs').start()

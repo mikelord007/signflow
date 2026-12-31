@@ -1,8 +1,8 @@
 import AppKit
 import ApplicationServices
 
-private func refuses(_ check: () throws -> Void) {
-    do { try check(); fatalError("Expected refusal") } catch { }
+private func refuses(line: UInt = #line, _ check: () throws -> Void) {
+    do { try check(); fatalError("Expected refusal at test line \(line)") } catch { }
 }
 
 // Exercise the exact transaction used by the helper on a real Cocoa text
@@ -55,16 +55,85 @@ private func refuses(_ check: () throws -> Void) {
         precondition(FieldPolicy.sensitive(hint, field: true))
     }
     precondition(FieldPolicy.source("Meet at noon") && !FieldPolicy.source("Token: abc"))
+    var caps = CapsGesture(false)
+    precondition(!caps.sample(true, now: 1) && !caps.sample(true, now: 1.15))
+    precondition(caps.sample(false, now: 1.3))
+    precondition(!caps.sample(true, now: 1.4) && !caps.sample(false, now: 1.5))
+    precondition(!caps.sample(true, now: 2) && !caps.sample(false, now: 3))
+    precondition(caps.sample(true, now: 3.35))
+    print("PASS double Caps timing and cooldown")
     print("PASS Cocoa caret, replacement, stale snapshots, write verification and privacy policy")
+}
+
+// The AX client is a separate process. Its required PID is pinned to the
+// process owning this disposable window, even if another app steals focus.
+@MainActor private func trustedFixture() throws {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    app.finishLaunching()
+    let box = NSRect(x: 150, y: 150, width: 520, height: 180)
+    let window = NSWindow(contentRect: box, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.title = "SignFlow offline fixture"
+    let view = NSTextView(frame: NSRect(origin: .zero, size: box.size))
+    view.isRichText = false
+    view.string = "left right"
+    window.contentView = view
+    window.makeKeyAndOrderFront(nil)
+    app.activate(ignoringOtherApps: true)
+    window.makeFirstResponder(view)
+    view.setSelectedRange(NSRange(location: 5, length: 0))
+    defer { window.close() }
+    func wait(_ ready: () -> Bool) throws {
+        let deadline = Date().addingTimeInterval(7)
+        while !ready() {
+            guard Date() < deadline else { throw Refusal.unsafe }
+            if let event = app.nextEvent(matching: .any, until: Date().addingTimeInterval(0.02),
+                                         inMode: .default, dequeue: true) {
+                app.sendEvent(event)
+            }
+            app.updateWindows()
+        }
+    }
+    try wait { app.isActive && window.isKeyWindow && window.firstResponder === view }
+    for stale in [false, true] {
+        let client = Process(), input = Pipe(), output = Pipe()
+        client.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        client.arguments = ["--fixture-client"]
+        client.standardInput = input
+        client.standardOutput = output
+        try client.run()
+        defer { if client.isRunning { client.terminate() } }
+        var descriptor = pollfd(fd: output.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        try wait { Darwin.poll(&descriptor, 1, 0) > 0 || !client.isRunning }
+        let header = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
+        precondition(header.contains(" - text field") && !header.contains("left") && !header.contains(window.title))
+        if stale { view.setSelectedRange(NSRange(location: 0, length: 0)) }
+        let line = Data("test ".utf8).base64EncodedString() + "\n"
+        input.fileHandleForWriting.write(Data(line.utf8))
+        input.fileHandleForWriting.closeFile()
+        try wait { !client.isRunning }
+        precondition(client.terminationStatus == (stale ? 1 : 0) && view.string == "left test right")
+    }
+    print("PASS cross-process AX insertion and stale caret refusal in disposable Cocoa window")
 }
 
 @main struct AXTests {
     @MainActor static func main() throws {
+        if CommandLine.arguments.dropFirst().first == "--fixture-client" {
+            guard AXIsProcessTrusted() else { exit(2) }
+            do {
+                try prepareAX()
+                try runTarget(getpid(), required: getppid())
+            } catch { exit(1) }
+            return
+        }
         _ = NSApplication.shared
         try offline()
-        if !AXIsProcessTrusted() {
+        if AXIsProcessTrusted() {
+            try trustedFixture()
+        } else {
             print("SKIP cross-process AX. Accessibility permission is unavailable.")
-            return
         }
     }
 }

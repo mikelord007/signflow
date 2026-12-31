@@ -6,13 +6,14 @@ const path = require('node:path')
 const { shortcutName, safeText, doubleCaps, parseTarget, barBounds, canDock, dockPanel } = require('./guard.cjs')
 const { createShortcuts, helperLines } = require('./shortcuts.cjs')
 
+const mac = process.platform === 'darwin' ? require('./mac.cjs') : null
 const page = 'app://signflow/index.html'
 const localLive = process.argv.includes('--signflow-local-live')
 let localProxy
 const {signingModels}=require('./local-proxy.cjs')
 const {liveProfile,launchService}=require('./service-client.cjs')
 let service,setupFailed=false,restartPending=false
-const icon = path.join(__dirname, 'icon.ico')
+const icon = path.join(__dirname, mac ? 'icon.png' : 'icon.ico')
 const pref = path.join(app.getPath('userData'), 'shortcut.txt')
 let panel, tray, capture, shortcuts, quitting = false, inserting = false
 let manualPlacement = false
@@ -28,9 +29,10 @@ app.enableSandbox()
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: {
   standard: true, secure: true, supportFetchAPI: true, corsEnabled: true
 } }])
-app.setAppUserModelId('org.signflow.desktop')
+if(!mac)app.setAppUserModelId('org.signflow.desktop')
 function start() {
   if (!app.requestSingleInstanceLock()) return app.quit()
+  if(mac)app.on('activate',()=>{if(panel&&!bar)show()})
   app.on('second-instance', () => panel && show())
   app.on('before-quit', () => shortcuts?.close())
   app.on('before-quit', () => { quitting = true; mascot?.destroy(); bar?.lifetime.abort(); discardStandby(); reset(); globalShortcut.unregisterAll() })
@@ -98,6 +100,7 @@ function show() {
   if (bar) return cancelBar(true)
   if (capture && !capture.label) reset()
   if (panel.isMinimized()) panel.restore()
+  if(mac)app.show()
   panel.show()
   panel.focus()
 }
@@ -108,7 +111,7 @@ function placeBeside(field) {
   if (!field || !canDock(panel,manualPlacement)) return
   try {
     const { screen } = require('electron')
-    const rect = screen.screenToDipRect(null, field)
+    const rect = mac ? field : screen.screenToDipRect(null, field)
     const area = screen.getDisplayMatching(rect).workArea
     const next = dockPanel(panel.getBounds(), area, rect)
     if (next) {
@@ -169,7 +172,7 @@ function barEvent(event,item=bar) {
 }
 // During review only an explicit hotkey authorizes a fresh snapshot. Start
 // the helper at the key event, before requesting the edited draft via IPC.
-const destinationKey='Alt+Shift+Z'
+const destinationKey=mac?'Command+Alt+Z':'Alt+Shift+Z'
 function disarm(item) {
   if (!item.hotkey) return
   item.hotkey=undefined
@@ -345,7 +348,7 @@ function divePhase(event,phase){
     case 'inserting':mascot?.say('Opening…','working');break
     case 'review':mascot?.say(bar.reply||'Check the signing bar before I continue.','review');break
     case 'error':mascot?.say(bar.reply||'I couldn’t finish. See the signing bar.','error');break
-    case 'done':if(bar.diveComplete)mascot?.say(bar.caption||'Sent to Windows.','done');break
+    case 'done':if(bar.diveComplete)mascot?.say(bar.caption||(mac?'Opened on your Mac.':'Sent to Windows.'),'done');break
   }
 }
 const diveKey='Ctrl+Alt+Space'
@@ -486,8 +489,8 @@ async function diveRun(item,id){
   }catch(error){
     const messages={missing_control:'I couldn’t verify a matching control. Check the active window.',
       browser_missing:'That browser isn’t installed. Try again without naming a browser.',
-      app_missing:'That app wasn’t found on this PC.'}
-    item.reply=messages[error?.code]||'Windows couldn’t complete the action.'
+      app_missing:mac?'That app wasn’t found on this Mac.':'That app wasn’t found on this PC.'}
+    item.reply=messages[error?.code]||(mac?'macOS couldn’t complete the action.':'Windows couldn’t complete the action.')
     return {count,error:item.reply}
   }finally{item.diveComplete=true}
 }
@@ -524,7 +527,7 @@ function openBar(target,dive,typed=false) {
     if(!field||bar!==item||item.canceled||capture!==target)return
     item.field=field
     try {
-      item.area=screen.getDisplayMatching(screen.screenToDipRect(null,field)).workArea
+      item.area=screen.getDisplayMatching(mac?field:screen.screenToDipRect(null,field)).workArea
       const {width,height}=item.size||{width:166,height:46}
       win.setBounds(barBounds(item.area,width,height))
     } catch { /* Keep the current display if the target monitor disappeared. */ }
@@ -535,12 +538,13 @@ function openBar(target,dive,typed=false) {
 function createBar(area) {
   const win=new BrowserWindow({
     title:'SignFlow',icon,...barBounds(area,166,46),
-    focusable:false,
+    focusable:false,...(mac?{type:'panel',acceptFirstMouse:true}:{}),
     show:false,frame:false,transparent:true,backgroundColor:'#00000000',
     resizable:false,maximizable:false,fullscreenable:false,alwaysOnTop:true,
     skipTaskbar:true,hasShadow:false,autoHideMenuBar:true,
     webPreferences:preferences(session.fromPartition('signflow-bar'),true)
   })
+  mac?.float(win)
   // Wait for both React's mounted controls and Chromium's first frame.
   const painted=new Promise(resolve=>{
     win.once('ready-to-show',resolve)
@@ -621,6 +625,7 @@ async function destination(item,action) {
 // Keep the short foreground exchange atomic with the change to focusability.
 // Do not send window identity to the bar, a model or persistent storage.
 function promptFocus(previous){
+  if(mac)return mac.promptFocus(previous)
   if(process.platform!=='win32')return ''
   try{
     const id=require('node:child_process').execFileSync(path.join(__dirname,'SignFlowLocate.exe'),
@@ -767,7 +772,8 @@ function captureTarget(strict=false) {
   // The helper alone holds the snapshot. Never send the field value to Electron.
   let helper
   try {
-    helper = spawn(path.join(__dirname, 'SignFlowTarget.exe'), [String(process.pid),...(strict?['--context']:[])], {
+    if(mac&&!mac.trusted())return
+    helper = spawn(mac?mac.helper('SignFlowAX'):path.join(__dirname, 'SignFlowTarget.exe'), [String(process.pid),...(strict?['--context']:[])], {
       windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore']
     })
   } catch { return }
@@ -805,7 +811,10 @@ async function insert(text,owner=panel,recovery=false) {
   // Minimize to let Windows restore the previous foreground window. Hiding
   // an always-on-top panel can leave no foreground window at all. The helper
   // still requires the same app, field, value and selection before writing.
-  if (!inPlace) owner.minimize()
+  if (!inPlace) {
+    if(mac)app.hide()
+    else owner.minimize()
+  }
   const success = await new Promise(resolve => {
     const watchdog = setTimeout(() => { target.kill(); resolve(false) }, 3500)
     target.once('exit', code => { clearTimeout(watchdog); resolve(code === 0) })
@@ -813,6 +822,11 @@ async function insert(text,owner=panel,recovery=false) {
   })
   inserting = false
   if (!quitting && !owner.isDestroyed()) {
+    if(mac&&!inPlace){
+      // Unhide only after the accessibility transaction has finished.
+      if(success&&owner!==panel)owner.hide()
+      app.show()
+    }
     if(owner===panel) show()
     else if(bar?.closeAfterWrite)disposeBar(bar)
     else if(!inPlace&&!success){owner.restore();owner.show();owner.focus()}
@@ -880,6 +894,10 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
   const handle = (method, fn) => ipcMain.handle('signflow:' + method, (event, value) => {
     if (!trusted(panel,event.sender) || event.senderFrame !== wc.mainFrame) throw Error('Unavailable')
     return fn(value)
+  })
+  if(mac)handle('mac-permissions',action=>{
+    if(action!==undefined&&!panel.isVisible())throw Error('Unavailable')
+    return mac.permissions(action)
   })
   handle('context',value=>context.configure(value))
   handle('pin',value=>context.pin(context.panel,value))
@@ -950,7 +968,10 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
 function activate() {
   initMascot()
   syncMascot()
-  tray = new Tray(icon)
+  if(mac)Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {role:'appMenu'},{role:'editMenu'},{role:'windowMenu'}
+  ]))
+  tray = new Tray(mac?require('electron').nativeImage.createFromPath(icon).resize({width:18}):icon)
   tray.setToolTip('SignFlow · Shortcut unavailable')
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Show SignFlow', click: show },
@@ -959,7 +980,7 @@ function activate() {
     { type: 'separator' },
     { label: 'Quit SignFlow', click: () => app.quit() }
   ]))
-  tray.on('click', show)
+  if(!mac)tray.on('click', show)
   shortcuts = createShortcuts(globalShortcut, pickTarget, label => tray.setToolTip('SignFlow · '+label))
   let saved = doubleCaps
   try { saved = shortcutName(readFileSync(pref, 'utf8')) || saved } catch {}

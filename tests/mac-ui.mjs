@@ -1,0 +1,162 @@
+// Actual desktop renderer with an isolated macOS bridge. No camera or services.
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {chromium} from 'playwright'
+import {bundle} from '../scripts/bundle.mjs'
+
+const origin='https://mac-ui.invalid'
+const code=Buffer.from(await bundle(false,origin))
+const css=['style','form','review','tour','lessons','quick-bar'].map(name=>
+  readFileSync('packages/ui/'+name+'.css','utf8')).join('\n')
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||chromium.executablePath()})
+try{
+  const page=await browser.newPage({viewport:{width:348,height:540},reducedMotion:'reduce',serviceWorkers:'block'})
+  page.setDefaultTimeout(4000)
+  const errors=[]
+  page.on('pageerror',err=>errors.push(err.message))
+  await page.route('**/*',route=>{
+    const url=route.request().url()
+    if(url===origin+'/')return route.fulfill({contentType:'text/html',body:
+      '<meta charset="utf-8"><style>'+css+'</style><div id="root"></div><script src="/app.js"></script>'})
+    if(url===origin+'/app.js')return route.fulfill({contentType:'text/javascript',body:code})
+    if(url===origin+'/inter.woff2')return route.fulfill({path:'node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'})
+    errors.push(url)
+    return route.abort()
+  })
+  await page.addInitScript(()=>{
+    const calls=window.calls=[]
+    navigator.mediaDevices.getUserMedia=async()=>{calls.push('camera opened');throw Error()}
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>calls.push(['copy',s])}})
+    window.fetch=async url=>{
+      if(url==='app://signflow/api/local/status')return Response.json({remaining:null,expires:Date.now()+60000})
+      calls.push(url)
+      throw Error()
+    }
+    if(location.hash==='#bar'){
+      const listen=()=>()=>{}
+      window.quickBar={name:'macOS',localLive:true,onCancel:listen,onDestination:listen,onRepeat:listen,
+        ready:async()=>({autoStart:true,dive:'command',typed:true}),resize:async()=>{},sounds:async()=>false,
+        divePlan:async()=>({id:'check',review:true,labels:['Click Close'],click:true,confirmKey:true}),
+        diveRun:async()=>calls.push('unexpected click')}
+      return
+    }
+    const access=window.access={camera:'not-determined',accessibility:false,screen:'denied'}
+    let shortcut='Double Caps Lock',setting={scope:'off'}
+    const flag=()=>{let saved=true;return async v=>saved=v??saved}
+    const live=location.hash!=='#practice'
+    window.platform={name:'macOS',version:'fixture',localLive:live,liveSetup:async()=>live?'shared':'practice',
+      macPermissions:async action=>{
+        if(window.fail)throw Error('private fixture error')
+        if(action)calls.push(action)
+        if(action==='camera')access.camera='denied'
+        return {...access}
+      },
+      currentShortcut:async()=>shortcut,shortcut:async keys=>{shortcut=keys;return true},
+      autoSign:flag(),diveMascot:flag(),preview:flag(),autoFrame:flag(),sounds:flag(),
+      signingModel:async()=>'iris.5.view',dismissSeconds:async()=>5,
+      diveKey:async()=>true,diveStart:async mode=>{calls.push(['dive',mode]);return true},
+      context:async value=>{
+        if(value)setting=value==='clear'?{scope:'off'}:value
+        return {setting,once:!!setting.once,base:'off',pins:[],displays:[{id:1,label:'Built-in display'}]}
+      },
+      onTarget:fn=>{window.aim=fn;return ()=>{delete window.aim}},
+      target:async()=>'TextEdit - text field',reset:()=>{},insert:async s=>{calls.push(['insert',s]);return true}
+    }
+  })
+  const button=name=>page.getByRole('button',{name,exact:true})
+  const click=name=>button(name).click()
+  const dialog=page.getByRole('dialog')
+  const calls=()=>page.evaluate(()=>window.calls)
+  const fit=async()=>{
+    await page.evaluate(()=>document.fonts.ready)
+    assert(await dialog.evaluate(el=>[el,...el.querySelectorAll('.tourBody,.tourFoot')].every(e=>
+      e.scrollWidth<=e.clientWidth+1&&e.getBoundingClientRect().bottom<=innerHeight+1)))
+  }
+  const desktopOnly=async()=>{
+    assert.equal(await page.locator('input[type=password]').count(),0)
+    assert.doesNotMatch(await page.locator('body').innerText(),/Ctrl|Alt \+|Windows|API key|private fixture error/)
+  }
+  await page.goto(origin)
+  await click('Let’s start')
+  await page.getByText('Set up your Mac.').waitFor()
+  await button('Allow camera').waitFor()
+  assert(await page.locator('#tourTitle').evaluate(el=>document.activeElement===el))
+  await fit()
+  assert.deepEqual(await calls(),[])
+  await button('Allow camera').press('Enter')
+  await button('Open Camera settings').waitFor()
+  await click('Open Camera settings')
+  await click('Allow Accessibility')
+  await click('Open Accessibility settings')
+  await click('Open Screen Recording settings')
+  const actions=['camera','open-camera','accessibility','open-accessibility','open-screen']
+  assert.deepEqual(await calls(),actions)
+  await page.evaluate(()=>{
+    Object.assign(access,{camera:'granted',accessibility:true,screen:'granted'})
+    window.dispatchEvent(new Event('focus'))
+  })
+  await page.waitForFunction(()=>[...document.querySelectorAll('.macAccess [role=status]')].filter(el=>el.textContent==='Allowed').length===3)
+  await click('Continue')
+  for(let i=0;i<4;i++)await click('Skip step')
+  assert.match(await dialog.innerText(),/Command \+ Shift \+ Space/)
+  assert.match(await dialog.innerText(),/Command \+ Option \+ Z/)
+  await desktopOnly()
+  await click('Insert sample')
+  await click('Continue')
+  await click('Open editor')
+  assert.deepEqual(await calls(),actions)
+  await click('Settings & privacy')
+  await dialog.getByText('macOS permissions').waitFor()
+  await fit()
+  await desktopOnly()
+  assert.match(await dialog.innerText(),/Command \+ Option \+ Z/)
+  const mascot=dialog.getByRole('checkbox',{name:'Show the floating Flow Dive mascot'})
+  await mascot.uncheck()
+  assert.equal(await page.evaluate(()=>platform.diveMascot()),false)
+  await page.evaluate(()=>{window.fail=true})
+  await click('Check permissions again')
+  await dialog.getByRole('alert').waitFor()
+  await desktopOnly()
+  await page.evaluate(()=>{window.fail=false})
+  await click('Check permissions again')
+  await button('Open Camera settings').waitFor()
+  await dialog.getByText('Change shortcut').click()
+  await dialog.getByLabel('Global shortcut').fill('Command+Option+K')
+  await click('Save')
+  await dialog.getByText('Saved.').waitFor()
+  await click('Close settings')
+  assert.equal(await page.locator('.quickHint kbd').innerText(),'Command+Option+K')
+  await click('Flow Dive')
+  await dialog.getByText('Control + Option + Space').waitFor()
+  await click('Sign a command')
+  await page.locator('.screenOptions summary').click()
+  const scope=page.getByLabel('Shortcut source')
+  assert.deepEqual(await scope.locator('option').allTextContents(),['Off','Selected text','Active window','Display','Saved pins'])
+  await scope.selectOption('display')
+  await page.getByLabel('Prefer local OCR').check()
+  assert.equal((await page.evaluate(()=>platform.context())).setting.ocr,true)
+  const text='Hello, Mac.'
+  await page.getByLabel('Your draft',{exact:true}).fill(text)
+  await click('Copy draft')
+  await page.evaluate(()=>window.aim())
+  await click('Insert at cursor')
+  await click('Support form')
+  await page.getByText('No text box selected').waitFor()
+  await desktopOnly()
+  assert.deepEqual(await calls(),[...actions,['dive','command'],['copy',text],['insert',text]])
+  await page.goto(origin+'/#practice')
+  await page.reload()
+  await button('Live signing settings').waitFor()
+  assert.equal(await button('Start signing').count(),0)
+  await desktopOnly()
+  assert.deepEqual(await calls(),[])
+  await page.goto(origin+'/#bar')
+  await page.reload()
+  await page.getByLabel('Flow Dive instruction').fill('Click Close')
+  await click('Send')
+  await page.getByText(/Control \+ Option \+ Enter/).waitFor()
+  await desktopOnly()
+  assert.deepEqual(await calls(),[])
+  assert.deepEqual(errors,[])
+  console.log('macOS renderer permissions, onboarding, shortcut settings, context, editor and Flow Dive passed with a mocked bridge.')
+}finally{await browser.close()}

@@ -65,12 +65,13 @@ function createMascot({panel,page,preferences,start,active,enabled}){
     prefs.session.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*','ws://*/*','wss://*/*']},
       (_details,done)=>done({cancel:true}))
     const current=win=new BrowserWindow({
-      ...layout(),title:'Flow Dive',show:false,focusable:false,frame:false,transparent:true,
+      ...layout(),title:'Flow Dive',...(process.platform==='darwin'?{type:'panel',acceptFirstMouse:true}:{}),show:false,focusable:false,frame:false,transparent:true,
       backgroundColor:'#00000000',alwaysOnTop:true,skipTaskbar:true,hasShadow:false,
       resizable:false,maximizable:false,minimizable:false,fullscreenable:false,
       webPreferences:{...prefs,sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,
         webviewTag:false,devTools:false}
     })
+    if(process.platform==='darwin')require('./mac.cjs').float(current)
     current.setMenu(null)
     const wc=current.webContents
     wc.setWindowOpenHandler(()=>({action:'deny'}))

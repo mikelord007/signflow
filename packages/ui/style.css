@@ -374,3 +374,11 @@ input[type=checkbox]{accent-color:var(--green);height:18px;width:18px}
 .quickDetail summary{color:#d3f4e9;cursor:pointer}
 .quickDetail mark{background:#baefd8;color:#11312d;border-radius:3px;padding:2px}
 .quickDetail details p{white-space:pre-wrap;user-select:text}
+
+.macAccess{display:grid;gap:10px;margin-top:12px}
+.macAccess>div{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;border:1px solid var(--line);border-radius:14px;background:white;padding:14px}
+.macAccess strong{display:flex;gap:8px;align-items:center;font-size:14px}
+.macAccess span{font-size:12px;font-weight:550;background:var(--soft);color:var(--ink);padding:3px 8px;border-radius:8px}
+.panel .macAccess p{margin:0;line-height:1.5}
+.macAccess>button{justify-self:start}
+.macAccess button[aria-disabled=true]{opacity:.55;cursor:wait}

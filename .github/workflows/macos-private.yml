@@ -30,9 +30,38 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - name: Native accessibility and edit safety
+      - run: npm ci --no-audit --no-fund
+      - name: Native tests and signed archive verification
+        env:
+          SIGNFLOW_REQUIRE_SIGNING_ORIGIN: 'true'
         run: |
           test "$(node -p process.arch)" = "${{ matrix.arch }}"
-          mkdir -p dist/mac
-          xcrun swiftc -O -parse-as-library apps/desktop/mac/SignFlowAX.swift -o dist/mac/SignFlowAX
-          bash tests/mac/ax-test.sh
+          bash scripts/build-mac.sh
+      - name: Launch fresh bundle and exercise desktop with offline fixtures
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash tests/mac/run-app.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: SignFlow-mac-${{ matrix.arch }}
+          path: |
+            release/SignFlow-*-mac-${{ matrix.arch }}.zip
+            release/SignFlow-*-mac-${{ matrix.arch }}.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+  renderer:
+    if: github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck && npm test && npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/mac-ui.mjs && node tests/quick-bar.mjs && node tests/mascot-ui.mjs && node tests/ink-ui.mjs

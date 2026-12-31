@@ -6,7 +6,7 @@ import {Live} from '../media/live'
 import {useQuickSounds} from './quick-sounds'
 import {MissingDetail} from './detail'
 import {checkOutput,Provisional,restarts,sentences,type Phrase} from '../core/review'
-import {desktopLiveError,signingStatus,type DiveMode,type DivePlan} from './platform'
+import {desktopLiveError,signingStatus,recoveryShortcut,type DiveMode,type DivePlan} from './platform'
 
 type Phase='opening'|'typing'|'starting'|'signing'|'finishing'|'inserting'|'review'|'error'|'done'
 
@@ -152,6 +152,7 @@ function countdown(card:HTMLElement,seconds:number,expire:()=>void|(()=>void)){
 
 export function QuickBar(){
   const bar=window.quickBar!
+  const recoverKeys=recoveryShortcut(bar.name)
   const [phase,renderPhase]=useState<Phase>('opening')
   const closeSound=useQuickSounds(phase)
   // Shortcut events arrive outside React and can repeat before the next paint.
@@ -421,7 +422,7 @@ export function QuickBar(){
     if(reviewLock.current||closed.current||planning||!hasText||!['typing','review'].includes(current.current))return
     if(plan)return void runDive(plan)
     if(typed.current){
-      // Collapse before inspection so Windows returns focus to the app
+      // Collapse before inspection to return focus to the app
       // underneath. A second Enter must never approve the resulting plan.
       setPhase('finishing')
       return void prepareDive(text.trim().replace(/\s+/g,' '),phase==='typing')
@@ -639,7 +640,7 @@ export function QuickBar(){
     idle.current?.()
     setCopying(true)
     try{await navigator.clipboard.writeText(text);setCopied(true)}
-    catch{setMessage('Select your translation and press Ctrl+C to copy.')}
+    catch{setMessage('Select your translation and press '+(bar.name==='macOS'?'Command+C':'Ctrl+C')+' to copy.')}
     finally{setCopying(false)}
   }
   const diveTitle=dive&&({command:'Flow Dive',google:'Google',maps:'Maps',youtube:'YouTube',gmail:'Gmail'})[dive]
@@ -659,7 +660,7 @@ export function QuickBar(){
       {cross}
     </div>
       {receipt.length>0&&<div role="status" className="diveReceipt">
-        <b>{/^(Draw |Point to |Click )/.test(receipt[0])?'Flow Dive action':'Sent to Windows'}</b>{receipt.map((label,i)=><span key={i}><Check/>{label}</span>)}
+        <b>{/^(Draw |Point to |Click )/.test(receipt[0])?'Flow Dive action':'Sent to '+(bar.name||'Windows')}</b>{receipt.map((label,i)=><span key={i}><Check/>{label}</span>)}
       </div>}
       {message&&<p role="status">{message}</p>}
       {!blocked&&backup&&phase==='review'&&!reviewLock.current&&!plan&&!planning&&!recovery.checking&&<button onClick={()=>{
@@ -694,7 +695,7 @@ export function QuickBar(){
         e.preventDefault()
         submitDive()
       }}>
-        {plan?.click?<p>{plan.confirmKey?'Choose Run or press Ctrl + Alt + Enter.':'Choose Run to confirm the highlighted button.'}</p>:
+        {plan?.click?<p>{plan.confirmKey?'Choose Run or press '+(bar.name==='macOS'?'Control + Option + Enter.':'Ctrl + Alt + Enter.'):'Choose Run to confirm the highlighted button.'}</p>:
         <textarea aria-label="Flow Dive instruction" rows={2} maxLength={384} value={text}
           autoFocus={phase==='typing'} spellCheck={false} placeholder={typed.current?'What would you like me to do?':undefined}
           onKeyDown={e=>{
@@ -725,7 +726,7 @@ export function QuickBar(){
           }
           setText(e.target.value);setCopied(false)
         }}/>
-        {contextual&&lost&&<p role="status">Destination changed. Retarget with Alt + Shift + Z after review, or copy.</p>}
+        {contextual&&lost&&<p role="status">Destination changed. Retarget with {recoverKeys} after review, or copy.</p>}
         {contextual&&editingSource&&(snapshot?<ContextReview bridge={bar} snapshot={snapshot} text={text}
           revision={revision} pending={check} apply={answer=>{
             previous.current=resolved;remember(text);setText(answer.draft.text);result(answer)
@@ -754,10 +755,10 @@ export function QuickBar(){
         {!blocked&&<p className="quickTarget" role="status">
           {target&&!recovery.checking&&<>Selected field · {target}<br/></>}
           {recovery.checking?'Checking the selected text box…':!hasText?'Enter text to insert.':
-            contextual&&target?'Check the recipient before inserting.':hotkey==='unavailable'?'Alt + Shift + Z is unavailable. Choose Copy text and paste it yourself.':
+            contextual&&target?'Check the recipient before inserting.':hotkey==='unavailable'?recoverKeys+' is unavailable. Choose Copy text and paste it yourself.':
             hotkey==='loading'?'Preparing shortcut…':<>
               {!target&&commit.current!=='failed'&&'SignFlow couldn’t confirm a text box. '}
-              Click a text box, then press <b>Alt + Shift + Z</b> to insert your text.
+              Click a text box, then press <b>{recoverKeys}</b> to insert your text.
             </>}
         </p>}
         {parkable&&<p>After this prompt hides, you have up to 2 minutes to insert your text.</p>}

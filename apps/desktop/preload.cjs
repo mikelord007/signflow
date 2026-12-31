@@ -23,6 +23,7 @@ if(process.argv.includes('--signflow-ink')){
   })
 } else if (process.argv.includes('--signflow-bar')) {
   contextBridge.exposeInMainWorld('quickBar', {
+    ...(process.platform==='darwin'?{name:'macOS'}:{}),
     localLive: process.argv.includes('--signflow-local-mode'),
     divePhase: phase => ipcRenderer.send('signflow:bar-dive-phase',phase),
     divePlan: text => invoke('bar-dive-plan',text),
@@ -68,7 +69,7 @@ if(process.argv.includes('--signflow-ink')){
   dismissSeconds: value => invoke('dismiss-seconds',value),
   sounds: value => invoke('sounds',value),
   setCapturing: active => ipcRenderer.send('signflow:capturing',active),
-  name: 'Windows',
+  ...(process.platform==='darwin'?{name:'macOS',macPermissions:action=>invoke('mac-permissions',action)}:{name:'Windows'}),
   localLive: process.argv.includes('--signflow-local-mode'),
   version: '0.6.3',
   target: () => invoke('target'),

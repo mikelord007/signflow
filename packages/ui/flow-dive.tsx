@@ -54,7 +54,7 @@ export function FlowDive({app,pending,close}:{app:Platform,pending:string,close:
         'Your search opens in your default browser.'} Use ✓ to finish or Esc to cancel.</p>
       <button className="primary" disabled={working||!automatic} onClick={start}><Video/>
         {working?'Starting…':command?'Sign a command':'Sign a search'}</button>
-      {command&&shortcut&&<p className="diveKey">Start or finish with <kbd>Ctrl + Alt + Space</kbd></p>}
+      {command&&shortcut&&<p className="diveKey">Start or finish with <kbd>{app.name==='macOS'?'Control + Option + Space':'Ctrl + Alt + Space'}</kbd></p>}
       {error&&<p role="alert">{error}</p>}
     </>}
     <small>Sign-Speak receives video. OpenAI gets the translation and recent destination through Cloudflare. Your screen stays private.</small>

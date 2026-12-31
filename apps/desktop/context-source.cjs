@@ -5,11 +5,12 @@ const {randomUUID}=require('node:crypto')
 
 // All coordinates passed to the PMv2 helper are physical. Map the centre
 // *on that display* rather than multiplying a virtual-desktop origin by DPI.
-function displayGeometry(screen,id){
+function displayGeometry(screen,id,mac=process.platform==='darwin'){
   const displays=screen.getAllDisplays()
   const display=displays.find(d=>d.id===id)
   if(!display||!Number.isSafeInteger(id)||id===-1)return null
   const {bounds:b,scaleFactor:s}=display
+  if(mac)return {rect:[b.x,b.y,b.width,b.height].join(','),label:'Display '+(displays.indexOf(display)+1)}
   const {x,y}=screen.dipToScreenPoint({x:b.x+Math.floor(b.width/2),y:b.y+Math.floor(b.height/2)})
   const rect=[x,y,Math.round(b.width*s),Math.round(b.height*s)]
   if(!rect.every(Number.isSafeInteger)||rect[2]<1||rect[3]<1)return null
@@ -20,7 +21,7 @@ const validId=value=>typeof value==='string'&&/^-?\d{1,20},\d{1,10},\d{1,20},[0-
 function decode(raw,source,previous){
   const {identity,app,method,lines}=JSON.parse(raw)
   if(!validId(identity)||previous&&previous.identity!==identity||
-    !['uia','ocr'].includes(method)||typeof app!=='string'||!app||app.length>128||
+    !['uia','ocr','ax'].includes(method)||typeof app!=='string'||!app||app.length>128||
     !Array.isArray(lines)||!lines.length||lines.length>160)return null
   const clean=[]
   for(const {text,x,y,width,height} of lines){
@@ -49,6 +50,10 @@ async function captureSource(options,signal,previous,run=execFile){
     if(![x,y,w,h].every(Number.isFinite)||x<0||y<0||w<=0||h<=0||x+w>1||y+h>1)return null
     const args=[String(process.pid),scope,monitor?.rect||'-',[x,y,w,h].join(','),
       ocr===true?'ocr':'auto',previous?.identity||'-']
+    if(process.platform==='darwin'){
+      const raw=await require('./mac.cjs').source(args,signal,run)
+      return raw&&!signal?.aborted?decode(raw,monitor?.label,previous):null
+    }
     const output=await new Promise(resolve=>{
       run(join(__dirname,'SignFlowSource.exe'),args,
         {windowsHide:true,shell:false,signal,timeout:7000,maxBuffer:196608,encoding:'utf8'},

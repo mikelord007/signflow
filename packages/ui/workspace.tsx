@@ -16,7 +16,8 @@ import {AvatarReader} from './avatar'
 import {WritingTools} from './writing'
 import {FlowDive} from './flow-dive'
 import {SupportForm} from './form'
-import type {Platform} from './platform'
+import {recoveryShortcut,signingShortcut,type Platform} from './platform'
+import {MacAccess} from './mac-permissions'
 
 const mailbox=[
   ['Tuesday at 10 AM','Thursday at 3 PM'],
@@ -48,10 +49,11 @@ function LiveSetup({app,pending,saved}:{app:Platform}&SetupNotice){
     }catch{setError('Couldn’t change live signing. Try again.')}
     finally{setWorking(false)}
   }
+  const restartHint=app.name==='macOS'?'Quit SignFlow from the menu bar and reopen it.':'Quit SignFlow from the tray and open it again from Start.'
   async function restart(){
     setWorking(true)
     try{await app.restart!()}
-    catch{setError('Quit SignFlow from the tray and open it again from Start.')}
+    catch{setError(restartHint)}
     finally{setWorking(false)}
   }
   const canDisable=status==='configured'||status==='legacy'||status==='shared'||status==='unavailable'
@@ -61,7 +63,7 @@ function LiveSetup({app,pending,saved}:{app:Platform}&SetupNotice){
     {pending?<div className="setupNotice">
       <p role="status"><strong>{pending}</strong> Copy any draft you want to keep before restarting.</p>
       {app.restart?<button className="primary" disabled={working} onClick={restart}><RefreshCw/>Restart SignFlow</button>:
-        <p>Quit SignFlow from the tray and open it again from Start.</p>}
+        <p>{restartHint}</p>}
     </div>:!status?<p role="status">Checking your setup…</p>:status==='failed'?
       <p role="status">Couldn’t read your setup. Reopen Settings to try again.</p>:
     confirm?<>
@@ -81,7 +83,7 @@ function LiveSetup({app,pending,saved}:{app:Platform}&SetupNotice){
         <button className="primary" disabled={working}
           onClick={()=>apply(status==='shared-disabled'?'shared':'legacy')}>Re-enable live signing</button>
       </>}
-      {status==='unavailable'&&<p>SignFlow couldn’t load live signing. Quit from the tray and reopen SignFlow from Start. You can still type and practice.</p>}
+      {status==='unavailable'&&<p>SignFlow couldn’t load live signing. {restartHint} You can still type and practice.</p>}
       {canDisable&&<button className="link" disabled={working} onClick={()=>setConfirm(true)}>Disable live signing</button>}
     </>}
     {error&&<p role="alert">{error}</p>}
@@ -199,9 +201,11 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
       <div className="sectionTitle"><h2 id="settingsTitle">Settings &amp; privacy</h2>
         <IconButton label="Close settings" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
       {app.liveSetup&&<LiveSetup app={app} pending={pending} saved={saved}/>}
-      {app.name==='Windows'&&app.signingModel&&!pending&&<SigningModel app={app}/>}
-      {app.shortcut&&<section><h3>Quick signing</h3>
-        <p>{current==='Double Caps Lock'?'Tap Caps Lock twice or press Ctrl + Shift + Space':current?'Press '+current:'Use your shortcut'} to open the signing bar. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Repeating while you wait cancels. You can also cancel with × or Escape.</p>
+      {app.macPermissions&&<section><h3>macOS permissions</h3><MacAccess permissions={app.macPermissions}/></section>}
+      {app.signingModel&&!pending&&<SigningModel app={app}/>}
+      {(app.shortcut||app.currentShortcut)&&<section><h3>Quick signing</h3>
+        {app.name==='macOS'&&!current?<p>Signing shortcut unavailable. Choose another combination under Change shortcut.</p>:
+        <p>{current==='Double Caps Lock'?'Tap Caps Lock twice or press '+signingShortcut(app.name):current?'Press '+current:'Use your shortcut'} to open the signing bar. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Repeating while you wait cancels. You can also cancel with × or Escape.</p>}
         <p>Sign when the bar turns green. While connecting, SignFlow holds video in memory and sends it in order once connected.</p>
         {app.autoSign&&<label className="autoChoice">
           <input type="checkbox" disabled={automatic===undefined} checked={!!automatic} onChange={async e=>{
@@ -214,7 +218,7 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
                 try{setMascot(await app.diveMascot!(e.target.checked))}
                 catch{notify('Couldn’t save your mascot setting.')}
               }}/>Show the floating Flow Dive mascot</label>
-          <p id="mascotHint">With live shortcuts enabled, click the mascot to sign a command. Drag to move it or right-click to hide. Flow Dive sends the translation and recent destination to OpenAI via Cloudflare. Your screen stays on this PC.</p>
+          <p id="mascotHint">With live shortcuts enabled, click the mascot to sign a command. Drag to move it or right-click to hide. Flow Dive sends the translation and recent destination to OpenAI via Cloudflare. Your screen stays on this {app.name==='macOS'?'Mac':'PC'}.</p>
         </>}
         {app.preview&&<>
           <label className="autoChoice">
@@ -247,17 +251,17 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
             {[0,3,5,10,15,30,60].map(n=><option key={n} value={n}>{n?n+' seconds':'Never'}</option>)}
           </select>
         </label>}
-        <p id="dismissHint">If you signed without selecting a field, click a text box and press Alt + Shift + Z to insert your translation.
+        <p id="dismissHint">If you signed without selecting a field, click a text box and press {recoveryShortcut(app.name)} to insert your translation.
           {app.dismissSeconds&&' After the bar hides, you have up to two minutes. Opening SignFlow or using the signing shortcut again clears the hidden translation.'}</p>
-        <details><summary>Change shortcut</summary>
-          <p>Use Ctrl + Shift + Space or choose a combination with Ctrl and a second modifier.</p>
+        {app.shortcut&&<details><summary>Change shortcut</summary>
+          <p>Use {signingShortcut(app.name)} or choose a combination with {app.name==='macOS'?'Command and Shift or Option':'Ctrl and a second modifier'}.</p>
           <div className="row"><input value={keys} aria-label="Global shortcut" onChange={e=>setKeys(e.target.value)}/>
             <button onClick={()=>save(keys)}>Save</button></div>
           <button className="link" onClick={()=>save('Double Caps Lock')}>Restore double Caps Lock</button>
           <p>With the default shortcut, SignFlow checks only the Caps Lock key.</p>
-        </details>
+        </details>}
         {info&&<p role="status">{info}</p>}</section>}
-      {(enabled||app.name==='Windows')&&<section><h3>Camera &amp; usage</h3>
+      <section><h3>Camera &amp; usage</h3>
         <p>Live signing sends camera video to Sign-Speak for translation and possible training. Ask everyone in view first. Your microphone stays off.</p>
         {!app.localLive&&enabled&&<p>Live signing can use credits, even if you cancel.</p>}
         {usage&&!pending&&<p>{usage}</p>}
@@ -268,7 +272,7 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
             notify('The shortcut won’t start your camera. The editor will ask before signing again.')
           }catch{notify('Couldn’t reset camera settings.')}
         }}>Disable camera shortcuts and ask before signing in the editor</button>}
-      </section>}
+      </section>
       <section><h3>Your data</h3><p>Drafts stay in memory. Your saved spellings and preferences stay on this device.</p>
         {enabled&&<p>Previews and replay clips stay on this device. Clearing a draft can’t delete video already shared with Sign-Speak.</p>}
         {enabled&&!app.localLive&&<p>Phone pairing relays text through SignFlow. Viewing a passage in ASL shares the previewed text with Sign-Speak.</p>}
@@ -822,8 +826,8 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
         {needsApproval?<button disabled={!editable||blockedDraft||!text.trim()} onClick={()=>approve(history.revision)}>Approve reply</button>:<strong>Reply approved</strong>}
         {app&&!destination&&<small>Target the destination again before inserting.</small>}
       </div>)}
-      {(app?.name!=='Windows'||!!text||!!destination)&&<div className="actions">
-        {app?.name==='Windows'&&!destination&&!done?<button className="primary" disabled={blockedDraft||held||!text.trim()||!!choices.length||busy||review.blocked||!!piece}
+      {(!app||!!text||!!destination)&&<div className="actions">
+        {app&&!destination&&!done?<button className="primary" disabled={blockedDraft||held||!text.trim()||!!choices.length||busy||review.blocked||!!piece}
           onClick={copyDraft}><Copy/>Copy draft</button>:<>
         <button className="primary" disabled={!editable||blockedDraft||needsApproval||done||!text.trim()||!!choices.length||!!piece||!!app&&!destination} onClick={insert}>{done?<Check/>:<ArrowDownLeft/>}{done?'Inserted':app?'Insert at cursor':'Insert into '+label}</button>
         <IconButton label="Copy draft" disabled={blockedDraft||held||!text||!!choices.length||busy||review.blocked||!!piece} onClick={copyDraft}><Copy/></IconButton></>}
