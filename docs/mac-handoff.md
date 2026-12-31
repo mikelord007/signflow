@@ -1,5 +1,12 @@
 # Mac handoff • Windows desktop refinements
 
+## Nova and system app launches
+
+- Windows recognizes standalone requests such as “Open Settings”, “Go to my settings” and “Actually open Settings instead” locally, including during a redirect. It skips display protection, screenshots, control lookup and cursor movement for these launches. `nova.cjs` opens the fixed `ms-settings:` URI. On rejection only, `Nova.cs` sends one Win+I shortcut after the modifiers are released. A successful dispatch says Windows accepted the request. It cannot prove the app appeared.
+- For “Open Settings and turn on Bluetooth”, the Windows client launches Settings, keeps the original goal, and captures a fresh screen for OpenAI. A Start or app switch shortcut checks the current window without requiring a focused widget. After a click changes windows, Nova discards the stale batch and looks again. A failed capture gets one additional observation. Input never retries on ambiguous delivery. Confirmation still applies to consequential actions.
+- Mac behavior is unchanged. When porting, use a native System Settings launch for an explicit system request. Keep “Click Settings” scoped to a control in the foreground app. Distinguish failed launches, observations, target selection and input dispatch in the UI.
+- Regression coverage lives in `tests/desktop-nova.test.mjs` and `tests/desktop-bar.test.mjs`. Check Settings from a blank desktop, typed commands, signed redirects, cancellation before fallback and multi-step Bluetooth navigation on Windows. The Linux check used a synthetic desktop with the live Worker and simulated local launch outcomes. It did not operate a Windows desktop.
+
 ## Windows dictation via Ctrl+V
 
 - With context off, the Windows shortcut and pending draft recovery use `SignFlowTarget.exe <pid> --paste`. At Finish the helper captures only the foreground window and process. It sends one Ctrl+V at the current selection in that window, without looking up accessibility roles, contents, password flags, editability or caret position. The app decides what happens. A tab or field change inside the window can redirect the paste. A different foreground app cancels delivery.

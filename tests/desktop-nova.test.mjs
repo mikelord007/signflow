@@ -200,3 +200,83 @@ test('Nova rechecks the display after opening Start before taking another input'
   assert.equal((await nova.advance(task,options)).done,'Start is open')
   assert.deepEqual(inputs,['key'])
 })
+
+test('Settings opens locally across common translations without taking over unrelated instructions',()=>{
+  for(const text of ['Settings.', 'Please, open up my settings.', 'Go to Windows Settings',
+    'Could you bring up the Settings app for me?', 'Take me to system settings, please!',
+    'Actually, open Settings instead.', 'Nova, show me my PC settings.'])
+    assert.equal(nova.commands(text)?.[0].kind,'settings',text)
+  for(const text of ['Do not open Settings','Click Settings','Open Chrome settings',
+    'Type open Settings','Where are the settings?', 'Open Settings and turn on Bluetooth'])
+    assert.notEqual(nova.commands(text)?.[0].kind,'settings',text)
+  assert.equal(nova.commands('Type Hello  world')[0].value,'Hello  world')
+})
+
+test('Settings uses the fixed protocol, then Win+I only on rejection, without inspecting a control',async()=>{
+  for(const scenario of ['success','fallback','cancel','failed']){
+    const controller=new AbortController()
+    const task=nova.createTask('Open Settings',nova.commands('Open Settings'))
+    const calls=[]
+    const options={signal:controller.signal,pause,
+      openSettings:async uri=>{
+        calls.push(uri)
+        if(scenario==='cancel')controller.abort()
+        if(scenario!=='success')throw Error('private OS message')
+      },
+      run:async data=>{calls.push(data);return {ok:scenario==='fallback'}},
+      show:async()=>assert.fail('Unexpected cursor movement')}
+    const proposal=await nova.advance(task,options)
+    assert.equal(proposal.step.kind,'settings')
+    assert.equal(await nova.assess(task,proposal,options),undefined)
+    assert.deepEqual(calls,[])
+    const result=nova.advance(task,options)
+    if(scenario==='cancel')await assert.rejects(result,{name:'AbortError'})
+    else if(scenario==='failed')await assert.rejects(result,e=>e.notice.includes('Win + I')&&!e.notice.includes('private'))
+    else assert.match((await result).done,/Finished 1 step/)
+    assert.deepEqual(calls,['success','cancel'].includes(scenario)?['ms-settings:']:['ms-settings:',{op:'settings'}])
+    assert.equal(task.pending,null)
+  }
+})
+
+test('compound Settings requests launch once, recover a transient screen lookup, then plan from the new screen',async()=>{
+  const goal='Open Settings and turn on Bluetooth'
+  const task=nova.createTask(goal)
+  const calls=[]
+  const options={signal,pause,openSettings:async uri=>calls.push(uri),run:async data=>{
+    calls.push(data.op)
+    if(calls.length===2)throw Object.assign(Error('No active window'),{desktopNotice:'No frame'})
+    return frame
+  },model:async (current,observed)=>{
+    assert.equal(observed,frame)
+    assert.equal(current.goal,goal)
+    assert.deepEqual(current.history,['Open Windows Settings'])
+    return {done:'Bluetooth is on',completed:true}
+  }}
+  const proposal=await nova.advance(task,options)
+  assert.equal(proposal.step.kind,'settings')
+  assert.equal(await nova.assess(task,proposal,options),undefined)
+  assert.equal((await nova.advance(task,options)).completed,true)
+  assert.deepEqual(calls,['ms-settings:','look','look'])
+  task.after.push('After that, open Settings.')
+  assert(nova.nextGoal(task,{done:'Done',completed:true}))
+  assert.equal((await nova.advance(task,options)).step.kind,'settings')
+})
+
+test('a model Win+I or Start click invalidates further input planned for the old desktop',async()=>{
+  for(const first of [nova.mapAction({type:'keypress',keys:['Win','I']},frame),{kind:'click',x:4,y:5}]){
+    const task=nova.createTask('Find the Bluetooth toggle')
+    const actions=[]
+    let looks=0
+    const options={signal,pause,show:pause,openSettings:async uri=>actions.push(uri),
+      run:async data=>{
+        if(data.op==='look'){looks++;return frame}
+        if(data.op==='prepare')return data.kind==='click'?{stamp:'Start'}:{windowChanged:true}
+        actions.push(data.kind)
+        return {ok:true}
+      },model:async()=>looks===1?{steps:[first,{kind:'type',value:'stale'}]}:{done:'New screen'}}
+    await nova.advance(task,options)
+    assert.equal((await nova.advance(task,options)).done,'New screen')
+    assert.equal(looks,2)
+    assert.deepEqual(actions,[first.kind==='settings'?'ms-settings:':'click'])
+  }
+})

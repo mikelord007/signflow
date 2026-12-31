@@ -5,17 +5,39 @@ const fs=require('node:fs')
 const {setTimeout:delay}=require('node:timers/promises')
 
 function fail(message){throw Object.assign(Error('Nova stopped'),{notice:message})}
+// Keep helper failures separate from service and launcher errors. Never
+// include a screenshot, target title, command text or raw OS error in a notice.
+function desktopError(data){
+  const message=data.op==='look'?'Nova couldn’t capture the screen. Focus a window without a protected field and try again.':
+    data.op==='apply'?'Windows didn’t confirm the action. Check the result before trying again.':
+    data.kind==='open'?'Nova couldn’t find that installed app.':
+    'Nova couldn’t identify the target for this step. Check the active window and try again.'
+  return Object.assign(Error('Desktop unavailable'),{desktopNotice:message})
+}
 function native(data,signal){
   signal.throwIfAborted()
   return new Promise((resolve,reject)=>{
     const child=execFile(join(__dirname,'SignFlowLocate.exe'),['--nova',String(process.pid)],
       {signal,shell:false,windowsHide:true,timeout:5500,maxBuffer:1500000},(error,result)=>{
-        if(error||!result||signal.aborted)return reject(Error('Desktop unavailable'))
-        try{resolve(JSON.parse(result))}catch{reject(Error('Desktop unavailable'))}
+        if(error||!result||signal.aborted)return reject(desktopError(data))
+        try{resolve(JSON.parse(result))}catch{reject(desktopError(data))}
       })
     child.stdin.on('error',()=>{})
     child.stdin.end(Buffer.from(JSON.stringify(data)).toString('base64')+'\n')
   })
+}
+
+// Both routes are fixed system actions. Never turn a transcript or a model
+// response into a protocol URL. A successful handoff must never be repeated.
+async function launchSettings(signal,run=native,open=uri=>require('electron').shell.openExternal(uri)){
+  signal.throwIfAborted()
+  try{await open('ms-settings:');return}
+  catch{signal.throwIfAborted()}
+  try{
+    const result=await run({op:'settings'},signal)
+    if(result?.ok)return
+  }catch{signal.throwIfAborted()}
+  fail('Windows couldn’t open Settings. Try pressing Win + I on your keyboard.')
 }
 
 const allowedKeys=new Set(['enter','tab','space','up','down','left','right','home','end','page up','page down',
@@ -24,13 +46,34 @@ const plain=(value,max)=>typeof value==='string'&&value.trim()&&value.length<=ma
 const normalizeKey=s=>s.toLowerCase().replace(/control/g,'ctrl').replace(/^(win|super|meta)$/,'windows')
   .replace(/arrow/,'').replace(/\s*\+\s*/g,'+').replace(/^(ctrl|shift|alt) /,'$1+')
 
+// Match a whole system launch, never an app's Settings button or an
+// instruction embedded in a quote, negative request or text to type.
+function instruction(text){
+  return text.trim().replace(/^(?:(?:can|could|would|will) you |please,? |nova[, ]+)+/i,'').replace(/[.?!]+$/,'')
+}
+function settingsRequest(text){
+  text=text.replace(/ +/g,' ').replace(/^actually,? /i,'').replace(/ instead$/i,'')
+  return /^(?:(?:open(?: up)?|launch|go to|bring up|show(?: me)?|take me to|pull up) )?(?:(?:my|the) )?(?:(?:windows|system|pc|computer) )?settings(?: app)?(?: for me)?(?:,? please)?$/i.test(text)
+}
+function firstSteps(goal){
+  // For a compound task use the local launch first, then let the model
+  // see the new screen and the full goal before proposing further input.
+  if(!plain(goal,384))return []
+  const [first,rest]=instruction(goal).split(/(?:,? (?:and then|then|and) |[,;.] )/i,2)
+  if(rest&&/^(?:open|launch|go to|bring up|show|take me to|pull up) /i.test(first)&&settingsRequest(first)&&
+     /^(?:turn|change|enable|disable|switch|toggle|set|find|go|click|select|open|check|show|search|scroll|type|press)\b/i.test(rest))
+    return [{kind:'settings'}]
+  return []
+}
+
 // This path needs no model or display capture. Parse complete instructions only.
 // An unrecognized clause invalidates the whole sequence.
 function commands(text){
   if(!plain(text,384))return
-  const request=text.trim().replace(/^(?:(?:can|could|would) you |please |nova[, ]+)+/i,'').replace(/[.?!]$/,'')
+  const request=instruction(text)
+  if(settingsRequest(request))return [{kind:'settings',value:'Settings'}]
   const pieces=request.split(/(?:,?\s+(?:and then|then|and)\s+|,\s*)(?=(?:open|launch|click|scroll|type|press)\s)/i)
-  if(pieces.length>12)return
+  if(pieces.length>12||pieces.length===1&&firstSteps(text).length)return
   const list=[]
   for(const piece of pieces){
     const m=/^(open|launch|click|scroll|type|press)\s+(.+)$/i.exec(piece)
@@ -88,6 +131,7 @@ function mapAction(action,frame){
     case 'keypress':{
       if(!Array.isArray(action.keys)||!action.keys.every(k=>plain(k,16)))return bad()
       const value=normalizeKey(action.keys.join('+'))
+      if(/^(?:win|windows|super|meta)\+i$/.test(value))return {kind:'settings'}
       if(!allowedKeys.has(value))return bad()
       return {kind:'key',value}
     }
@@ -150,6 +194,8 @@ function nextGoal(task,result){
   if(!task.after.length||!result.completed)return false
   task.previous={goal:task.goal,outcome:result.done.replace(/\s+/g,' ')}
   task.goal=task.after.shift()
+  const queued=instruction(task.goal).replace(/^(?:after that|when you(?:'re|’re| are) done|then),? /i,'')
+  task.queue=settingsRequest(queued)?[{kind:'settings'}]:firstSteps(queued)
   task.prior=undefined
   return true
 }
@@ -253,28 +299,31 @@ async function assess(task,proposal,{signal,run=native,request=fetch}){
   }
 }
 function createTask(goal,local){
-  return {goal,after:[],queue:local?.slice()||[],visual:!local,history:[],turns:0}
+  return {goal,after:[],queue:local?.slice()||firstSteps(goal),visual:!local,history:[],turns:0}
 }
 // One in-memory task per bar. A reviewed target is single-use. The screen
 // and the executable instructions never cross into the renderer.
 async function advance(task,{signal,run=native,show,openSettings,model=suggest,pause=delay}){
   const active=()=>signal.throwIfAborted()
   active()
+  let continuingBatch=false
   if(task.pending){
     const {step,target}=task.pending
     task.pending=null
-    await show(target,step)
-    active()
-    if(step.kind==='settings')await openSettings()
-    else{
+    if(step.kind==='settings'){
+      await launchSettings(signal,run,openSettings)
+    }else{
+      await show(target,step)
+      active()
       const result=await run({...step,op:'apply',stamp:target.stamp},signal)
       if(!result?.ok)fail('The target changed. Check the active app before trying again.')
     }
     // Opening Start or switching windows invalidates the remaining
     // coordinates and keyboard focus in this batch.
-    if(task.visual&&step.kind==='key'&&['windows','alt+tab'].includes(step.value))task.queue=[]
+    if(task.visual&&(step.kind==='settings'||step.kind==='key'&&['windows','alt+tab'].includes(step.value)))task.queue=[]
     if(!task.visual&&['open','settings'].includes(step.kind))
       task.opened=step.kind==='settings'?'SystemSettings':step.value
+    continuingBatch=task.visual&&task.queue.length>0
     task.history.push(label(step))
     await pause(step.kind==='open'||step.kind==='settings'?950:380,undefined,{signal})
     active()
@@ -282,9 +331,20 @@ async function advance(task,{signal,run=native,show,openSettings,model=suggest,p
   while(true){
     active()
     if(!task.queue.length){
+      continuingBatch=false
       if(!task.visual)return {done:'Finished '+task.history.length+' step'+(task.history.length===1?'':'s')+'.'}
       if(++task.turns>16)fail('Nova reached the task limit. Check your screen before continuing.')
-      const frame=await run({op:'look'},signal)
+      let frame
+      try{frame=await run({op:'look'},signal)}
+      catch(error){
+        // Windows can briefly have no foreground window during an app switch.
+        // Only repeat the observation, never a click, key or launch.
+        active()
+        if(!error.desktopNotice)throw error
+        await pause(350,undefined,{signal})
+        active()
+        frame=await run({op:'look'},signal)
+      }
       active()
       const display=[frame.left,frame.top,frame.width,frame.height].join(',')
       if(task.display&&task.display!==display)fail('The active display changed. Start again on that display.')
@@ -299,6 +359,9 @@ async function advance(task,{signal,run=native,show,openSettings,model=suggest,p
     if(task.history.length>=32)fail('Nova reached the action limit. Please check your screen.')
     const target=step.kind==='settings'?{}:await run({...step,op:'prepare'},signal)
     active()
+    // A click can open a new window (for example Start). Discard all
+    // remaining actions planned against the old screenshot before observing.
+    if(continuingBatch&&target?.windowChanged){task.queue=[];continue}
     if(step.kind!=='settings'&&!target?.stamp)fail('Nova couldn’t verify this target.')
     if(task.opened&&!['open','settings'].includes(step.kind)){
       // Don't type into the old app if a local launch hasn't taken focus.

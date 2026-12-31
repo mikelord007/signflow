@@ -412,7 +412,8 @@ async function planComputer(item,text,signal){
   if(local?.length===1&&local[0].kind==='open'&&require('./dive.cjs').known(local[0].value)&&!item.redirect)return
   if(!item.redirect&&/^(?:draw|circle|mark|point to|search)\b/i.test(text))return
   // Opening Settings and simple local input remain usable offline.
-  const simple=!item.redirect&&local?.length===1&&['settings','type','scroll','key'].includes(local[0].kind)
+  const simple=local?.length===1&&(local[0].kind==='settings'||
+    !item.redirect&&['type','scroll','key'].includes(local[0].kind))
   const enabled=!simple&&await nova.available(signal)
   signal.throwIfAborted()
   if(!enabled&&!local&&/\b(?:turn (?:on|off)|toggle|enable|disable|change|switch)\b/i.test(text)&&/\bsettings\b/i.test(text))
@@ -477,9 +478,8 @@ async function runComputer(item,task){
   item.computer=task
   task.started=true
   try{
-    item.win.setContentProtection?.(true)
+    if(task.visual)item.win.setContentProtection?.(true)
     const options={signal,
-      openSettings:()=>require('electron').shell.openExternal('ms-settings:'),
       show:(target,step)=>moveNova(item,target,step,signal)}
     let result,effect
     while(active()){
@@ -518,7 +518,7 @@ async function runComputer(item,task){
   }catch(error){
     if(!active())return {count:0,superseded:true}
     item.diveComplete=true
-    return {count:0,error:error.notice||'Nova couldn’t verify the active window or control. Check your screen and try again.'}
+    return {count:0,error:error.notice||error.desktopNotice||'Nova couldn’t finish this task. Check the result before trying again.'}
   }finally{
     if(active()&&item.diveComplete){item.computer=undefined;item.watching=false;item.lifetime.abort();ink?.clear()}
   }

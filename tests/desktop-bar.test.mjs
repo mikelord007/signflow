@@ -1300,13 +1300,16 @@ test('the Windows Flow Dive shortcut summons Nova for one command when idle disp
 })
 
 test('Open Settings works without the catalog, screen or personal key',async t=>{
-  const {win,invoke,requests,close}=await commandBar(t)
+  const {win,invoke,requests,close,screenService}=await commandBar(t)
+  win.setContentProtection=()=>assert.fail('Local launch requested screen setup')
   const opened=[]
   require('electron').shell={openExternal:async uri=>opened.push(uri)}
   const action=await invoke(win,'bar-dive-plan','can you open settings?')
   assert.equal(action.review,false)
   assert.deepEqual(opened,[])
-  await invoke(win,'bar-dive-run',action.id)
+  const result=await invoke(win,'bar-dive-run',action.id)
+  assert.equal(result.error,undefined)
+  assert.equal(screenService.mock.callCount(),0)
   assert.deepEqual(opened,['ms-settings:'])
   assert.deepEqual(requests,[])
   await assert.rejects(invoke(win,'bar-dive-run',action.id),/Unavailable/)
@@ -1328,7 +1331,7 @@ test('Nova only revokes the live task after a replacement is understood',async t
   const gate=Promise.withResolvers()
   const nova=require('../apps/desktop/nova.cjs')
   let interrupted
-  t.mock.method(nova,'advance',async(task,{signal})=>{
+  const blocked=t.mock.method(nova,'advance',async(task,{signal})=>{
     interrupted=signal
     return gate.promise
   })
@@ -1339,8 +1342,10 @@ test('Nova only revokes the live task after a replacement is understood',async t
   assert.equal(classify.mock.callCount(),0)
   assert.equal(await follow('Actually open Settings instead'),'replace')
   assert(interrupted.aborted)
-  const replacement=await invoke(win,'bar-dive-plan','Open Settings')
-  assert(!replacement.review&&replacement.visual)
+  blocked.mock.restore()
+  const replacement=await invoke(win,'bar-dive-plan','Actually open Settings instead')
+  assert(!replacement.review&&!replacement.visual)
+  assert.deepEqual(replacement.labels,['Open Windows Settings'])
   gate.resolve({done:'Late result'})
   assert.deepEqual(await pending,{count:0,superseded:true})
   await assert.rejects(invoke(win,'bar-dive-run',plan.id),/Unavailable/)

@@ -119,6 +119,21 @@ internal static class NovaComputer {
         if(r.IsEmpty||r.Width<2||r.Height<2)throw new Exception();
         return new Point((int)(r.X+r.Width/2),(int)(r.Y+r.Height/2));
     }
+    static bool InputIdle(){
+        return !new[]{1,2,16,17,18,91,92}.Any(k=>GetAsyncKeyState(k)<0);
+    }
+    // Only after Windows rejected the fixed Settings protocol. Win+I is
+    // global and needs neither an active app nor a focused UIA element.
+    static void SettingsShortcut(){
+        var clock=Stopwatch.StartNew();
+        while(!InputIdle()||GetAsyncKeyState(0x49)<0){
+            if(clock.ElapsedMilliseconds>=500)return;
+            System.Threading.Thread.Sleep(15);
+        }
+        var keys=new[]{Key(0x5B,false),Key(0x49,false),Key(0x49,true),Key(0x5B,true)};
+        if(SendInput((uint)keys.Length,keys,Marshal.SizeOf(typeof(Input)))==keys.Length)
+            Reply(new{ok=true});
+    }
     static void Reply(object obj){
         Console.Write(new JavaScriptSerializer().Serialize(obj));
     }
@@ -142,9 +157,10 @@ internal static class NovaComputer {
         if(r.op=="prepare"){Reply(new{stamp});return;}
         if(r.op=="apply"&&r.stamp==stamp){found.InvokeVerb("");Reply(new{ok=true});}
     }
-    internal static void Run(uint excluded){
+    internal static void Run(uint excluded,Func<bool> enablePhysicalCoordinates){
         Console.OutputEncoding=new UTF8Encoding(false);
         var r=new JavaScriptSerializer().Deserialize<Request>(Encoding.UTF8.GetString(Convert.FromBase64String(Console.ReadLine())));
+        if(r.op=="settings"){SettingsShortcut();return;}
         if(r.kind=="open"){
             var thread=new System.Threading.Thread(()=>{try{App(r);}catch{ /* No unverified launch. */ }});
             thread.SetApartmentState(System.Threading.ApartmentState.STA);
@@ -152,9 +168,28 @@ internal static class NovaComputer {
             thread.Join();
             return;
         }
+        bool globalKey=r.kind=="key"&&(r.value=="windows"||r.value=="alt+tab");
+        if(!globalKey&&!enablePhysicalCoordinates())return;
         IntPtr hwnd=GetForegroundWindow();
         var window=Window(hwnd,excluded);
-        if(!String.IsNullOrEmpty(r.window)&&r.window!=window)return;
+        if(!String.IsNullOrEmpty(r.window)&&r.window!=window){
+            if(r.op=="prepare")Reply(new{windowChanged=true});
+            return;
+        }
+        // Start and app switching are addressed to the desktop. Recheck
+        // the window, but don't require a caret, focused widget or bounds.
+        if(globalKey){
+            string token=Fingerprint(window+"|"+r.value);
+            if(r.op=="prepare"){
+                using(var process=Process.GetProcessById((int)Owner(hwnd,excluded)))
+                    Reply(new{stamp=token,window,app=process.ProcessName});
+            }else if(r.op=="apply"&&token==r.stamp&&InputIdle()&&GetForegroundWindow()==hwnd){
+                var keys=Events(r,Point.Empty);
+                if(SendInput((uint)keys.Length,keys,Marshal.SizeOf(typeof(Input)))==keys.Length)
+                    Reply(new{ok=true});
+            }
+            return;
+        }
         var bounds=Screen.FromHandle(hwnd).Bounds;
         var focused=AutomationElement.FocusedElement;
         if(r.op=="look"){
@@ -254,7 +289,7 @@ internal static class NovaComputer {
         }
         if(r.op!="apply"||stamp!=r.stamp)return;
         var events=Events(r,point);
-        if(events==null||new[]{1,2,16,17,18,91,92}.Any(k=>GetAsyncKeyState(k)<0)||GetForegroundWindow()!=hwnd)return;
+        if(events==null||!InputIdle()||GetForegroundWindow()!=hwnd)return;
         if(SendInput((uint)events.Length,events,Marshal.SizeOf(typeof(Input)))==events.Length)Reply(new{ok=true});
     }
 }
