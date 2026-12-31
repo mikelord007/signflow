@@ -102,15 +102,18 @@ func pid(_ e: AXUIElement) throws -> pid_t {
     return result
 }
 
-func attribute(_ e: AXUIElement, _ name: String) throws -> CFTypeRef? {
+func attribute(_ e: AXUIElement, _ name: String, appKitHint: Bool = false) throws -> CFTypeRef? {
     var value: CFTypeRef?
     let result = AXUIElementCopyAttributeValue(e, name as CFString, &value)
     switch result {
     case .success: return value
     case .attributeUnsupported, .noValue: return nil
-    // Some AppKit controls return kAXErrorFailure for an unset identifier.
-    // Keep its absence in the binding, never treat timeout as a missing hint.
-    case .failure where name == "AXIdentifier": return nil
+    // NSTextView can return kAXErrorFailure for unset optional hints.
+    // Record absence in the binding. Never ignore AXCannotComplete or
+    // failures for protected status, role, focus, value or selection.
+    case .failure where appKitHint &&
+        ["AXIdentifier", "AXDescription", "AXHelp", "AXTitle", "AXPlaceholderValue", "AXDocument"].contains(name):
+        return nil
     default:
         #if AX_TEST || AX_TRACE
         FileHandle.standardError.write(Data("AX fixture read \(name) failed with code \(result.rawValue)\n".utf8))
@@ -129,8 +132,8 @@ func element(_ e: AXUIElement, _ name: String) throws -> AXUIElement {
     return raw as! AXUIElement
 }
 
-func string(_ e: AXUIElement, _ name: String) throws -> String? {
-    guard let raw = try attribute(e, name) else { return nil }
+func string(_ e: AXUIElement, _ name: String, appKitHint: Bool = false) throws -> String? {
+    guard let raw = try attribute(e, name, appKitHint: appKitHint) else { return nil }
     guard let s = raw as? String else { throw refuse() }
     return s
 }
@@ -174,12 +177,12 @@ func checkVisible(_ e: AXUIElement) throws {
           try string(e, "AXSubrole") != "AXSecureTextField" else { throw refuse() }
 }
 
-func metadata(_ e: AXUIElement, field: Bool) throws -> [Data?] {
+func metadata(_ e: AXUIElement, field: Bool, appKit: Bool = false) throws -> [Data?] {
     try checkVisible(e)
     var values = [Data?]()
     for key in ["AXRole", "AXSubrole", "AXIdentifier", "AXTitle", "AXDescription", "AXHelp",
                 "AXPlaceholderValue", "AXDocument"] {
-        let s = try string(e, key)
+        let s = try string(e, key, appKitHint: appKit)
         if let s = s, s.utf16.count > 4096 || FieldPolicy.sensitive(s, field: field) { throw refuse() }
         values.append(s.map { Data($0.utf8) })
     }
@@ -304,7 +307,7 @@ private struct Binding: Equatable {
                 default: throw refuse()
                 }
             }
-            info += try metadata(node, field: path.isEmpty)
+            info += try metadata(node, field: path.isEmpty, appKit: !window.browser && role == "AXTextArea")
             path.append(node)
             node = try element(node, "AXParent")
         }
@@ -513,7 +516,13 @@ struct VisibleArea {
                 guard number == nil, let n = row[kCGWindowNumber as String] as? Int else { throw refuse() }
                 number = n
             } else if number == nil && box.intersects(frame) {
-                blocks.append(box)
+                let alpha = (row[kCGWindowAlpha as String] as? NSNumber)?.doubleValue
+                #if AX_TRACE || AX_TEST
+                let layer = row[kCGWindowLayer as String] as? Int ?? -1
+                let summary = "AX fixture covering layer=\(layer) opacity=\(alpha ?? -1) sameApp=\(owner == Int(window.owner)) bounds=\(box)\n"
+                FileHandle.standardError.write(Data(summary.utf8))
+                #endif
+                if alpha != 0 { blocks.append(box) }
             }
         }
         guard let number = number else { throw refuse() }
@@ -526,6 +535,9 @@ struct VisibleArea {
         var n: UInt32 = 0
         guard CGGetActiveDisplayList(32, &ids, &n) == .success else { throw refuse() }
         displays = ids.prefix(Int(n)).map { CGDisplayBounds($0) }
+        #if AX_TRACE || AX_TEST
+        FileHandle.standardError.write(Data("AX fixture region=\(region) displays=\(displays)\n".utf8))
+        #endif
     }
 
     func contains(_ r: CGRect) -> Bool {

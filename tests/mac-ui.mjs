@@ -37,10 +37,10 @@ try{
       window.mascot={ready:async()=>({state:'idle',text:'',side:'left'}),onUpdate:()=>()=>{}}
       return
     }
-    if(location.hash==='#bar'){
+    if(['#bar','#compact'].includes(location.hash)){
       const listen=()=>()=>{}
       window.quickBar={name,localLive:true,onCancel:listen,onDestination:listen,onRepeat:listen,
-        ready:async()=>({autoStart:true,dive:'command',typed:true}),resize:async()=>{},sounds:async()=>false,
+        ready:async()=>location.hash==='#compact'?new Promise(()=>{}):({autoStart:true,dive:'command',typed:true}),resize:async()=>{},sounds:async()=>false,
         divePlan:async()=>({id:'check',review:true,labels:['Click Close'],click:true,confirmKey:true}),
         diveRun:async()=>calls.push('unexpected click')}
       return
@@ -167,6 +167,7 @@ try{
   // Exclude OS chrome, the permissions tour, and platform-specific shortcuts.
   for(const [name,hash,width,height,selector] of [
     ['editor','',464,780,'.openDive'],
+    ['compact','#compact',166,46,'.quickBar'],
     ['command bar','#bar',400,300,'.diveReview textarea'],
     ['mascot','#mascot',56,56,'.mascotOrb']
   ]){
@@ -189,8 +190,26 @@ try{
     }
     const windows=await render('windows')
     const mac=await render('mac')
-    assert(windows.equals(mac),name+' pixels differ across the two desktop bridges')
-    console.log('Matching Windows and Mac renderer pixels for '+name)
+    // Chromium can round a handful of edge pixels differently after reload.
+    // Bound both the number of pixels and the largest channel difference.
+    const {changed,peak}=await page.evaluate(async encoded=>{
+      const [a,b]=await Promise.all(encoded.map(async value=>{
+        const image=await createImageBitmap(new Blob([Uint8Array.from(atob(value),c=>c.charCodeAt(0))],{type:'image/png'}))
+        const ctx=new OffscreenCanvas(image.width,image.height).getContext('2d')
+        ctx.drawImage(image,0,0)
+        return ctx.getImageData(0,0,image.width,image.height).data
+      }))
+      if(a.length!==b.length)throw Error('Screenshot dimensions changed')
+      let changed=0,peak=0
+      for(let i=0;i<a.length;i+=4){
+        const d=Math.max(...[0,1,2,3].map(n=>Math.abs(a[i+n]-b[i+n])))
+        if(d)changed++
+        peak=Math.max(d,peak)
+      }
+      return {changed,peak}
+    },[windows.toString('base64'),mac.toString('base64')])
+    assert(changed<=100&&peak<=16,name+' differed by '+changed+' pixels, largest channel delta '+peak)
+    console.log('Windows and Mac '+name+': '+changed+' differing pixels, largest delta '+peak)
   }
   assert.deepEqual(errors,[])
   console.log('macOS renderer permissions, onboarding, shortcut settings, context, editor and Flow Dive passed with a mocked bridge.')

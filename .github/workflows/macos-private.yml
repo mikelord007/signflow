@@ -6,10 +6,32 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: macos-${{ github.ref }}-${{ github.sha }}
+  group: macos-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # Fail quickly on native API regressions before building both Electron archives.
+  accessibility:
+    if: github.event.repository.private
+    runs-on: macos-15
+    timeout-minutes: 5
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test Cocoa editing and context
+        run: bash tests/mac/ax-test.sh
+      - name: Test locating and pressing a reviewed native control
+        if: ${{ !cancelled() }}
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          xcrun swiftc -parse-as-library tests/mac/LocatorTests.swift -o "$RUNNER_TEMP/LocatorTests"
+          xcrun swiftc -parse-as-library -D AX_TRACE -D AX_LIBRARY apps/desktop/mac/{SignFlowAX,SignFlowLocate}.swift -o "$RUNNER_TEMP/TraceLocate"
+          "$RUNNER_TEMP/LocatorTests" "$RUNNER_TEMP/TraceLocate"
   native:
+    needs: accessibility
     if: github.event.repository.private
     strategy:
       fail-fast: false
@@ -46,11 +68,7 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           xcrun swiftc -parse-as-library tests/mac/LocatorTests.swift -o "$RUNNER_TEMP/LocatorTests"
-          if ! "$RUNNER_TEMP/LocatorTests" dist/mac/SignFlowLocate; then
-            xcrun swiftc -parse-as-library -D AX_TRACE -D AX_LIBRARY apps/desktop/mac/{SignFlowAX,SignFlowLocate}.swift -o "$RUNNER_TEMP/TraceLocate"
-            "$RUNNER_TEMP/LocatorTests" "$RUNNER_TEMP/TraceLocate"
-            exit 1
-          fi
+          "$RUNNER_TEMP/LocatorTests" dist/mac/SignFlowLocate
       - name: Native Vision
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dist/mac/SignFlowVision --self-test

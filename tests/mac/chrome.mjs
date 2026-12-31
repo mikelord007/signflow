@@ -82,7 +82,10 @@ try{
     const {code,value}=await attempt(field)
     if(code===0){
       assert.equal(value,'Hello Mac')
-      await field.fill('')
+      // Clearing a contenteditable through fill('') can add a new BR.
+      // Recreate the pristine editor for the shipping-binary assertion.
+      if(selector==='div')await field.evaluate(e=>e.replaceWith(e.cloneNode(false)))
+      else await field.fill('')
       const shipped=await attempt(field,{production:true})
       assert.equal(shipped.code,0)
       assert.equal(shipped.value,'Hello Mac')
@@ -111,6 +114,15 @@ try{
   // edit only when the native helper identifies Chrome's actual address bar.
   const url=page.url()
   await page.keyboard.press('Meta+L')
+  await delay(300)
+  if(await page.evaluate(()=>document.hasFocus())){
+    const focus=join(temp,'Focus')
+    execFileSync('xcrun',['swiftc','-parse-as-library','-D','AX_LIBRARY',
+      'apps/desktop/mac/SignFlowAX.swift','tests/mac/ChromeFocus.swift','-o',focus])
+    const status=spawnSync(focus,[],{timeout:5000,env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)},
+      stdio:['ignore','inherit','inherit']})
+    assert.ifError(status.error)
+  }
   const address=await attempt(null,{address:true})
   await delay(250)
   assert.equal(page.url(),url)
