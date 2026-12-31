@@ -38,11 +38,11 @@ try{
   const orb=page.locator('.mascotOrb'),message=page.locator('.mascotMessage')
   const events=()=>page.evaluate(()=>calls.splice(0))
   const shot=name=>page.screenshot({path:'.work/mascot-'+name+'.png',omitBackground:true})
-  const say=async(state,text,side='left',offsetY=40)=>{
-    await page.evaluate(s=>window.update(s),{state,text,side,offsetY})
+  const say=async(state,text,side='left',offsetY=40,stage=state)=>{
+    await page.evaluate(s=>window.update(s),{state,text,side,offsetY,stage})
     await page.waitForFunction(s=>document.querySelector('.mascot').dataset.state===s.state&&
       document.querySelector('[role=status]').textContent===s.text&&
-      document.querySelector('.mascot').dataset.side===s.side,{state,text,side})
+      document.querySelector('.mascot').dataset.side===s.side&&document.querySelector('.mascot').dataset.stage===s.stage,{state,text,side,stage})
   }
   await page.waitForFunction(()=>!!window.resolveReady)
   assert.deepEqual(await orb.boundingBox(),{x:0,y:0,width:56,height:56})
@@ -76,16 +76,25 @@ try{
   await orb.evaluate(e=>e.blur())
   const signing='Sign now. Click me when you’re done.'
   await say('signing',signing)
-  assert.equal(await art.locator('.pipWings').evaluate(e=>getComputedStyle(e).animationName),'pipFlutter')
+  // The cue must be immediate, including for people signing with sound off.
+  assert.equal(await art.locator('.pipWings').evaluate(e=>getComputedStyle(e).animationName),'none')
+  assert.equal(await page.locator('.pipBadge .lucide-hand').count(),1)
   // A late IPC ready snapshot must not replace an update already displayed.
   await page.evaluate(()=>resolveReady({state:'idle',side:'right',text:''}))
-  const first=await page.locator('.mascotTyped').textContent()
-  assert.ok(first.length>0&&first.length<signing.length&&signing.startsWith(first))
-  await page.waitForFunction(t=>document.querySelector('.mascotTyped')?.textContent===t,signing)
+  assert.equal(await page.locator('.mascotTyped').textContent(),signing)
   assert.equal(await orb.getAttribute('aria-label'),'Finish signing')
   assert.deepEqual(await orb.boundingBox(),{x:248,y:40,width:56,height:56})
   assert.equal(await message.evaluate(e=>e.clientHeight===e.scrollHeight),true)
   await shot('signing')
+  const response='The wind pushes against the sails. The rudder helps steer the boat.'
+  await say('review',response,'left',40,'response')
+  const first=await page.locator('.mascotTyped').textContent()
+  assert.ok(first.length>0&&first.length<response.length&&response.startsWith(first))
+  assert.equal(await page.locator('[role=status]').textContent(),response)
+  const bounds=await message.boundingBox()
+  await page.waitForFunction(t=>document.querySelector('.mascotTyped')?.textContent===t,response)
+  assert.deepEqual(await message.boundingBox(),bounds)
+  await shot('response')
   await page.emulateMedia({reducedMotion:'reduce'})
   for(const [state,text,side,y,label] of [
     ['done','Opening Gmail in Chrome.','right',40,'Start Flow Dive'],
@@ -104,6 +113,27 @@ try{
     assert.equal(await message.evaluate(e=>e.scrollHeight===e.clientHeight&&e.scrollWidth===e.clientWidth),true)
     await shot(state)
   }
+  const symbols=new Set()
+  for(const [state,stage,text] of [
+    ['waiting','typing','Type a request in the Flowbar.'],
+    ['working','thinking','Thinking…'],
+    ['review','proposal','Review the action in the Flowbar.'],
+    ['review','confirmation','Check the highlighted button before choosing Run.'],
+    ['working','executing','Working…'],
+    ['idle','canceled','Canceled.']
+  ]){
+    await say(state,text,'left',80,stage)
+    assert.equal(await page.locator('.mascotTyped').textContent(),text)
+    assert.equal(await page.evaluate(()=>document.getAnimations().length),0)
+    symbols.add(await page.locator('.pipBadge svg').getAttribute('class'))
+    assert(await message.evaluate(e=>e.scrollWidth===e.clientWidth&&e.scrollHeight===e.clientHeight))
+    await shot(stage)
+  }
+  assert.equal(symbols.size,6,'each stage has a distinct still symbol')
+  await page.emulateMedia({forcedColors:'active'})
+  await say('review',response,'right',0,'response')
+  assert.equal(await page.locator('.mascotTyped').textContent(),response)
+  await page.emulateMedia({forcedColors:'none'})
   const long='I couldn’t find that control. Make sure its window is in front, then try signing the exact name shown on the button you want me to highlight.'
   await say('review',long,'left',0)
   assert.ok(await message.evaluate(e=>e.scrollHeight===e.clientHeight))

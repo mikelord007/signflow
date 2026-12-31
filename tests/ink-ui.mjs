@@ -69,6 +69,8 @@ try{
   assert.equal(await page.evaluate(()=>document.getAnimations().length),0)
   await shot('circle')
   await draw({...center,kind:'click',style:'arrow',control:'Open settings'})
+  assert.equal(await page.locator('.inkLabel svg').count(),1)
+  assert.equal(await page.locator('.inkMark').evaluate(el=>el.parentElement.getAttribute('clip-path')),'url(#outsideControl)')
   await shot('arrow')
   await page.setViewportSize({width:440,height:320})
   for(const x of [0,380]){
@@ -80,6 +82,20 @@ try{
     }
   }
   await shot('corner')
+  // Labels must leave the entire control visible, even at 150% text scale.
+  await page.evaluate(()=>document.documentElement.style.fontSize='24px')
+  const wide={x:18,y:6,width:410,height:54}
+  await draw({...center,control:'More options for this account',rect:wide})
+  await page.waitForFunction(()=>document.querySelector('.inkLabel').getBoundingClientRect().top>=60)
+  const ink=await page.locator('.inkLabel').boundingBox()
+  assert.ok(ink.x>=0&&ink.x+ink.width<=440&&ink.y+ink.height<=320)
+  await draw({...center,control:'All items',rect:{x:0,y:0,width:440,height:320}})
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.inkLabel')).opacity==='0')
+  await page.evaluate(()=>document.documentElement.style.fontSize='')
+  await page.emulateMedia({forcedColors:'active'})
+  await draw({...center,control:'Active control',rect:wide})
+  assert.equal(await page.locator('.ink').evaluate(e=>getComputedStyle(e).pointerEvents),'none')
+  await page.emulateMedia({forcedColors:'none'})
   const unsafe='<img src=x onerror="window.injected=1">'
   await draw({...boat,subject:unsafe,strokes:[...boat.strokes,[[1,2],[unsafe,1]]]})
   assert.equal(await page.locator('.inkStroke').count(),boat.strokes.length)

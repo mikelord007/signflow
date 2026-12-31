@@ -21,7 +21,7 @@ $electron = Join-Path $root 'node_modules\electron'
 foreach ($asset in 'index.html','icon.ico','app.js','framing.js','style.css','inter.woff2','licenses.txt') {
     if (-not (Test-Path -LiteralPath "$built\$asset")) { throw "Missing $asset. Run npm run build first." }
 }
-if ($version -ne (Get-Content -Raw -LiteralPath "$root\package.json" | ConvertFrom-Json).version) {
+if ($version -notmatch '^\d+\.\d+\.\d+$' -or $version -ne (Get-Content -Raw -LiteralPath "$root\package.json" | ConvertFrom-Json).version) {
     throw 'Update desktop version before packaging.'
 }
 foreach ($path in "$root\.work",$work,$release) {
@@ -190,7 +190,7 @@ $compilerVersion = & $nsis /VERSION
 if ($LASTEXITCODE -ne 0 -or "$compilerVersion" -notmatch '(\d+\.\d+)' -or [version]$Matches[1] -lt [version]'3.11') {
     throw 'NSIS 3.11 or newer is required to detect the native Windows architecture.'
 }
-& $nsis /V2 "/DSTAGE=$($stages.x64)" "/DSTAGE_IA32=$($stages.ia32)" "/DSTAGE_ARM64=$($stages.arm64)" "/DOUT=$out" "$src\setup.nsi"
+& $nsis /V2 "/DSF_VERSION=$version" "/DSTAGE=$($stages.x64)" "/DSTAGE_IA32=$($stages.ia32)" "/DSTAGE_ARM64=$($stages.arm64)" "/DOUT=$out" "$src\setup.nsi"
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $out)) { throw 'NSIS packaging failed.' }
 & node "$root\tests\desktop-archive.mjs" $out $stages.x64 $stages.ia32 $stages.arm64
 if ($LASTEXITCODE -ne 0) { throw 'NSIS validation failed.' }

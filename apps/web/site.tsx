@@ -120,7 +120,7 @@ export function Site({children}:{children:ReactNode}){
           <div><Video/><h3>Live web signing</h3><p>Use a camera and an access code to translate ASL on a connected site. Copy the result into your own app.</p><b>{enabled?'Choose Live signing in the editor':'Unavailable in this preview'}</b></div>
           <div id="windows" tabIndex={-1}><Monitor/><h3>Windows desktop</h3><p>Focus a supported field in Chrome, Edge or a desktop app and tap Caps Lock twice. Review screen context before inserting.</p>
             <b>Private preview · unsigned installer</b>
-            <p>{standalone?'Look for SignFlow-0.6.3-Setup.exe in your private Windows package.':'Use the installer from your invitation.'} Check the SHA-256 checksum with the owner before running it.</p>
+            <p>{standalone?'Look for SignFlow-0.7.0-Setup.exe in your private Windows package.':'Use the installer from your invitation.'} Check the SHA-256 checksum with the owner before running it.</p>
           </div>
         </div>
       </section>

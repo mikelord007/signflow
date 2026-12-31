@@ -115,7 +115,7 @@ try{
  await p.locator('.writing').getByText('Please reply by email.',{exact:true}).waitFor()
  await p.locator('.writing').getByText('Delete',{exact:true}).click()
  console.log('Disagreement, missing thought, preference override, support fill and undo passed.')
- for(const path of ['/privacy','/support','/v0.6.3/try','/']){
+ for(const path of ['/privacy','/support','/v0.6.3/try','/v0.7.0/try','/']){
    await p.goto(url+path)
    await p.locator('main').waitFor()
    for(const width of [320,390,768,1024,1440]){

@@ -135,3 +135,50 @@ button.quickHide svg.lucide{width:13px;height:13px}
 .quickDetail[data-context] .contextReview p{font-size:13px}
 .quickDetail[data-context] .contextButtons{justify-content:flex-start}
 .quickDetail[data-context] button{white-space:normal}
+
+/* The compositor owns the bottom edge. Animate content inside the actual
+   hit region. A second row belongs to the preview, never to the pill. */
+.quickBar{background:var(--sf-night,#242456);border-color:#b5baee}
+.quickPill:is([data-phase=opening],[data-phase=starting]){background:#43465e;border-color:#c6c9e3}
+.quickPill[data-phase=signing]{background:#007340;border-color:#82ffbe}
+.quickPill .quickState:has(.prepareCamera){display:flex;justify-content:center;gap:4px;font-size:11px}
+.quickState svg.prepareCamera{width:14px;height:14px}
+.quickBar button.quickCancel{background:#242544;color:white}
+.quickPill[data-phase=signing] .quickCancel{background:#064f38}
+.quickPill button.quickFinish{background:#dfe4ff;color:#242456}
+.quickPill button.quickFinish:disabled{opacity:1;background:#333652;color:#b4bbd9}
+.quickPill[data-phase=signing] button.quickFinish{background:#dbffea;color:#004e36}
+.quickPreview::after{content:"";position:absolute;inset:0;border:1.5px solid #fff;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 0 3px #242456aa}
+.quickPreview button.quickHide{top:5px;right:6px;border-radius:13px;padding:0 6px;font-size:10px;gap:3px;height:25px;background:#191938ee}
+.quickPreviewNote{background:var(--sf-night,#242456)}
+.quickPreviewNote p{color:white}
+.quickDetail{gap:10px;background:var(--sf-night,#242456);border-color:#989fdd;scrollbar-width:thin;scrollbar-color:#747ab0 transparent}
+.quickDetail .quickHead{gap:8px;color:white}
+.quickDetail .quickHead>svg{color:#c9ceff}
+.quickDetail[data-phase=error] .quickHead>svg{color:#ffad86}
+.quickDetail p{color:#eaebff}
+.quickDetail textarea{font:500 14px/1.5 Inter,sans-serif;background:#fcfcff;border:1px solid white;color:#202043;caret-color:#403999}
+.quickDetail textarea::placeholder{color:#5c6080}
+.quickDetail button{border-radius:10px;background:#44477e;min-height:34px}
+.quickHead button.quickCancel{background:#434779;min-height:30px;width:30px;border-radius:50%}
+.quickDetail button.quickPrimary,.quickDetail .quickActions button:only-child{background:var(--sf-mint,#94f2cb);color:#182148}
+.quickDetail button:disabled{opacity:1;color:#c1c6e6;background:#424477}
+.quickDetail button:not(:disabled):hover{background:#dfddff;color:#141439}
+.quickDetail p.quickTarget{font-weight:490;color:#eef0ff}
+.quickTarget .recoveryKeys{color:#a2f5d2;font-weight:750;white-space:nowrap}
+.diveReview label,.diveRequest b,.quickDetail .pipAnswer b{color:#cbcfff;display:block;font-weight:650}
+.diveReview ol,.quickDetail .pipAnswer{padding:10px 12px;background:#37386e;border-radius:9px;color:#fff;white-space:pre-wrap;user-select:text}
+.diveReview ol{padding-left:30px;color:#abf8d6;font-weight:630}
+.diveReview li:only-child{list-style:none;margin-left:-18px}
+.diveRequest p{max-height:4.5em;overflow:auto;user-select:text}
+.quickBar[data-dive] .quickLive .quickHand{display:flex;width:20px}
+.quickBar[data-dive] .quickLabel small{color:white}
+.quickBar[data-dive] .quickLabel{font-size:11px}
+@media(prefers-reduced-motion:no-preference){
+  @keyframes sheetIn{from{clip-path:inset(25% 7% 0 round 20px)}to{clip-path:inset(0 round 20px)}}
+  .quickDetail{animation:sheetIn .16s cubic-bezier(.16,1,.3,1)}
+}
+@media(forced-colors:active){
+  .quickBar :is(button,textarea),.quickPreview button{border:1px solid ButtonText}
+  .quickPill[data-phase=signing]{border-color:Highlight}
+}

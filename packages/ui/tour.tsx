@@ -1,3 +1,4 @@
+import {WelcomeArt} from './sign-status'
 import {useEffect,useRef,useState} from 'react'
 import {ArrowLeft,ArrowRight,Check,ChevronRight,ClipboardList,Hand,Layers,MessageCircle,Monitor,Smartphone,Video,X} from 'lucide-react'
 import {Brand} from './brand'
@@ -64,7 +65,7 @@ function PracticeBar({done,complete}:{done:boolean,complete:()=>void}){
   return <div className="practiceBar">
     <div className="practicePill" role="group" aria-label="Practice signing bar">
       <button aria-label="Cancel sample" title="Cancel sample" ref={action} onClick={toggle}><X/></button>
-      <span aria-hidden="true">{[4,6,11,7,17,21,14,8,12,6,4].map((height,i)=><i key={i} style={{height}}/>)}</span>
+      <span aria-hidden="true"><Hand/>Sign now</span>
       <button aria-label="Insert sample" title="Insert sample" onClick={complete}><Check/></button>
     </div>
     <div aria-hidden="true"><span>Cancel</span><span>Insert</span></div>
@@ -165,24 +166,28 @@ export function Tour({close,shortcut,acceptDraft}:{close:()=>void,shortcut:strin
     </div>
     <div className="tourBody">
       <div key={page} className={'tourStep '+page}>
-        {welcome?<Greeting/>:finish?<div className="finishMark"><Check/></div>:!extra&&
+        {welcome?window.platform?<WelcomeArt/>:<Greeting/>:finish?<div className="finishMark"><Check/></div>:!extra&&
           <div className="tourProgress">
             <div aria-hidden="true">{steps.slice(1,-1).map((s,i)=><i className={i<index?'lit':''} key={s}/>)}</div>
             <span>Step {index} of {steps.length-2}</span>
           </div>}
-        <h2 ref={heading} id="tourTitle" tabIndex={-1}>{title}</h2>
-        <p className="tourIntro">{intro}</p>
-        {welcome&&<div className="tourPreview">
+        <h2 ref={heading} id="tourTitle" tabIndex={-1}>{welcome&&window.platform?'Sign in ASL.':title}</h2>
+        <p className="tourIntro">{welcome&&window.platform?'Turn signing into an English draft. Review the words, then insert them where you work.':intro}</p>
+        {welcome&&window.platform&&<div className="sfWelcome">
+          <div><Video/><span><b>{enabled?'Live signing':'Practice mode'} · Camera off</b>Try a local camera preview in the tour.</span></div>
+          {enabled&&<div><Hand/><span><b>Sign in another app</b>{shortcut==='Double Caps Lock'?'Double-tap Caps Lock':shortcut?'Press '+shortcut:'Set a shortcut in Settings'}. Wait for “Sign now”.</span></div>}
+        </div>}
+        {welcome&&!window.platform&&<div className="tourPreview">
           <div><Video/>Try a sign</div><div><Monitor/>Answer an invitation</div><div><Check/>Check your reply</div>
         </div>}
         {welcome&&window.platform&&<p className="tourTip">
-          {enabled?<>No sign-in or access code needed. Live signing sends camera video to Sign-Speak for translation and possible training. Your microphone stays off. The shortcut starts your camera unless you turn it off in <b>Settings &amp; privacy</b>.</>:
+          {enabled?<>No sign-in or access code needed. Live signing sends camera video to Sign-Speak for translation and possible training. Your microphone stays off. Disable camera shortcuts in <b>Settings &amp; privacy</b>.</>:
             <>You’re in practice mode. Camera previews stay on this device. You can try sample replies without using your camera.</>}
         </p>}
         {page==='permissions'&&permissions&&<MacAccess permissions={permissions}/>}
         {(page==='camera'||page==='phone')&&<LiveLesson phone={page==='phone'} result={result} accept={s=>{setResult(s);check(true)}}/>}
         {(page==='context'||page==='review'||page==='spelling'||page==='form'||page==='pins'||page==='preferences')&&<Lesson kind={page} onComplete={complete}/>}
-        {page==='context'&&<p className="tourTip">{window.platform?'Paste an invitation under Context and choose Use two times.':'You choose which messages SignFlow can use.'}</p>}
+        {page==='context'&&<p className="tourTip">{window.platform?'In the editor, open Resolve references and paste the invitation. Check the excerpt before sharing.':'You choose which messages SignFlow can use.'}</p>}
         {page==='spelling'&&<p className="tourTip">Save a spelling for this site or app in Spellings & preferences.</p>}
         {page==='review'&&<p className="tourTip">You can also edit or re-sign just one sentence.</p>}
         {page==='shortcut'&&<InsertExample shortcut={shortcut} done={done} complete={complete}/>}

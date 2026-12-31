@@ -13,4 +13,7 @@ if(window.ink){
 }else if(window.quickBar){
   document.documentElement.classList.add('barWindow')
   root.render(<QuickBar/>)
-}else root.render(<Workspace/>)
+}else {
+  document.body.classList.add('sfDesktop')
+  root.render(<Workspace/>)
+}

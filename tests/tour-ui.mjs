@@ -8,7 +8,7 @@ import {bundle} from '../scripts/bundle.mjs'
 
 const origin='https://tour.invalid'
 const calls='https://api.sign-speak.com/v1/realtime/calls'
-const css=['style','review','form','phone','lessons','tour'].map(name=>readFileSync('packages/ui/'+name+'.css','utf8')).join('\n')
+const css=['style','review','form','phone','lessons','tour','desktop'].map(name=>readFileSync('packages/ui/'+name+'.css','utf8')).join('\n')
 let script=Buffer.from(await bundle(true,origin))
 const chrome='C:/Program Files/Google/Chrome/Application/chrome.exe'
 mkdirSync('.work',{recursive:true})
@@ -339,7 +339,7 @@ try{
     }
   })
   await p.reload()
-  await text('Hi, I’m SignFlow.')
+  await text('Sign in ASL.')
   await fit()
   const noCredentials=async()=>{
     assert.equal(await p.locator('input[type=password]').count(),0)
@@ -539,7 +539,7 @@ try{
   const entered=()=>p.evaluate(()=>window.setupCalls)
   const openLive=p.getByRole('button',{name:'Live signing settings',exact:true})
   await profile('practice')
-  await text('Hi, I’m SignFlow.')
+  await text('Sign in ASL.')
   assert.equal(await p.locator('.setupPrompt').count(),0)
   await click('Skip tour')
   await closed()

@@ -1,0 +1,166 @@
+// Unmodified production renderer. Platform, camera, network, readings and actions are synthetic.
+import {chromium} from 'playwright'
+import assert from 'node:assert/strict'
+import {mkdirSync} from 'node:fs'
+const before=process.argv.includes('--before')
+const path=before?'.work/before/desktop':'dist/desktop'
+const out=process.env.SF_SCREENSHOTS||'.work/design'
+mkdirSync(out,{recursive:true})
+const origin='https://signflow.invalid/'
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||chromium.executablePath(),args:['--mute-audio']})
+const errors=[]
+async function fixture(scale=1){
+ const p=await browser.newPage({viewport:{width:464,height:748},deviceScaleFactor:scale,reducedMotion:'reduce',serviceWorkers:'block'})
+ p.setDefaultTimeout(5000)
+ p.on('pageerror',err=>errors.push(err.message))
+ await p.route('**/*',r=>{
+   const file=new URL(r.request().url()).pathname.slice(1)||'index.html'
+   if(r.request().url().startsWith(origin)&&['index.html','app.js','style.css','inter.woff2','framing.js'].includes(file))return r.fulfill({path:path+'/'+file})
+   errors.push('Unexpected request');return r.abort()
+ })
+ await p.addInitScript(()=>{
+   const query=new URLSearchParams(location.search)
+   const name=query.get('mac')?'macOS':'Windows'
+   const live=!query.has('practice')
+   const listen=()=>()=>{}
+   const flag=(v=true)=>async value=>v=value??v
+   let scope={scope:'off'}
+   window.edits=[]
+   window.fetch=async(url,opt)=>{
+     if(url==='app://signflow/api/local/status')return Response.json({remaining:null,expires:Date.now()+60000})
+     if(url==='app://signflow/api/session')return Response.json({secret:'fixture',lease:'lease',ice:[]})
+     if(url==='https://api.sign-speak.com/v1/realtime/calls')return new Response('mock-answer',{status:201,headers:{Location:url+'/test'}})
+     if(opt.method==='DELETE'||url==='app://signflow/api/session/release')return new Response(null,{status:204})
+     throw Error('Unexpected request')
+   }
+   navigator.mediaDevices.enumerateDevices=async()=>[{deviceId:'camera-a',kind:'videoinput',label:'Test camera'}]
+   navigator.mediaDevices.getUserMedia=async options=>{
+     if(options.audio!==false)throw Error('Audio requested')
+     if(window.deny)throw new DOMException('fixture','NotAllowedError')
+     window.device=options.video.deviceId?.exact
+     const c=document.createElement('canvas')
+     c.width=640;c.height=480
+     const s=window.stream=c.captureStream(10)
+     const g=c.getContext('2d')
+     const draw=()=>{
+       g.fillStyle='#dfdbff';g.fillRect(0,0,640,480)
+       g.fillStyle='#4c4684';g.beginPath();g.arc(320,165,74,0,7);g.fill()
+       g.beginPath();g.roundRect(172,264,296,274,106);g.fill()
+       g.fillStyle='#fff';g.textAlign='center';g.font='bold 26px sans-serif';g.save();g.translate(320,395);g.scale(-1,1);g.fillText('Simulated camera',0,0);g.restore()
+     }
+     draw()
+     const timer=setInterval(()=>s.active?draw():clearInterval(timer),100)
+     return s
+   }
+   // Use the standard capture path in this synthetic camera profile.
+   delete window.MediaStreamTrackProcessor
+   window.RTCPeerConnection=class{
+     iceGatheringState='complete'
+     constructor(){window.peer=this}
+     createDataChannel(){return this.channel={readyState:'open',send:()=>{},close:()=>{}}}
+     addTransceiver(){}
+     addTrack(){return {replaceTrack:async()=>{}}}
+     async createOffer(){return {type:'offer',sdp:'mock-offer'}}
+     async setLocalDescription(desc){this.localDescription=desc}
+     async setRemoteDescription(){this.channel.onopen();this.emit('session.admitted')}
+     emit(type,text){this.channel.onmessage({data:JSON.stringify({type,item_id:'one',text})})}
+     close(){}
+   }
+   if(query.has('bar')){
+     window.quickBar={name,localLive:true,ready:async()=>({autoStart:true,preview:'always',dismissSeconds:5,autoFrame:false}),
+       sounds:async()=>false,resize:async(w,h)=>{window.size=[w,h]},preview:async()=>true,onCancel:listen,onDestination:listen,
+       destination:async()=>'',onRepeat:listen,pending:async()=>true,close(){},editor(){}}
+   }else window.platform={name,localLive:live,version:'fixture',liveSetup:async()=>live?'shared':'practice',
+     currentShortcut:async()=>'Double Caps Lock',shortcut:async()=>true,diveStart:async()=>true,diveKey:async()=>true,
+     preview:flag(),autoSign:flag(),autoFrame:flag(),diveMascot:flag(),sounds:flag(false),dismissSeconds:async()=>5,
+     signingModel:async()=>'iris.5.view',context:async v=>({setting:scope=v||scope,base:'off',pins:[],displays:[]}),
+     target:async()=>'',reset(){},onTarget:listen,insert:async t=>{edits.push(t);return true}}
+ })
+ return p
+}
+const button=(p,name)=>p.getByRole('button',{name,exact:true})
+const click=(p,name)=>button(p,name).click()
+async function photo(p,file){
+ await p.mouse.move(1,1)
+ await p.evaluate(()=>document.fonts.ready)
+ await p.waitForTimeout(140)
+ await p.screenshot({path:out+'/'+file+'.png',animations:'disabled'})
+}
+async function fit(p){
+ assert(await p.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open],.tourBody,.editor,.cameraActions,.quickDetail')].every(el=>el.scrollWidth<=el.clientWidth+1)),'Overflow at '+p.viewportSize().width)
+}
+try{
+ const p=await fixture()
+ await p.goto(origin)
+ await button(p,'Skip tour').waitFor()
+ if(!before)await p.locator('.sfHello').waitFor()
+ await photo(p,'welcome')
+ await p.keyboard.press('Tab')
+ assert(await button(p,'Skip tour').evaluate(el=>el===document.activeElement)||await button(p,'Let’s start').evaluate(el=>el===document.activeElement))
+ await p.keyboard.press('Escape')
+ await p.reload()
+ await button(p,'Start signing').waitFor()
+ assert.equal(await p.locator('dialog[open]').count(),0)
+ await photo(p,'editor')
+ await click(p,'Settings & privacy')
+ await photo(p,'settings')
+ if(!before)await p.getByLabel('Editor camera').selectOption('camera-a')
+ await click(p,'Close settings')
+ await p.evaluate(()=>window.deny=true)
+ await click(p,'Preview camera')
+ await p.getByText(/Allow camera access|Preview unavailable/).waitFor()
+ await photo(p,'denied')
+ await p.evaluate(()=>window.deny=false)
+ await click(p,'Start signing')
+ await click(p,'Continue')
+ await button(p,'Finish').waitFor()
+ await p.waitForFunction(()=>window.peer?.channel?.onmessage)
+ await p.evaluate(()=>peer.emit('slr.transcript.delta','I can’t do Tuesday.'))
+ if(!before)assert.equal(await p.evaluate(()=>window.device),'camera-a')
+ await photo(p,'signing')
+ await p.waitForTimeout(700) // Recognition must sustain the earlier reading.
+ await click(p,'Finish')
+ assert(!await p.evaluate(()=>stream.active))
+ await p.evaluate(()=>peer.emit('slr.transcript.done','I can do Tuesday.'))
+ await button(p,'Use earlier').first().waitFor()
+ await photo(p,'review')
+ await button(p,'Use earlier').first().click()
+ await click(p,'Apply readings')
+ const draft=p.getByLabel('Your draft',{exact:true})
+ assert.match(await draft.inputValue(),/can’t/)
+ await draft.fill('A long editable draft. '.repeat(250))
+ for(const [width,height] of [[348,440],[464,748],[1024,760]]){
+   await p.setViewportSize({width,height});await fit(p)
+ }
+ assert.deepEqual(await p.evaluate(()=>edits),[])
+ await p.goto(origin+'?practice')
+ await button(p,'Use an example').waitFor()
+ assert.equal(await button(p,'Start signing').count(),0)
+ await click(p,'Use an example')
+ assert((await draft.inputValue()).includes('second one'))
+ await p.close()
+ for(const scale of [1,1.25,1.5,2]){
+   const bar=await fixture(scale)
+   await bar.setViewportSize({width:164,height:170})
+   await bar.goto(origin+'?bar&mac='+(scale===2?'yes':''))
+   await bar.locator('.quickLive').waitFor()
+   await bar.evaluate(()=>document.body.style.background=innerWidth&&devicePixelRatio===1?'#eeeefa':'#131323')
+   const pill=bar.locator('.quickPill'),preview=bar.locator('.quickPreview')
+   assert.equal((await pill.boundingBox()).width,(await preview.boundingBox()).width)
+   if(scale===1||scale===2)await photo(bar,'bar-'+scale)
+   await click(bar,'Hide camera preview')
+   await bar.locator('.quickPreviewNote').waitFor()
+   await bar.setViewportSize({width:164,height:86})
+   assert.equal(await bar.evaluate(()=>stream.active),true)
+   if(scale===1)await photo(bar,'hidden')
+   await bar.locator('.quickFinish').click()
+   await bar.evaluate(()=>peer.emit('slr.transcript.done','Thursday works for me.'))
+   await bar.getByText(scale===2?'Command + Option + Z':'Alt + Shift + Z',{exact:true}).waitFor()
+   await bar.setViewportSize({width:356,height:358})
+   await fit(bar)
+   if(scale===1||scale===2)await photo(bar,'recovery-'+scale)
+   await bar.close()
+ }
+ assert.deepEqual(errors,[])
+ console.log('Desktop bundle · synthetic camera, consent, denied access, review, long draft, practice, recovery and 1–2× overlays passed')
+}finally{await browser.close()}

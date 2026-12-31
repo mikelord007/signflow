@@ -1,7 +1,7 @@
 name: Private macOS checks
 on:
   push:
-    branches: [cloud/signflow-macos]
+    branches: [cloud/signflow-macos, cloud/signflow-ui-redesign]
   workflow_dispatch:
 permissions:
   contents: read
@@ -104,6 +104,13 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash tests/mac/run-app.sh
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: SignFlow-mac-evidence-${{ matrix.arch }}
+          path: release/mac-evidence-${{ matrix.arch }}/
+          if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v6
         with:
           name: SignFlow-mac-${{ matrix.arch }}

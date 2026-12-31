@@ -1,0 +1,132 @@
+/* Shipped only with the installed client, after the shared editor styles. */
+:root {
+  --sf-night:#242456; --sf-iris:#4944bd; --sf-mint:#94f2cb; --sf-peach:#ffad86;
+  --sf-paper:#f6f7fc; --sf-text:#1d203f; --sf-secondary:#525771; --sf-rule:#d8dbea;
+  --sf-step:8px; --sf-radius:16px; --sf-focus:#514cee; --sf-ease:cubic-bezier(.16,1,.3,1);
+  --sf-body:.875rem; --sf-small:.8125rem; --sf-label:1rem;
+}
+.sfDesktop,.sfDesktop .panel {
+  --ink:var(--sf-text);--line:var(--sf-rule);--green:var(--sf-iris);--soft:#e9eaff;--muted:var(--sf-secondary);
+  background:var(--sf-paper);color:var(--ink);font-size:var(--sf-body);accent-color:var(--sf-iris);
+  scrollbar-color:#a1a5c2 transparent
+}
+.sfDesktop .panel{max-width:860px;margin:auto;--gutter:20px}
+.sfDesktop ::selection{background:#d0cfff;color:#161632}
+.sfDesktop :is(button,input,select,textarea){font-size:inherit}
+.sfDesktop :is(p,small,button){font-size:var(--sf-small)}
+.sfDesktop button{min-height:34px;letter-spacing:-.01em;border-radius:10px}
+.sfDesktop :is(.link,.tourTop .tourExit,.brand,.brand svg){color:var(--sf-iris)}
+.sfDesktop button:hover:not(:disabled){background:#e6e7fa;color:#292876;border-color:#acaee0}
+.sfDesktop button.primary{background:var(--sf-iris);color:white}
+.sfDesktop button.primary:not(:disabled):hover{background:#39319f;color:white}
+.sfDesktop button:disabled{opacity:1;color:#747894;background:#ebeef7}
+.sfDesktop .icon:disabled{background:transparent;color:#a4a8bf}
+.sfDesktop :is(input,textarea){caret-color:var(--sf-iris)}
+.sfDesktop :focus-visible,.barWindow :focus-visible{outline:3px solid var(--sf-focus);outline-offset:2px}
+.sfDesktop .panelHeader{padding:16px var(--gutter) 12px}
+.sfDesktop .brand{color:var(--ink);font-weight:760;gap:7px;letter-spacing:-.035em;font-size:1.32rem}
+.sfDesktop .panelHeader .icon{background:white;border:1px solid var(--line);color:var(--ink)}
+.sfDesktop .panel .tabs{margin:0 var(--gutter);background:none;border-bottom:1px solid var(--line);padding:0;gap:6px;border-radius:0}
+.sfDesktop .tabs button{min-height:43px;color:var(--muted);padding:8px 2px;gap:6px;border-radius:0;border-bottom:3px solid transparent}
+.sfDesktop .tabs button[aria-pressed=true]{color:var(--sf-iris);background:transparent;border-color:currentColor;box-shadow:none}
+.sfDesktop .tabs button svg{width:16px}
+.sfDesktop .panel .columns .editor{padding:16px var(--gutter) 24px;gap:12px}
+.sfDesktop .quickHint{color:var(--muted);font-size:var(--sf-small)}
+.sfDesktop .quickHint kbd{border-color:#c6cadf;color:#353758}
+.sfDesktop .panel .editor .capture{background:var(--sf-night);color:white;padding:16px;border-radius:var(--sf-radius)}
+.sfDesktop .editor .capture :is(p,small,label){color:#e2e4ff}
+.sfDesktop .editor .cameraState{background:var(--sf-night);border-radius:12px}
+.sfDesktop .editor .cameraState button,.sfDesktop .editor .capture .cameraConsent button{color:white;background:#424377;border-color:#7074a6;min-height:40px}
+.sfDesktop .editor .capture button:is(.primary,.link){color:#162547;background:var(--sf-mint);border-color:transparent;font-weight:680}
+.sfDesktop .editor .capture button:hover:not(:disabled){color:#19193e;background:white}
+.sfDesktop .editor .capture button:disabled{color:#d4d5ea;background:#40416a}
+.sfDesktop .editor .capture :focus-visible,.barWindow :focus-visible{outline-color:var(--sf-peach)}
+.sfDesktop .editor .capture .cameraOptions{padding-top:10px;border-top:1px solid #656590}
+.sfDesktop .editor .capture .latest{background:#323365;color:#e2e4ff;padding:8px 12px;border-radius:8px;font-weight:480;font-style:italic;max-height:6.5em;overflow:auto}
+.sfDesktop .editor .frame{margin:0 auto 14px;outline:none;max-width:min(100%,43vh);background:#171739}
+.sfDesktop .frame video{object-fit:contain;max-height:34vh}
+.sfDesktop .editor .cameraActions{margin-top:14px;flex-wrap:wrap}
+.sfDesktop .editor .cameraActions button{padding:9px;min-height:42px}
+.sfStatus{display:flex;gap:14px;align-items:center}
+.sfDesktop .sfStatus [role=status]{color:white}
+.sfStatus strong,.sfStatus span{display:block}
+.sfStatus strong{font-size:1.25rem;font-weight:650;letter-spacing:-.028em;line-height:1.3}
+.sfStatus strong+span{margin-top:2px;color:#d6d8f8;font-weight:460;font-size:var(--sf-small)}
+.sfStatus .signMark{display:grid;position:relative;flex:none;place-items:center;width:48px;height:48px;color:#c9ceff}
+.sfStatus .signMark svg{grid-area:1/1;width:100%;height:100%;stroke-width:1.4}
+.sfStatus .signMark svg+svg{width:50%;height:50%;stroke-width:2;color:white}
+.sfStatus[data-state=sign] :is(.signMark,strong){color:var(--sf-mint)}
+.sfStatus[data-state=error] :is(.signMark,strong){color:var(--sf-peach)}
+.sfDesktop .draftTitle{margin:4px 0 -6px}
+.sfDesktop .draftTitle strong{display:flex;align-items:center;gap:8px;font-size:var(--sf-label)}
+.sfDesktop .draftTitle strong svg{color:var(--sf-iris)}
+.sfDesktop .editor .editbox{border-radius:13px;box-shadow:none;border:1px solid #c1c6db;padding:14px}
+.sfDesktop .editor .editbox:focus-within{border-color:var(--sf-iris);outline:2px solid #bdbdfa}
+.sfDesktop .editbox textarea{min-height:clamp(104px,15dvh,240px);font-size:1rem;resize:vertical}
+.sfDesktop .editbox textarea::placeholder{color:#666b85}
+.sfDesktop .actions{margin:0 0 5px}
+.sfDesktop .actions button.primary:disabled{background:#e5e7f3;color:#5b5e78}
+.sfDesktop .panel .editor>details{border:0;border-top:1px solid var(--line);padding:0;margin:0}
+.sfDesktop .editor>details+details{margin-top:-12px!important}
+.sfDesktop .panel .editor>details>summary{color:#353959;display:flex;align-items:center;gap:10px;min-height:44px;font-size:var(--sf-body);font-weight:540}
+.sfDesktop .editor>details>summary svg{width:17px;color:var(--sf-iris)}
+.sfDesktop .editor>details>summary:after{content:"";margin:0 5px 0 auto;width:6px;height:6px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}
+.sfDesktop .editor>details[open]>summary:after{transform:rotate(225deg)}
+.sfDesktop .editor>details[open]{padding-bottom:14px}
+.sfDesktop :is(.screenOptions,.textLookup,.writing) :is(input:not([type=checkbox]),textarea,select){max-width:100%;border:1px solid #a2a8c6;border-radius:8px;background:white}
+.sfDesktop :is(.readings,.agreement,.questionDecision,.notice,.hint,.cameraConsent,.practiceReview){border-radius:12px}
+.sfDesktop :is(.readings,.questionDecision,.notice,.hint,.takeReport){background:#eceeff;color:var(--ink);border-color:#c3c8ea}
+.sfDesktop .readings button[aria-pressed=true]{background:var(--sf-iris);color:white}
+.sfDesktop :is(.setupPrompt,.notice,.hint,.readings) p{color:#383b63}
+.sfDesktop .settingsSheet{width:min(560px,calc(100vw - 24px));border-radius:18px;background:#fff;box-shadow:0 12px 36px #14143940;padding:0 20px 18px;overflow-wrap:anywhere}
+.sfDesktop .settingsSheet::backdrop{background:#15163477}
+.sfDesktop .settingsSheet>.sectionTitle{position:sticky;top:0;background:white;z-index:4;padding:14px 0;border-bottom:1px solid var(--line)}
+.sfDesktop .settingsSheet h3{color:#343179;font-size:var(--sf-label);scroll-margin-top:72px}
+.sfDesktop .settingsSheet h3:not(:first-child){margin-top:20px;padding-top:15px;border-top:1px solid var(--line)}
+.sfDesktop .settingsSheet :is(input,select){accent-color:var(--sf-iris);min-height:20px}
+.sfDesktop .settingsSheet :is(.autoChoice,.dismissChoice,.signingModel,.cameraChoice){font-size:var(--sf-body);margin-top:10px;font-weight:540}
+.sfDesktop .settingsSheet .autoChoice input{flex:none;width:18px;height:18px;margin:1px 0 0}
+.sfDesktop .settingsSheet :is(select,.cameraChoice select){border:1px solid #a4a9c5;min-height:36px;font-size:var(--sf-small);padding:6px;border-radius:8px;background:white}
+.sfDesktop .cameraChoice{display:grid;gap:6px}
+.sfDesktop .sfJumps{display:flex;flex-wrap:wrap;gap:0 14px;padding-top:10px}
+.sfDesktop .settingsSheet .sfJumps button{min-height:30px;padding:2px 0}
+.sfDesktop .tour{width:min(580px,100vw);height:min(790px,100dvh);max-height:100dvh;background:white;border:0;border-radius:18px;box-shadow:none}
+.sfDesktop .tour::backdrop{background:var(--sf-paper);backdrop-filter:none}
+.sfDesktop .tour :is(.tourTop,.tourFoot){padding:16px 24px}
+.sfDesktop .tourBody{padding:6px 24px 20px}
+.sfDesktop .tour .sfHello{display:block;width:100%;height:auto}
+.sfDesktop .tour h2{font:720 1.85rem/1.15 Inter,sans-serif;letter-spacing:-.035em;margin:20px 0 8px}
+.sfDesktop .tour .tourIntro{font-size:.94rem;color:var(--muted);margin-bottom:16px}
+.sfDesktop .sfWelcome{display:grid;gap:12px}
+.sfDesktop .sfWelcome>div{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:var(--sf-small)}
+.sfDesktop .sfWelcome b{color:var(--ink);display:block;font-size:var(--sf-body);font-weight:640}
+.sfDesktop .sfWelcome svg{color:var(--sf-iris);background:#edeeff;padding:10px;width:40px;height:40px;border-radius:12px}
+.sfDesktop .tour .tourTip{color:#545a74;line-height:1.55;margin-top:18px}
+.sfDesktop .tourFoot .primary{border-radius:12px;padding:11px 20px;min-height:44px;font-size:.94rem}
+.sfDesktop .tourProgress i.lit{background:var(--sf-iris)}
+.sfDesktop .practicePill>span{color:white;display:flex;align-items:center;gap:4px;font-size:12px}
+@media(max-width:580px){.sfDesktop .tour{border-radius:0}}
+@media(max-width:410px){
+  .sfDesktop .panel{--gutter:14px}
+  .sfDesktop .tabs button{font-size:.78rem}
+  .sfDesktop .tabs button svg{display:none}
+  .sfDesktop .tour :is(.tourTop,.tourFoot,.tourBody){padding-inline:16px}
+  .sfDesktop .editor .cameraActions button[aria-label="Preview camera"]{font-size:0;width:42px;gap:0}
+}
+@media(min-width:720px){
+  .sfDesktop .panel{--gutter:36px}
+  .sfDesktop .editor .localCamera:has(.frame){display:grid;grid-template-columns:1fr 1.1fr;align-items:center;gap:20px}
+  .sfDesktop .editor .localCamera .frame{margin:auto}
+}
+@media(prefers-reduced-motion:reduce){
+  .sfDesktop *,.sfDesktop *::before,.sfDesktop *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+@media(forced-colors:active){
+  .sfDesktop :is(button,select,.capture,.editbox),.barWindow .quickBar{border:1px solid ButtonText}
+  .sfDesktop .tabs button[aria-pressed=true]{border-bottom:3px solid Highlight}
+  .sfDesktop .signMark svg{stroke:CanvasText}
+}
+.sfDesktop #tourTitle:focus{outline:none}
+.sfDesktop .settingsSheet .sfJumps button{padding-inline:0}
+.sfDesktop .editor>details+details{margin-top:-12px}
+.sfDesktop .panel .tabs button:not([aria-pressed=true]){color:var(--muted)}

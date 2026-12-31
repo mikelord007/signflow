@@ -1,16 +1,14 @@
-// Actual desktop renderer with an isolated macOS bridge. No camera or services.
+// Run after npm run build. Use the shipping renderer with an isolated macOS bridge.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {chromium} from 'playwright'
-import {bundle} from '../scripts/bundle.mjs'
 
 const origin='https://mac-ui.invalid'
-const code=Buffer.from(await bundle(false,origin))
-const css=['style','form','review','tour','lessons','quick-bar','mascot'].map(name=>
-  readFileSync('packages/ui/'+name+'.css','utf8')).join('\n')
+const code=readFileSync('dist/desktop/app.js')
+const css=readFileSync('dist/desktop/style.css','utf8')
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||chromium.executablePath()})
 try{
-  const page=await browser.newPage({viewport:{width:348,height:540},reducedMotion:'reduce',serviceWorkers:'block'})
+  const page=await browser.newPage({viewport:{width:348,height:540},deviceScaleFactor:2,reducedMotion:'reduce',serviceWorkers:'block'})
   page.setDefaultTimeout(4000)
   const errors=[]
   page.on('pageerror',err=>errors.push(err.message))
@@ -25,7 +23,11 @@ try{
   })
   await page.addInitScript(()=>{
     const calls=window.calls=[]
-    navigator.mediaDevices.getUserMedia=async()=>{calls.push('camera opened');throw Error()}
+    navigator.mediaDevices.enumerateDevices=async()=>[{kind:'videoinput',deviceId:'fixture',label:'Test camera'}]
+    navigator.mediaDevices.getUserMedia=async({audio,video})=>{
+      calls.push(['camera',audio,video.deviceId?.exact])
+      throw new DOMException('fixture denial','NotAllowedError')
+    }
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>calls.push(['copy',s])}})
     window.fetch=async url=>{
       if(url==='app://signflow/api/local/status')return Response.json({remaining:null,expires:Date.now()+60000})
@@ -41,7 +43,7 @@ try{
       const listen=()=>()=>{}
       window.quickBar={name,localLive:true,onCancel:listen,onDestination:listen,onRepeat:listen,
         ready:async()=>location.hash==='#compact'?new Promise(()=>{}):({autoStart:true,dive:'command',typed:true}),resize:async()=>{},sounds:async()=>false,
-        divePlan:async()=>({id:'check',review:true,labels:['Click Close'],click:true,confirmKey:true}),
+        divePlan:async()=>({id:'check',review:true,labels:['Click Settings'],click:true,confirmKey:true}),
         diveRun:async()=>calls.push('unexpected click')}
       return
     }
@@ -83,6 +85,10 @@ try{
     assert.doesNotMatch(await page.locator('body').innerText(),/Ctrl|Alt \+|Windows|API key|private fixture error/)
   }
   await page.goto(origin)
+  assert.equal(await page.evaluate(()=>devicePixelRatio),2)
+  await fit()
+  await page.locator('.sfDesktop').waitFor({state:'attached'})
+  await dialog.getByText('Sign in ASL.',{exact:true}).waitFor()
   await click('Let’s start')
   await page.getByText('Set up your Mac.').waitFor()
   await button('Allow camera').waitFor()
@@ -111,11 +117,26 @@ try{
   await click('Continue')
   await click('Open editor')
   assert.deepEqual(await calls(),actions)
+  const granted=await page.evaluate(()=>window.access)
+  await page.reload()
+  await page.evaluate(saved=>Object.assign(window.access,saved),granted)
+  await page.locator('.sfDesktop .sfStatus').first().waitFor()
+  assert.equal(await dialog.count(),0,'Returning users should see the editor')
+  for(const [width,height] of [[348,440],[464,780],[900,860]]){
+    await page.setViewportSize({width,height})
+    await page.evaluate(()=>document.fonts.ready)
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
+      'Editor overflowed at '+width+' px and 2x device scale')
+  }
+  await page.setViewportSize({width:348,height:540})
   await click('Settings & privacy')
   await dialog.getByText('macOS permissions').waitFor()
   await fit()
   await desktopOnly()
   assert.match(await dialog.innerText(),/Command \+ Option \+ Z/)
+  await dialog.getByRole('button',{name:'Camera',exact:true}).press('Enter')
+  assert(await dialog.locator('#setting0').evaluate(el=>document.activeElement===el))
+  await dialog.getByLabel('Editor camera').selectOption('fixture')
   const mascot=dialog.getByRole('checkbox',{name:'Show the floating Flow Dive mascot'})
   await mascot.uncheck()
   assert.equal(await page.evaluate(()=>platform.diveMascot()),false)
@@ -132,6 +153,10 @@ try{
   await dialog.getByText('Saved.').waitFor()
   await click('Close settings')
   assert.equal(await page.locator('.quickHint kbd').innerText(),'Command+Option+K')
+  await button('Preview camera').press('Enter')
+  await page.locator('.sfStatus').getByText(/System Settings.*Privacy & Security.*Camera/).waitFor()
+  await desktopOnly()
+  assert.deepEqual(await calls(),[['camera',false,'fixture']])
   await click('Flow Dive')
   await dialog.getByText('Control + Option + Space').waitFor()
   await click('Sign a command')
@@ -149,7 +174,7 @@ try{
   await click('Support form')
   await page.getByText('No text box selected').waitFor()
   await desktopOnly()
-  assert.deepEqual(await calls(),[...actions,['dive','command'],['copy',text],['insert',text]])
+  assert.deepEqual(await calls(),[['camera',false,'fixture'],['dive','command'],['copy',text],['insert',text]])
   await page.goto(origin+'/#practice')
   await page.reload()
   await button('Live signing settings').waitFor()
@@ -158,7 +183,7 @@ try{
   assert.deepEqual(await calls(),[])
   await page.goto(origin+'/#bar')
   await page.reload()
-  await page.getByLabel('Flow Dive instruction').fill('Click Close')
+  await page.getByLabel('Flow Dive instruction').fill('Click Settings')
   await click('Send')
   await page.getByText(/Control \+ Option \+ Enter/).waitFor()
   await desktopOnly()

@@ -1,3 +1,4 @@
+import {Monitor} from 'lucide-react'
 import {useEffect,useRef,useState} from 'react'
 import type {Evidence} from '../core/draft'
 import {resolveContext} from '../core/resolver'
@@ -30,7 +31,7 @@ export function ScreenSettings({app,clear}:{app:Platform,clear:()=>void}){
   const current=config?.setting
   const change=(setting:Setting)=>save({...setting,once:config?.once??true})
   return <details className="screenOptions">
-    <summary>Screen context · {current?labels[current.scope]:'Off'}{config?.once?' · next take':''}</summary>
+    <summary>{window.platform&&<Monitor/>}Screen context · {current?labels[current.scope]:'Off'}{config?.once?' · next take':''}</summary>
     <p>Choose what to read locally when you use the shortcut. You’ll review the text before sharing anything with OpenAI.</p>
     {app.name==='macOS'&&<p>To read text from other apps, allow Accessibility in Settings &amp; privacy. Display and local OCR also need Screen Recording.</p>}
     <label>Shortcut source <select value={current?.scope||'off'} disabled={!config}

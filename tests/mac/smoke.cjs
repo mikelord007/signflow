@@ -123,6 +123,16 @@ const bars=[]
 let panel,mascot
 const run=(win,js)=>win.webContents.executeJavaScript(js)
 const editor=js=>run(panel,js)
+// Save only our own disposable windows. The camera is Chromium's synthetic
+// source, the peer and all requests are local, and the installer is untouched.
+async function capture(win,name){
+  await run(win,'document.fonts.ready.then(()=>true)')
+  await wait(250)
+  assert(win.isVisible())
+  const image=await win.webContents.capturePage()
+  assert(!image.isEmpty())
+  writeFileSync(join(profile,'fixture-'+name+'.png'),image.toPNG())
+}
 app.whenReady().then(async()=>{
   const panelSession=session.fromPartition('persist:signflow',{cache:false})
   const barSession=session.fromPartition('signflow-bar',{cache:false})
@@ -138,6 +148,12 @@ app.whenReady().then(async()=>{
     if(ses===barSession)win.once('ready-to-show',()=>bars.push(win))
   })
   await until('editor',()=>panel?.isVisible()&&editor("!!document.querySelector('.tourExit')"))
+  assert.equal(await editor('platform.version'),app.getVersion())
+  assert(await editor("!!document.querySelector('.sfDesktop')&&document.querySelector('#tourTitle')?.textContent.includes('Sign in ASL')"))
+  assert.equal(await editor('platform.preview()'),true)
+  assert.equal(await editor('platform.signingModel()'),'iris.5.view')
+  assert.equal(await editor('platform.dismissSeconds()'),5)
+  await capture(panel,'first')
   const prefs=panel.webContents.getLastWebPreferences()
   assert(prefs.sandbox&&prefs.contextIsolation&&!prefs.nodeIntegration)
   assert(await editor("platform.name==='macOS'&&platform.localLive&&!window.require&&!window.quickBar"))
@@ -149,9 +165,13 @@ app.whenReady().then(async()=>{
   assert.equal(typeof permissions.screen,'string')
   await editor("document.querySelector('.tourExit').click()")
   await until('settings button',()=>editor('!!document.querySelector("button[aria-label=\'Settings & privacy\']")'))
+  await until('desktop status',()=>editor("!!document.querySelector('.sfDesktop .sfStatus')"))
+  await capture(panel,'editor')
+  panelSession.flushStorageData()
   await editor('document.querySelector("button[aria-label=\'Settings & privacy\']").click()')
   await until('settings',()=>editor("document.querySelector('.settingsSheet[open] .macAccess')?.innerText.includes('Screen Recording')"))
   assert(await editor("!!document.querySelector('.openDive')&&!document.querySelector('input[type=password]')"))
+  await capture(panel,'settings')
   assert.equal(await editor("platform.signingModel('iris.5.gaze')"),'iris.5.gaze')
   assert.equal(await editor('platform.dismissSeconds(0)'),0)
   assert.equal(await editor('platform.sounds(false)'),false)
@@ -167,6 +187,7 @@ app.whenReady().then(async()=>{
   await until('floating mascot',()=>mascot?.isVisible()&&run(mascot,
     "!!document.querySelector('.mascotOrb')&&!!window.mascot&&!window.platform&&!window.quickBar&&!window.require"))
   assert(!mascot.isFocused())
+  await capture(mascot,'pip')
   assert.equal(await editor('platform.diveMascot(false)'),false)
   await until('hide mascot',()=>!mascot.isVisible())
   assert.equal(await editor('platform.diveMascot(true)'),true)
@@ -182,10 +203,21 @@ app.whenReady().then(async()=>{
     "fixture.frames>0&&fixture.starts===1&&document.querySelector('.quickBar')?.dataset.phase==='signing'"))
   assert(!panel.isVisible()&&!bar.isFocused())
   assert(await quick("fixture.calls===1&&fixture.tracks.length===1&&fixture.tracks[0].readyState==='live'&&!!document.querySelector('.quickPreview video')"))
+  await capture(bar,'signing')
+  const before=bar.getBounds()
+  await quick("document.querySelector('.quickHide').click()")
+  await until('hide preview while recording',async()=>bar.getBounds().height<before.height&&
+    await quick("!document.querySelector('.quickPreview')&&!!document.querySelector('.quickPreviewNote')"))
+  await capture(bar,'preview-hidden')
+  const after=bar.getBounds()
+  assert(Math.abs(before.y+before.height-after.y-after.height)<=1,'The bottom edge moved while hiding preview')
+  assert(await quick("fixture.tracks[0].readyState==='live'"))
+  assert.equal(await editor('platform.preview()'),false)
   press('Command+Shift+Space')
   await until('review without target',()=>quick(
     "document.querySelector('[aria-label=Translation]')?.value==='Hello Mac'&&document.body.innerText.includes('Command + Option + Z')"))
   assert(await quick("fixture.unexpected===0&&fixture.stops===1&&fixture.deletes===1&&fixture.tracks[0].readyState==='ended'"))
+  await capture(bar,'recovery')
   assert(globalShortcut.isRegistered('Command+Alt+Z'))
   const expected=['/desktop/session','/desktop/session/release']
   if(permissions.accessibility){
@@ -210,6 +242,7 @@ app.whenReady().then(async()=>{
       press('Command+Shift+Space')
       await until('repeat camera with native target',()=>next.isVisible()&&run(next,
         "fixture.frames>0&&fixture.starts===1&&document.querySelector('.quickBar')?.dataset.phase==='signing'"))
+      assert(await run(next,"!document.querySelector('.quickPreview,.quickPreviewNote')"))
       active()
       press('Command+Shift+Space')
       await until('direct insertion at Finish',()=>observed==='READY\nRECOVERED\nINSERTED\n'&&next.isDestroyed())
@@ -245,6 +278,7 @@ app.whenReady().then(async()=>{
   await run(typed,"document.querySelector('.diveReview button[type=submit]').click()")
   await until('search review',()=>run(typed,"document.querySelector('.diveReview li')?.textContent.includes('ASL')"))
   assert(await run(typed,'fixture.tracks.length===0&&fixture.calls===0&&fixture.unexpected===0'))
+  await capture(typed,'proposal')
   await run(typed,"document.querySelector('.quickCancel').click()")
   await until('close typed review',()=>typed.isDestroyed())
   assert.deepEqual(requests,[...expected,'/desktop/dive'])

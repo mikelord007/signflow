@@ -1,3 +1,4 @@
+import {cameraConstraints} from './camera-choice.ts'
 import type {Crop} from './framing.ts'
 import {quickCapture} from './quick-capture.ts'
 
@@ -13,6 +14,7 @@ const errors:Record<string,string>={
   waiting_timeout:'Signing took too long to load. Try again later.',session_expired:'Your session expired. Start signing again.',
   worker_error:'Translation was interrupted. Try again.',hung_up:'Your session ended. Start signing again.',
   rate_limited:'Too many attempts. Try again later.',NotAllowedError:'Camera access denied. Check camera permissions.',
+  OverconstrainedError:'Camera unavailable. Choose another editor camera in Settings.',
   NotFoundError:'No camera found. Connect a camera and try again.',NotReadableError:'Camera unavailable. Close other camera apps and try again.',
   TimeoutError:'Connection timed out. Try again in a moment.',AbortError:'Signing canceled.'
 }
@@ -37,7 +39,7 @@ type Hooks={
   final:(text:string,item:string,segments?:Segment[],turns?:Turn[],notice?:string)=>void,
   failed:(message:string)=>void, continuation?:(available:boolean)=>void, nextTurn?:(stream:MediaStream)=>void
 }
-const cameraOptions={audio:false,video:{width:640,height:480,frameRate:30}}
+const cameraOptions=()=>cameraConstraints({width:640,height:480,frameRate:30})
 // An initial offer needs a usable relay on each transport. With BUNDLE the
 // first listed mid carries the shared transport, even when video comes later.
 function relayReady(sdp:string){
@@ -265,7 +267,7 @@ export class Live {
     this.hooks.status('Reopening camera for the second turn')
     this.timeout(Math.min(18000,this.deadline-performance.now()),()=>this.fail('No time left for another turn.'))
     try{
-      const stream=await navigator.mediaDevices.getUserMedia(cameraOptions)
+      const stream=await navigator.mediaDevices.getUserMedia(cameraOptions())
       if(this.closed()){stream.getTracks().forEach(t=>t.stop());return}
       const track=this.attach(stream)
       await this.sender!.replaceTrack(track)
@@ -400,7 +402,7 @@ export class Live {
       const desktop=origin==='app://signflow'
       const frame=autoFrame&&desktop&&parallelSession
       const camera=preview??navigator.mediaDevices.getUserMedia(frame?
-        {audio:false,video:{width:{ideal:960},height:{ideal:720},frameRate:{ideal:30}}}:cameraOptions)
+        {audio:false,video:{width:{ideal:960},height:{ideal:720},frameRate:{ideal:30}}}:cameraOptions())
       // Only the visible, enabled Windows shortcut opts in after its budget
       // check. Even a failed camera can use one take. The editor, phone and
       // browser still wait for the camera before reserving anything.

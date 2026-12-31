@@ -323,22 +323,33 @@ input[type=checkbox]{accent-color:var(--green);height:18px;width:18px}
 /* Flow Dive shares the editor's dialog and leaves the draft mounted. */
 .panel .tabs .openDive{color:var(--green);font-weight:650}
 .panel .tabs .openDive:hover{background:#fff}
-.diveSheet{font-size:14px}
-.diveSheet h2{display:flex;align-items:center;gap:8px}
-.diveSheet h2 .pip{width:36px;height:36px}
-.diveSheet p{margin:12px 0;line-height:1.5}
-.diveSheet .diveChoices{display:flex;gap:6px;margin-top:18px}
-.diveChoices button{flex:1;min-width:0;font-size:14px;padding:10px 4px;gap:5px}
-.diveChoices button[aria-pressed=true]{background:var(--soft);border-color:var(--green);color:var(--green)}
-.diveExamples{margin-top:10px;border-radius:14px;padding:15px;background:#f0f4ef}
-.diveExamples :is(h3,label){font-size:13px;font-weight:650;color:var(--green)}
-.diveExamples p{margin:8px 0 0;font-size:14px}
-.diveExamples select{display:block;font:inherit;color:var(--ink);width:100%;padding:8px;border-radius:8px;margin:6px 0;background:white;border:1px solid var(--line)}
-.diveSheet .primary{width:100%;min-height:44px}
-.diveSheet .diveKey,.diveSheet small{display:block;text-align:center;color:var(--muted);font-size:12px}
-.diveSheet kbd{font:inherit;color:var(--ink);font-weight:600}
-.diveSheet small{border-top:1px solid var(--line);padding-top:12px;margin-top:14px}
-.diveSheet [role=alert]{color:#8e3520}
+.diveSheet{font-size:var(--sf-body,.875rem);scroll-padding-top:76px}
+.diveSheet h2{display:flex;align-items:center;gap:10px}
+.diveSheet h2 .pip{width:40px;height:40px}
+.diveSheet p{line-height:1.5}
+.diveSheet .diveIntro{margin:14px 0 10px;font-size:var(--sf-body,.875rem);color:var(--ink)}
+.diveSheet .diveChoices{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.diveSheet .diveChoices button{flex:1 1 110px;min-width:0;font-size:var(--sf-body,.875rem);padding:10px 4px;gap:5px}
+.diveSheet .diveChoices button[aria-pressed=true]{background:var(--soft);border-color:var(--green);color:var(--green);font-weight:720}
+.diveTask{background:var(--sf-night,#242456);color:white;border-radius:var(--sf-radius,16px);padding:16px;display:grid;gap:12px}
+.diveSheet .diveTask p{font-size:var(--sf-body,.875rem);color:#fff}
+.diveTask label{display:grid;gap:6px;font-weight:600;min-width:0}
+.diveSheet .diveTask label select{width:100%;min-width:0;color:var(--ink);background:white;padding:8px;border-radius:8px}
+.diveSheet .diveTask button.primary{background:var(--sf-mint,#94f2cb);color:var(--sf-night,#242456);min-height:44px;font-size:var(--sf-body,.875rem)}
+.diveSheet .diveTask button.primary:hover:not(:disabled){background:white;color:var(--sf-night,#242456)}
+.diveSheet .diveTask :focus-visible{outline-color:var(--sf-peach,#ffad86)}
+.diveSheet .diveTask .diveKey{font-size:var(--sf-small,.8125rem);color:#e5e6ff;text-align:center}
+.diveSheet .diveTask [role=alert]{color:#ffcdba}
+.diveSheet kbd{font:inherit;font-weight:670}
+.diveSheet .diveExamples{margin:16px 0 10px}
+.diveSheet .diveExamples p{margin-top:5px;font-size:var(--sf-body,.875rem);color:var(--ink)}
+.diveSheet details{margin-top:12px;line-height:1.5}
+.diveSheet details summary{color:var(--green);padding-block:8px;font-weight:620}
+.diveSheet details p{margin-top:5px}
+.diveSheet small{border-top:1px solid var(--line);padding-top:12px;color:var(--muted);line-height:1.55}
+@media(forced-colors:active){
+  .diveSheet .diveChoices button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-4px}
+}
 @media(max-width:360px){.panel .tabs:has(.openDive){margin-inline:10px}.panel .tabs:has(.openDive) button{font-size:12px;padding:9px 2px}}
 
 .draftGuard{overflow-wrap:anywhere;min-width:0}

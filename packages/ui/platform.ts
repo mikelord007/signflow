@@ -2,7 +2,8 @@ import type {ScreenBridge,TextBridge,Scope,SourceReview} from './screen-context'
 export type InkScene={kind:'draw',subject:string,strokes:number[][][]} |
   {kind:'mark'|'click',control:string,style:'circle'|'arrow',rect:{x:number,y:number,width:number,height:number}}
 export type MascotStatus={text:string,state:'idle'|'waiting'|'signing'|'working'|'done'|'error'|'review',
-  side:'left'|'right',offsetY?:number}
+  side:'left'|'right',offsetY?:number,
+  stage?:'idle'|'waiting'|'signing'|'working'|'done'|'error'|'review'|'typing'|'thinking'|'response'|'proposal'|'confirmation'|'executing'|'canceled'}
 type MascotBridge={
   ready:()=>Promise<MascotStatus>
   onUpdate:(fn:(value:MascotStatus)=>void)=>()=>void

@@ -1,5 +1,5 @@
 // Verify a non-solid, zlib NSIS installer without launching or extracting it.
-import {closeSync,createReadStream,fstatSync,openSync,readSync} from 'node:fs'
+import {closeSync,createReadStream,fstatSync,openSync,readFileSync,readSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {basename,join,relative} from 'node:path'
 import {crc32,createInflateRaw} from 'node:zlib'
@@ -97,6 +97,19 @@ const contents=await archiveContents()
 for(const [i,stage] of stages.entries()){
   const arch=arches[i]
   const files=auditPayload(stage,expectedOrigin)
+  if(stages.length===3){
+    // The renderer shipped on every architecture must be exactly the
+    // production output. Checking only the installer against staging would
+    // miss a stale build copied to both.
+    const root=join(stage,'resources/app')
+    const read=name=>readFileSync(join(root,name))
+    for(const name of ['app.js','style.css','index.html','framing.js','inter.woff2']){
+      assert(read(name).equals(readFileSync(new URL('../dist/desktop/'+name,import.meta.url))),'Renderer mismatch: '+arch+' '+name)
+    }
+    assert(read('app.js').includes('sfStatus')&&read('style.css').includes('.sfDesktop'),
+      'Expected the Status at a Glance renderer')
+    assert.equal(JSON.parse(read('package.json')).version,JSON.parse(readFileSync(new URL('../package.json',import.meta.url))).version)
+  }
   const required=new Set(['SignFlow.exe','ffmpeg.dll','libEGL.dll','libGLESv2.dll',
     'd3dcompiler_47.dll','vk_swiftshader.dll','vulkan-1.dll','resources/service/node.exe'])
   for(const file of files){

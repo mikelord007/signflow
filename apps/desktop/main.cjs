@@ -244,7 +244,7 @@ function disposeBar(item,editor=false) {
   item.planning?.abort()
   disarm(item)
   bar=undefined
-  if(item.dive)mascot?.say('','idle')
+  if(item.dive)mascot?.settle(!item.diveRan&&!item.reply&&!item.diveComplete,item.dismissSeconds)
   releaseEscape()
   clearTimeout(item.timeout)
   if (!editor||item.recovery) reset()
@@ -342,13 +342,17 @@ function divePhase(event,phase){
   // Use fixed status captions, validated model answers and tool labels.
   // Avoid forwarding the raw transcript or an approved search query.
   switch(phase){
-    case 'typing':if(bar.typed)mascot?.say('Type a request in the bar.','waiting');break
+    case 'typing':if(bar.typed)mascot?.say('Type a request in the Flowbar.','waiting','typing');break
     case 'signing':mascot?.say('Sign now. Click me when you’re done.','signing');break
     case 'finishing':if(!bar.typed&&!bar.planning)mascot?.say('Translating your signs…','working');break
-    case 'inserting':mascot?.say('Opening…','working');break
-    case 'review':mascot?.say(bar.reply||'Check the signing bar before I continue.','review');break
+    case 'inserting':mascot?.say('Working…','working','executing');break
+    case 'review':
+      // A reply already has its own answer or error caption. Do not replace it
+      // with an approval prompt when the bar expands to show the same text.
+      if(!bar.reply&&!bar.plan?.action.review)mascot?.say('Check the Flowbar before I continue.','review','proposal')
+      break
     case 'error':mascot?.say(bar.reply||'I couldn’t finish. See the signing bar.','error');break
-    case 'done':if(bar.diveComplete)mascot?.say(bar.caption||(mac?'Opened on your Mac.':'Sent to Windows.'),'done');break
+    case 'done':if(bar.diveComplete&&bar.caption)mascot?.say(bar.caption,'done');break
   }
 }
 const diveKey='Ctrl+Alt+Space'
@@ -403,7 +407,7 @@ async function divePlan(item,text){
   const task=item.planning=new AbortController()
   const context=item.dive==='command'?previousDive:undefined
   const current=()=>!task.signal.aborted&&bar===item&&!item.canceled&&!quitting&&item.win.isVisible()
-  mascot?.say('Thinking…','working')
+  mascot?.say('Thinking…','working','thinking')
   try{
     const value=await interpret(text,item.dive,context,task.signal)
     if(!current())return null
@@ -411,7 +415,7 @@ async function divePlan(item,text){
     if(!action)return null
     if(action.message){
       item.reply=action.message
-      mascot?.say(item.reply,'review')
+      mascot?.say(item.reply,'review','response')
       return action
     }
     // Context may have resolved a reference in ways the signer didn't intend.
@@ -433,7 +437,8 @@ async function divePlan(item,text){
         })
       }catch{ /* Use the review button. */ }
     }
-    if(action.review)mascot?.say('Review the action in the signing bar.','review')
+    if(action.review)mascot?.say(snapshot?'Check the highlighted button before choosing Run.':
+      'Review the action in the Flowbar.','review',snapshot?'confirmation':'proposal')
     return {id,labels:action.steps.map(step=>step.label),review:action.review,
       ...(snapshot?{click:true,confirmKey:!!item.confirmKey}:{})}
   }catch(error){
@@ -442,7 +447,7 @@ async function divePlan(item,text){
       error?.code==='unconfigured'?'Flow Dive needs its owner to connect OpenAI. Dictation is still available.':
       error?.code==='limit'?'The Flow Dive usage limit was reached. Dictation is still available.':
       'I couldn’t reach the Flow Dive model. No action ran.'
-    mascot?.say(item.reply,'review')
+    mascot?.say(item.reply,'review','error')
     return {message:item.reply}
   }
 }

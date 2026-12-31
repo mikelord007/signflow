@@ -1,69 +1,57 @@
 html.mascotWindow, .mascotWindow body, .mascotWindow #root {
   margin:0; padding:0; min-width:0; background:transparent; overflow:hidden;
 }
-.mascot {position:fixed;inset:0;user-select:none}
+.mascot {position:fixed;inset:0;user-select:none;--accent:#c9ceff}
 .mascotStatus {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
 .mascot .mascotOrb,.mascot .mascotOrb:not(:disabled):hover {
   position:absolute;width:56px;height:56px;padding:0;touch-action:none;
-  background:none;color:#073e3b;border:0;border-radius:50%;cursor:pointer;
+  background:none;color:var(--sf-night,#242456);border:0;border-radius:12px;cursor:pointer;
 }
 .mascot[data-side=left] .mascotOrb {right:0}
 .mascot[data-side=right] .mascotOrb {left:0}
-.mascot .mascotOrb:focus-visible {outline:3px solid #e77436;outline-offset:-3px}
+.mascot .mascotOrb:focus-visible {outline:3px solid var(--sf-focus,#514cee);outline-offset:-3px}
 .mascot .mascotOrb:not(:disabled):active {cursor:grabbing}
-
-.mascotJade {
-  display:grid;position:relative;border-radius:50%;
-  box-shadow:0 0 0 1px #05493fc9,0 1px 4px #001e1a66;
-}
-.mascotJade::before {content:'';position:absolute;inset:-3px;border:2px solid transparent;border-radius:50%}
-.mascot[data-state=signing] .mascotJade::before {border-color:#13d49f;box-shadow:0 0 4px #4bfacb}
-.mascot:is([data-state=waiting],[data-state=working]) .mascotJade::before {border-top-color:#1fb294;border-right-color:#57edcb}
-.mascot:is([data-state=error],[data-state=review]) .mascotJade::before {border-color:#fa965b}
+.mascot:is([data-stage=signing],[data-stage=done]) {--accent:var(--sf-mint,#94f2cb)}
+.mascot:is([data-stage=proposal],[data-stage=error],[data-stage=confirmation]) {--accent:var(--sf-peach,#ffad86)}
 .pip {forced-color-adjust:none}
-.pipWings,.mascotEyes {transform-origin:48px 46px}
+.mascotOrb .pip {filter:drop-shadow(0 2px 1px #15154666)}
+.pipWings {transform-origin:48px 46px}
+.pipBadge {
+  position:absolute;right:0;bottom:0;width:21px;height:21px;
+  border:2px solid currentColor;border-radius:50%;background:var(--accent);
+  display:grid;place-items:center;forced-color-adjust:none;
+}
+.mascotOrb .pipBadge svg {width:13px;height:13px;stroke-width:2.5}
 .mascotAnchor {
   position:absolute;width:max-content;max-width:min(240px,100vw - 64px);
-  /* The native window grows beside the orb. Keep its tip level with the eyes
+  /* The native window grows beside Pip. Keep the tip level with the eyes
      even if it opens near the top or bottom edge of a display. */
   top:var(--tip);transform:translateY(calc(-1 * var(--tip)));
 }
 .mascot[data-side=left] .mascotAnchor {right:64px}
 .mascot[data-side=right] .mascotAnchor {left:64px}
 .mascotReply {
-  --bubble:#103835;
-  padding:11px 14px;color:#fff;letter-spacing:-.015em;font-size:17px;line-height:22px;font-weight:560;
-  overflow-wrap:anywhere;border-radius:18px;background:var(--bubble);
-  box-shadow:inset 0 0 0 1px #d3fff22b,0 2px 6px #00151230;
+  --bubble:var(--sf-night,#242456);padding:10px 13px;background:var(--bubble);
+  color:white;letter-spacing:-.01em;font:560 1rem/1.35 Inter,sans-serif;
+  overflow-wrap:anywhere;border-radius:14px;outline:1px solid #c9ceff;outline-offset:-1px;
 }
-.mascotReply[data-long=true] {padding:8px 12px;font-size:15px;line-height:19px}
-.mascotReply[data-long=true] .mascotMessage {max-height:min(114px,100vh - 18px)}
-.mascotMessage {max-height:min(110px,100vh - 24px);overflow:auto;scrollbar-width:thin}
+.mascotReply[data-long=true] {padding:8px 12px;font-size:.9375rem;line-height:1.25}
+.mascotMessage {max-height:calc(100vh - 20px);overflow:auto;scrollbar-width:thin;scrollbar-color:#c9ceff transparent}
+.mascotReply[data-long=true] .mascotMessage {max-height:calc(100vh - 16px)}
 .mascotReply::before {
   content:'';position:absolute;top:clamp(15px,var(--tip),100% - 15px);width:10px;height:10px;
   transform:translateY(-50%) rotate(45deg);background:var(--bubble);border-radius:2px;
 }
-.mascot[data-side=left] .mascotReply {transform-origin:right}
-.mascot[data-side=right] .mascotReply {transform-origin:left}
-.mascot[data-side=left] .mascotReply::before {right:-4px}
-.mascot[data-side=right] .mascotReply::before {left:-4px}
+.mascot[data-side=left] .mascotReply::before {right:-4px;border-top:1px solid #c9ceff;border-right:1px solid #c9ceff}
+.mascot[data-side=right] .mascotReply::before {left:-4px;border-bottom:1px solid #c9ceff;border-left:1px solid #c9ceff}
 @media (prefers-reduced-motion:no-preference) {
-  .mascotJade {transition:transform .18s cubic-bezier(.18,.91,.29,1.55)}
-  .mascotOrb:hover .mascotJade {transform:scale(1.035) rotate(-5deg)}
-  .mascotOrb:active .mascotJade {transform:scale(.92)}
-  .mascotOrb:hover .pipWings,.mascot[data-state=signing] .pipWings {animation:pipFlutter .48s ease-in-out 2}
-  .mascotEyes {animation:mascotBlink 5.5s infinite}
-  .mascot[data-state=signing] .mascotJade::before {animation:mascotGlow 1.8s ease-in-out infinite alternate}
-  .mascot:is([data-state=waiting],[data-state=working]) .mascotJade::before {animation:mascotTurn 1.3s linear infinite}
-  .mascot[data-state=done] .mascotFace {animation:mascotNod .42s ease-out}
-  .mascotReply {animation:mascotSpeak .17s ease-out}
+  .mascot[data-stage=idle] .mascotOrb:hover .pipWings {animation:pipFlutter .5s ease-out}
+  .mascot[data-stage=done] .mascotFace {animation:mascotNod .42s ease-out}
+  .mascot[data-stage=thinking] .pipBadge {animation:mascotNod .68s ease-out 2}
 }
-@keyframes pipFlutter {50%{transform:scale(.79,1.05)}}
-@keyframes mascotBlink {0%,93%,97%,100%{transform:scaleY(1)}95%{transform:scaleY(.09)}}
-@keyframes mascotGlow {to{opacity:.55;transform:scale(.97)}}
-@keyframes mascotTurn {to{transform:rotate(1turn)}}
+@keyframes pipFlutter {50%{transform:scale(.8,1.04)}}
 @keyframes mascotNod {40%{transform:translateY(2px)}75%{transform:translateY(-1px)}}
-@keyframes mascotSpeak {from{opacity:0;transform:scale(.94)}}
 @media (forced-colors:active) {
-  .mascotJade,.mascotReply {outline:1px solid CanvasText}
+  .mascotReply {outline-color:CanvasText}
+  .mascot .mascotOrb:focus-visible {outline-color:Highlight}
 }

@@ -16,6 +16,13 @@ test('macOS renderer uses the production entry point and only the chosen shared 
   const audit=()=>verifyApp(app,version,origin)
   stageApp(app,origin)
   audit()
+  for(const name of ['app.js','style.css','index.html','framing.js']){
+    assert(readFileSync(join(app,name)).equals(readFileSync(join('dist/desktop',name))))
+  }
+  const css=readFileSync(join(app,'style.css'),'utf8')
+  assert(css.includes('.sfDesktop')&&css.includes('.sfStatus'),'Desktop status styles missing from production archive')
+  const js=readFileSync(join(app,'app.js'),'utf8')
+  assert(js.includes('sfDesktop')&&js.includes('sfStatus'),'Status renderer missing from production archive')
   assert.throws(()=>verifyApp(app,version,'https://other.example'),/Unexpected signing origin/)
   for(const name of ['.env','SignFlowSource.exe','signing.dat','local-live.mjs','service.mjs','index.js.map']){
     writeFileSync(join(app,name),'example')

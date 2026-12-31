@@ -1,5 +1,7 @@
+import {cameraConstraints} from '../media/camera-choice'
+import {SignStatus} from './sign-status'
 import {useRef,useEffect,useState} from 'react'
-import {Camera, Square, FlipHorizontal, Video, SlidersHorizontal} from 'lucide-react'
+import {Camera,Hand, Square, FlipHorizontal, Video, SlidersHorizontal} from 'lucide-react'
 import {Live} from '../media/live'
 import {desktopLiveError,signingStatus} from './platform'
 import {PhoneWriter} from './phone'
@@ -11,13 +13,13 @@ const localLive=!!window.platform?.localLive
 export const hosted=!!API_ORIGIN&&!window.platform
 export const enabled=hosted||localLive
 type Props=FormCapture & {
-  onCode?:(code:string)=>void,
+  done?:boolean,hasText?:boolean,onCode?:(code:string)=>void,
   review?:ReviewController,piece?:{a:number,b:number,revision:number},
   hide?:boolean,inhibit?:boolean,onFinal?:()=>void,onCaptureStart?:()=>void,allowContinuation?:boolean,
   tour?:'camera'|'phone',mobileToken?:string,onDelta?:(s:string)=>void,onStatus?:(s:string)=>void,finishRequested?:boolean
 }
 function release(s?:MediaStream){s?.getTracks().forEach(t=>t.stop())}
-export function CameraPanel({onCode,busy,setBusy,onText,replacing,abort,review,piece,tour,mobileToken,onDelta,onStatus,finishRequested,hide,inhibit,onFinal,onCaptureStart,allowContinuation}:Props){
+export function CameraPanel({done,hasText,onCode,busy,setBusy,onText,replacing,abort,review,piece,tour,mobileToken,onDelta,onStatus,finishRequested,hide,inhibit,onFinal,onCaptureStart,allowContinuation}:Props){
   const video=useRef<HTMLVideoElement>(null)
   const live=useRef<Live>()
   const local=useRef<MediaStream>()
@@ -150,10 +152,16 @@ export function CameraPanel({onCode,busy,setBusy,onText,replacing,abort,review,p
     const id=++sequence.current
     check(true);guide('');setStatus('Local only · waiting for permission')
     try{
-      const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:640,height:480,frameRate:30}})
+      const s=await navigator.mediaDevices.getUserMedia(cameraConstraints({width:640,height:480,frameRate:30}))
       if(id!==sequence.current||document.hidden){release(s);if(id===sequence.current)end('Preview closed');return}
       local.current=s;setStream(s);setStatus('Local only · move your hands naturally')
-    }catch{if(id===sequence.current)end('Preview unavailable. Check camera access.')}
+    }catch(error){
+      if(id===sequence.current)end(window.platform?
+        error instanceof DOMException&&error.name==='NotAllowedError'?
+          'Allow camera access in '+(window.platform.name==='macOS'?'System Settings → Privacy & Security → Camera.':'Windows Settings → Camera.') :
+          'Preview unavailable. Choose another camera in Settings or close other camera apps.':
+          'Preview unavailable. Check camera access.')
+    }
   }
   function requestStart(){
     if(localLive){
@@ -190,6 +198,7 @@ export function CameraPanel({onCode,busy,setBusy,onText,replacing,abort,review,p
     live.current=take
     void take.start(localLive?'app://signflow':API_ORIGIN,credential,camera)
   }
+  const desktop=!!window.platform&&!tour
   return <div className="capture" hidden={hide} data-active={busy||checking}>
     {localLive&&!busy&&locked&&remaining!==undefined&&<p role="status">
       {remaining===-1?<>Couldn’t check live signing. <button className="link"
@@ -216,14 +225,15 @@ export function CameraPanel({onCode,busy,setBusy,onText,replacing,abort,review,p
     </div>}
     {stream&&<div className="frame"><video autoPlay muted playsInline ref={video} style={{transform:mirror?'scaleX(-1)':'none'}}/></div>}
     <div className="cameraState">
-    {status!=='Camera off'&&<p role="status">{status}</p>}
+    {desktop?<SignStatus status={status} busy={busy} checking={checking} stream={!!stream} live={enabled}
+      blocked={!!blocked} locked={locked} done={done} hasText={hasText}/>:status!=='Camera off'&&<p role="status">{status}</p>}
     {checking&&<p>{cue||'Keep your face, hands and upper body in view.'}</p>}
     {interim&&!stable&&<p className="latest">Provisional · {interim.slice(-180)}</p>}
     {busy&&canContinue&&<p>You can start another line while this one finishes.</p>}
     {!confirm&&<div className="row cameraActions">
       {busy&&canContinue&&<button className="primary" onClick={()=>void live.current?.continueSigning()}><Camera/>Continue signing</button>}
       {busy?<><button className="primary" disabled={!status.startsWith('Signing')} onClick={()=>live.current?.stop()}><Square/>Finish</button><button onClick={cancel}>Cancel</button></>:
-        <>{enabled&&<button className="primary" disabled={!credential||blocked||checking&&!stream||locked} onClick={requestStart}><Camera/>{replacing||review?.replacing?'Sign replacement':'Start signing'}</button>}
+        <>{enabled&&<button className="primary" disabled={!!done||!credential||blocked||checking&&!stream||locked} onClick={requestStart}><Hand/>{replacing||review?.replacing?'Sign replacement':'Start signing'}</button>}
         {checking?<button onClick={()=>end('Preview closed')}>Close preview</button>:<button className={enabled?'':'primary'} disabled={blocked} onClick={preview} title="Preview camera" aria-label="Preview camera"><Video/>Preview camera</button>}</>}
       <button className="cameraOptionsButton" aria-label="Camera options" title="Camera options" aria-expanded={options} onClick={()=>showOptions(!options)}><SlidersHorizontal/></button>
     </div>}
@@ -233,7 +243,7 @@ export function CameraPanel({onCode,busy,setBusy,onText,replacing,abort,review,p
         {enabled&&!tour&&<label><input type="checkbox" checked={stable} onChange={()=>setStable(!stable)}/>Show final text only</label>}
       </div>
       {review&&enabled&&<KeepTake review={review} disabled={busy}/>}
-      <small>Camera previews stay on this device.</small>
+      <small>Local preview stays on this device. Live signing shares video with Sign-Speak.</small>
     </div>}
     </div>
     </div>}

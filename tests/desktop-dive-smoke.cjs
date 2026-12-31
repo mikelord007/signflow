@@ -165,6 +165,7 @@ function installPeer(text){
 setTimeout(()=>finish(1,'Timed out during '+stage),57000)
 app.whenReady().then(async()=>{
   assert(process.platform==='win32'&&process.env.GITHUB_ACTIONS==='true'&&process.env.RUNNER_ENVIRONMENT==='github-hosted')
+  const capture=require(path.join(process.env.GITHUB_WORKSPACE,'tests/windows-fixture.cjs'))
   assert(app.commandLine.hasSwitch('use-fake-device-for-media-stream')&&profile.toLowerCase()===process.cwd().toLowerCase())
   dive.interpret=async text=>{
     assert.equal(text,phrase)
@@ -210,6 +211,7 @@ app.whenReady().then(async()=>{
       assert(mascot.show()&&orb&&!mascotSession.isPersistent())
       await waitForMascot(orb,view=>view.state==='idle'&&view.point)
       assert(mascot.visible())
+      await capture(orb,'pip')
       stage='mascot start click'
       await clickOrb(orb)
     }
@@ -239,6 +241,7 @@ app.whenReady().then(async()=>{
       assert(await run('fixture.stops===1&&!fixture.unexpected'))
       if(scenario==='dictation'){
         assert.equal(await run("document.querySelector('textarea').value"),phrase)
+        await capture(bar,'recovery')
         await run("document.querySelector('.quickCancel').click()")
       }else{
         assert(!bar.isFocused())

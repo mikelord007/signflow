@@ -90,6 +90,7 @@ let stage='bootstrap'
 const timeout=setTimeout(()=>finish(1,'Live smoke timed out during '+stage),38000)
 app.whenReady().then(async()=>{
   assert(process.platform==='win32'&&process.env.GITHUB_ACTIONS==='true'&&process.env.RUNNER_ENVIRONMENT==='github-hosted')
+  const capture=require(path.join(process.env.GITHUB_WORKSPACE,'tests/windows-fixture.cjs'))
   assert(app.commandLine.hasSwitch('use-fake-device-for-media-stream'))
   let external=0
   const ses=session.fromPartition('signflow-bar',{cache:false})
@@ -192,11 +193,13 @@ app.whenReady().then(async()=>{
     })()`)
     assert(shownPreview,stage)
     assert.equal(bar.isFocusable(),false)
+    if(!deliver&&i===0)await capture(bar,'sign-now')
     if(i===1&&!deliver){
       await wc.executeJavaScript("document.querySelector('.quickHide').click()")
       await wait(450)
       assert(await wc.executeJavaScript("!document.querySelector('.quickPreview')&&fixture.tracks[0].readyState==='live'&&fixture.starts===1"))
       assert.equal(bar.getBounds().height,86)
+      await capture(bar,'preview-hidden')
       assert(await wc.executeJavaScript("!!document.querySelector('.quickPreviewNote')"))
     }
     if(deliver){
@@ -239,6 +242,7 @@ app.whenReady().then(async()=>{
           await until("document.querySelector('mark')?.innerText==='Thursday at 3 PM'")
           await run("document.querySelector('summary').click()")
           assert(await run("document.querySelector('details p').innerText.includes('Thursday at 3 PM')"))
+          await capture(bar,mode+'-review')
           // One fresh simulated take uses the same WebRTC fixture.
           await run("fixture.reading='Could you send me the meeting link?'")
           await press('Re-sign last sentence or selection')

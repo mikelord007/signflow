@@ -1,3 +1,4 @@
+import {WholeWord} from 'lucide-react'
 import {useState} from 'react'
 import {terms,suggestions,conflicts,withPreference} from '../core/writing'
 const prefs='signflow:preferences:1'
@@ -42,7 +43,7 @@ export function WritingTools({text,sources,scope,disabled,change,applyPreference
     else if(proposed!==undefined)change(proposed)
     preview('')
   }
-  return <details className="writing"><summary>Spellings & preferences {options.some(t=>t.before)?'· Check a spelling':''}</summary>
+  return <details className="writing"><summary>{window.platform&&<WholeWord/>}Spellings & preferences {options.some(t=>t.before)?'· Check a spelling':''}</summary>
     <fieldset disabled={disabled}>
     <strong>Spelling suggestions</strong>
     <small>Suggestions come from text you share and words you save. You choose which changes to make.</small>

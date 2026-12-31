@@ -1,3 +1,5 @@
+import {CameraChoice} from './sign-status'
+import {FileText,ClipboardList,MousePointer2,BookMarked,ScanText as ContextIcon} from 'lucide-react'
 import {ScreenSettings,ContextReview,type SourceReview} from './screen-context'
 import {useTakeReport} from './take-report'
 import {useState,useRef,useEffect} from 'react'
@@ -200,10 +202,18 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
   return <dialog ref={sheet} className="settingsSheet" aria-labelledby="settingsTitle" onClose={close}>
       <div className="sectionTitle"><h2 id="settingsTitle">Settings &amp; privacy</h2>
         <IconButton label="Close settings" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
+      <nav aria-label="Jump to setting" className="sfJumps">
+        {['Camera','Shortcuts','Flow Dive','Display & sound','Privacy'].map((label,i)=>
+          <button key={label} className="link" onClick={()=>{
+            const target=sheet.current?.querySelector<HTMLElement>('#setting'+i)
+            target?.focus({preventScroll:true});target?.scrollIntoView({block:'start'})
+          }}>{label}</button>)}
+      </nav>
       {app.liveSetup&&<LiveSetup app={app} pending={pending} saved={saved}/>}
       {app.macPermissions&&<section><h3>macOS permissions</h3><MacAccess permissions={app.macPermissions}/></section>}
+      <section><h3 id="setting0" tabIndex={-1}>Camera</h3><CameraChoice/></section>
       {app.signingModel&&!pending&&<SigningModel app={app}/>}
-      {(app.shortcut||app.currentShortcut)&&<section><h3>Quick signing</h3>
+      {(app.shortcut||app.currentShortcut)&&<section><h3 id="setting1" tabIndex={-1}>Quick signing</h3>
         {app.name==='macOS'&&!current?<p>Signing shortcut unavailable. Choose another combination under Change shortcut.</p>:
         <p>{current==='Double Caps Lock'?'Tap Caps Lock twice or press '+signingShortcut(app.name):current?'Press '+current:'Use your shortcut'} to open the signing bar. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Repeating while you wait cancels. You can also cancel with × or Escape.</p>}
         <p>Sign when the bar turns green. While connecting, SignFlow holds video in memory and sends it in order once connected.</p>
@@ -211,6 +221,14 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
           <input type="checkbox" disabled={automatic===undefined} checked={!!automatic} onChange={async e=>{
             try{setAuto(await app.autoSign!(e.target.checked))}catch{notify('Couldn’t save your choice.')}
           }}/>Start live signing with the shortcut when connected</label>}
+        {app.shortcut&&<details><summary>Change shortcut</summary>
+          <p>Use {signingShortcut(app.name)} or choose a combination with {app.name==='macOS'?'Command and Shift or Option':'Ctrl and a second modifier'}.</p>
+          <div className="row"><input value={keys} aria-label="Global shortcut" onChange={e=>setKeys(e.target.value)}/>
+            <button onClick={()=>save(keys)}>Save</button></div>
+          <button className="link" onClick={()=>save('Double Caps Lock')}>Restore double Caps Lock</button>
+          <p>With the default shortcut, SignFlow checks only the Caps Lock key.</p>
+        </details>}
+        <h3 id="setting2" tabIndex={-1}>Flow Dive</h3>
         {app.diveMascot&&<>
           <label className="autoChoice">
             <input type="checkbox" aria-describedby="mascotHint" disabled={mascot===undefined} checked={!!mascot}
@@ -220,6 +238,7 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
               }}/>Show the floating Flow Dive mascot</label>
           <p id="mascotHint">With live shortcuts enabled, click the mascot to sign a command. Drag to move it or right-click to hide. Flow Dive sends the translation and recent destination to OpenAI via Cloudflare. Your screen stays on this {app.name==='macOS'?'Mac':'PC'}.</p>
         </>}
+        <h3 id="setting3" tabIndex={-1}>Display &amp; sound</h3>
         {app.preview&&<>
           <label className="autoChoice">
             <input type="checkbox" aria-describedby="previewHint" disabled={preview===undefined} checked={!!preview}
@@ -253,15 +272,8 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
         </label>}
         <p id="dismissHint">If you signed without selecting a field, click a text box and press {recoveryShortcut(app.name)} to insert your translation.
           {app.dismissSeconds&&' After the bar hides, you have up to two minutes. Opening SignFlow or using the signing shortcut again clears the hidden translation.'}</p>
-        {app.shortcut&&<details><summary>Change shortcut</summary>
-          <p>Use {signingShortcut(app.name)} or choose a combination with {app.name==='macOS'?'Command and Shift or Option':'Ctrl and a second modifier'}.</p>
-          <div className="row"><input value={keys} aria-label="Global shortcut" onChange={e=>setKeys(e.target.value)}/>
-            <button onClick={()=>save(keys)}>Save</button></div>
-          <button className="link" onClick={()=>save('Double Caps Lock')}>Restore double Caps Lock</button>
-          <p>With the default shortcut, SignFlow checks only the Caps Lock key.</p>
-        </details>}
         {info&&<p role="status">{info}</p>}</section>}
-      <section><h3>Camera &amp; usage</h3>
+      <section><h3 id="setting4" tabIndex={-1}>Camera &amp; usage</h3>
         <p>Live signing sends camera video to Sign-Speak for translation and possible training. Ask everyone in view first. Your microphone stays off.</p>
         {!app.localLive&&enabled&&<p>Live signing can use credits, even if you cancel.</p>}
         {usage&&!pending&&<p>{usage}</p>}
@@ -327,15 +339,15 @@ export function Workspace(){
         <span>{pendingRestart?'Restart needed':'Practice mode'}</span>
         <button className="link" onClick={()=>setSettings(true)}>{pendingRestart?'Review changes':'Live signing settings'}<ArrowRight/></button>
       </div>}
-      <div className="tabs"><button aria-pressed={!form} onClick={()=>setForm(false)}>Dictation</button>
-        {app.diveStart&&<button className="openDive" aria-haspopup="dialog" onClick={()=>setDive(true)}>Flow Dive</button>}
-        <button aria-pressed={form} onClick={()=>setForm(true)}>Support form</button></div></>:
+      <div className="tabs"><button aria-pressed={!form} onClick={()=>setForm(false)}><FileText/>Dictation</button>
+        {app.diveStart&&<button className="openDive" aria-haspopup="dialog" onClick={()=>setDive(true)}><MousePointer2/>Flow Dive</button>}
+        <button aria-pressed={form} onClick={()=>setForm(true)}><ClipboardList/>Support form</button></div></>:
     <div className="bar">
       <span className="mode"><span/>{live?'Signing':'Scripted practice'}</span>
       <div className="tabs">
         <button aria-pressed={!compare&&!form} onClick={()=>{setForm(false);setCompare(false)}}><Mail/>Email reply</button>
         <button aria-pressed={compare&&!form} onClick={()=>{setForm(false);setCompare(true)}}><MessagesSquare/>AI prompt</button>
-        <button aria-pressed={form} onClick={()=>setForm(true)}>Support form</button>
+        <button aria-pressed={form} onClick={()=>setForm(true)}><ClipboardList/>Support form</button>
       </div>
       <div className="row">
       {tourButton}
@@ -648,6 +660,26 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
     {name!=='Maya'&&<b>Kai · Another invitation</b>}
     <div className="times">{mailbox[n].map((t,i)=><div key={t} className={spans.some(s=>context.find(c=>c.id===s.id)?.lock===t)?'chosen':''}><span>{i+1}</span>{t}</div>)}</div>
   </div>
+  const lookupTools=((app||live)&&!done&&<details className="textLookup" open={needsReview||undefined} onToggle={e=>{
+        if(!e.currentTarget.open){remount(n=>n+1);return}
+        if(app?.context)void app.context().then(c=>previewSource({scope:'pins',pins:c.pins})).catch(()=>{})
+        else if(live)previewSource(approved?{scope:'window',original:{source:approved.source,quote:approved.body},pins:[]}:
+          {scope:'pins',pins:context.map(e=>({source:e.source,quote:e.quote}))})
+      }}>
+        <summary>{app&&<ContextIcon/>}Resolve references in this draft</summary>
+        <ContextReview key={sourceKey} bridge={app} text={text} accessCode={accessCode} snapshot={referencePreview}
+          disabled={!editable} revision={history.revision} pending={looking}
+          original={needsReview?()=>{hold(false);notify('Original kept.')} :undefined} apply={result=>{
+            hold(false)
+            if(!original)setOriginal(text)
+            const matches=result.evidence.map(e=>approved?.options.find(o=>o.lock===e.lock&&o.order===e.order&&e.quote===approved.body))
+            const bound=matches.every(Boolean)&&matches.length===approved?.options.length
+            if(!bound)setContext(result.evidence)
+            propose(bound?{...result.draft,spans:result.draft.spans.map(span=>({...span,
+              id:matches[result.evidence.findIndex(e=>e.id===span.id)]!.id}))}:result.draft)
+            notify('Review the highlighted details before using the draft.')
+          }}/>
+      </details>)
   return <div className="columns">
     {!app&&<section className="source" aria-label="Practice destination">
       <div className="sectionTitle">
@@ -711,24 +743,6 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
           {!destination&&(shortcut==='Double Caps Lock'?<span className="chord"><kbd>Caps Lock</kbd> × 2</span>:
             <kbd>{shortcut||'Set a shortcut'}</kbd>)}
         </div>}
-        {app.context&&<ScreenSettings app={app} clear={()=>{
-          previewSource(undefined);remount(n=>n+1);setContext([]);setManual('');forgetQuestion()
-        }}/>}
-        <details><summary>Reading and spelling {used?'· '+context.length+' selected':''}</summary>
-          <fieldset disabled={done||writing||held||!!piece||review.blocked||!!proposal||(busy&&!approved)}>
-          <p>Paste a passage to read, search or check spelling.</p>
-          <textarea rows={3} value={manual} onChange={e=>{setManual(e.target.value);setReference('Pasted text')}} aria-label="Context" placeholder="Paste a message or name"/>
-          {live&&<AvatarReader text={manual} onReply={signReply}/>}
-          <div className="row">
-          {!busy&&<button disabled={!manual.trim()} onClick={()=>{
-            share(manual);askAbout('');setManual('')
-            setContext([...context.filter(e=>e.id!=='incoming'),pin('incoming',reference,manual)])
-          }}>Use incoming text</button>}
-          <button disabled={busy||!manual.trim()} onClick={()=>{setContext([...context.filter(c=>c.id!=='vocab'),pin('vocab',reference,manual.trim())]);setManual('')}}>Use spelling source</button>
-          <button disabled={busy} onClick={()=>{setManual('');setReference('Pasted text');useContext([]);setEpoch(n=>n+1)}}>Off</button></div>
-          {context.map(e=><p key={e.id}>{e.id} · {e.source} · {e.lock}</p>)}
-          </fieldset>
-        </details>
       </>:<div className="sectionTitle">
         <div className="editorBrand"><Mark size={25}/>SignFlow</div>
         {!compare&&<button className="toggle" role="switch" aria-checked={used} disabled={!editable||done} onClick={()=>{
@@ -745,27 +759,8 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
       {searching&&incoming&&!held&&!done&&<Find body={incoming} prompt={prompt} ask={askAbout}
         disabled={!editable||!!choices.length} live={live} practice={sample} apply={line=>{includeLine(line);search(false);askAbout('')}}/>}
       {scene===3&&used&&!searching&&!done&&<button className="link" disabled={!editable} onClick={()=>findIn(policy)}>Find another answer</button>}
-      {(app||live)&&!done&&<details className="textLookup" open={needsReview||undefined} onToggle={e=>{
-        if(!e.currentTarget.open){remount(n=>n+1);return}
-        if(app?.context)void app.context().then(c=>previewSource({scope:'pins',pins:c.pins})).catch(()=>{})
-        else if(live)previewSource(approved?{scope:'window',original:{source:approved.source,quote:approved.body},pins:[]}:
-          {scope:'pins',pins:context.map(e=>({source:e.source,quote:e.quote}))})
-      }}>
-        <summary>Resolve references in this draft</summary>
-        <ContextReview key={sourceKey} bridge={app} text={text} accessCode={accessCode} snapshot={referencePreview}
-          disabled={!editable} revision={history.revision} pending={looking}
-          original={needsReview?()=>{hold(false);notify('Original kept.')} :undefined} apply={result=>{
-            hold(false)
-            if(!original)setOriginal(text)
-            const matches=result.evidence.map(e=>approved?.options.find(o=>o.lock===e.lock&&o.order===e.order&&e.quote===approved.body))
-            const bound=matches.every(Boolean)&&matches.length===approved?.options.length
-            if(!bound)setContext(result.evidence)
-            propose(bound?{...result.draft,spans:result.draft.spans.map(span=>({...span,
-              id:matches[result.evidence.findIndex(e=>e.id===span.id)]!.id}))}:result.draft)
-            notify('Review the highlighted details before using the draft.')
-          }}/>
-      </details>}
-      {live&&<CameraPanel onCode={code} hide={held&&!busy&&!review.blocked} inhibit={!!proposal||held} key={'camera-'+epoch} allowContinuation={!searching} onFinal={report.finish}
+      {!app&&lookupTools}
+      {(live||app&&!enabled)&&<CameraPanel done={done} hasText={!!text.trim()} onCode={code} hide={held&&!busy&&!review.blocked} inhibit={!!proposal||held} key={'camera-'+epoch} allowContinuation={!searching} onFinal={report.finish}
         onCaptureStart={()=>{
           capture.current=context.map(e=>({...e}))
           report.begin('live',capture.current?.length??0)
@@ -773,7 +768,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
       {!proposal&&(!done||review.pending)&&<ReviewPanel review={review} text={text} revision={history.revision} busy={busy||writing||!!piece&&!review.pending||held&&!review.pending}
         live={live} practice={sample&&!compare&&scene!==3} onExample={()=>report.begin('script',context.length,true)} onChange={s=>propose(edited(draft,s))} onResolved={receive}/>}
       {piece&&!review.blocked&&<div className="notice">Replace “{text.slice(piece.a,piece.b)}” with your next take. <button className="link" disabled={busy} onClick={()=>setPiece(undefined)}>Cancel edit</button></div>}
-      {app&&!live&&<div className="hint"><p>Type a draft or start with an example.</p>
+      {app&&!live&&!text&&<div className="hint">
         {!text&&<button className="link" onClick={()=>{const s=context.some(e=>e.id==='A')?comparison:invitation;setOriginal(s);commit(direct(s))}}>Use an example</button>}
       </div>}
       {report.panel(draft,done)}
@@ -789,7 +784,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
         disabled={!editable||!!choices.length} add={includeLine}/>}
       {choices.length>0&&<div className="notice"><b>Which invitation?</b>{choices.map(c=><button disabled={!editable} key={c.id} onClick={()=>useContext(context,c.id)}>{c.source} · {c.lock}</button>)}</div>}
       <div className="draftTitle">
-        <strong>Your draft</strong>
+        <strong>{app&&<FileText/>}Your draft</strong>
         <div className="row">
           <IconButton label="Undo" disabled={!editable||!history.past.length||done} onClick={()=>{history.undo();if(corrected)setCorrected(history.current.text);redraw();setTyping(false)}}><Undo2/></IconButton>
           <IconButton label="Redo" disabled={!editable||!history.future.length||done} onClick={()=>{history.redo();if(corrected)setCorrected(history.current.text);redraw();setTyping(false)}}><Redo2/></IconButton>
@@ -826,12 +821,33 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
         {needsApproval?<button disabled={!editable||blockedDraft||!text.trim()} onClick={()=>approve(history.revision)}>Approve reply</button>:<strong>Reply approved</strong>}
         {app&&!destination&&<small>Target the destination again before inserting.</small>}
       </div>)}
-      {(!app||!!text||!!destination)&&<div className="actions">
+      <div className="actions">
         {app&&!destination&&!done?<button className="primary" disabled={blockedDraft||held||!text.trim()||!!choices.length||busy||review.blocked||!!piece}
           onClick={copyDraft}><Copy/>Copy draft</button>:<>
         <button className="primary" disabled={!editable||blockedDraft||needsApproval||done||!text.trim()||!!choices.length||!!piece||!!app&&!destination} onClick={insert}>{done?<Check/>:<ArrowDownLeft/>}{done?'Inserted':app?'Insert at cursor':'Insert into '+label}</button>
         <IconButton label="Copy draft" disabled={blockedDraft||held||!text||!!choices.length||busy||review.blocked||!!piece} onClick={copyDraft}><Copy/></IconButton></>}
-      </div>}
+      </div>
+      {app&&<>
+        {app.context&&<ScreenSettings app={app} clear={()=>{
+          previewSource(undefined);remount(n=>n+1);setContext([]);setManual('');forgetQuestion()
+        }}/>}
+        <details><summary><BookMarked/>Reading and spelling {used?'· '+context.length+' selected':''}</summary>
+          <fieldset disabled={done||writing||held||!!piece||review.blocked||!!proposal||(busy&&!approved)}>
+          <p>Paste a passage to read, search or check spelling.</p>
+          <textarea rows={3} value={manual} onChange={e=>{setManual(e.target.value);setReference('Pasted text')}} aria-label="Context" placeholder="Paste a message or name"/>
+          {live&&<AvatarReader text={manual} onReply={signReply}/>}
+          <div className="row">
+          {!busy&&<button disabled={!manual.trim()} onClick={()=>{
+            share(manual);askAbout('');setManual('')
+            setContext([...context.filter(e=>e.id!=='incoming'),pin('incoming',reference,manual)])
+          }}>Use incoming text</button>}
+          <button disabled={busy||!manual.trim()} onClick={()=>{setContext([...context.filter(c=>c.id!=='vocab'),pin('vocab',reference,manual.trim())]);setManual('')}}>Use spelling source</button>
+          <button disabled={busy} onClick={()=>{setManual('');setReference('Pasted text');useContext([]);setEpoch(n=>n+1)}}>Off</button></div>
+          {context.map(e=><p key={e.id}>{e.id} · {e.source} · {e.lock}</p>)}
+          </fieldset>
+        </details>
+        {lookupTools}
+      </>}
       {!done&&<WritingTools key={'words-'+epoch+'-'+scope} scope={scope} text={text} sources={context} practice={sample&&!compare}
         disabled={!editable||!!piece||!!choices.length} change={v=>propose(edited(draft,v))}/>}
     </section>

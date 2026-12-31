@@ -71,7 +71,7 @@ if(process.argv.includes('--signflow-ink')){
   setCapturing: active => ipcRenderer.send('signflow:capturing',active),
   ...(process.platform==='darwin'?{name:'macOS',macPermissions:action=>invoke('mac-permissions',action)}:{name:'Windows'}),
   localLive: process.argv.includes('--signflow-local-mode'),
-  version: '0.6.3',
+  version: '0.7.0',
   target: () => invoke('target'),
   insert: text => invoke('insert', text),
   reset: () => { void invoke('reset') },

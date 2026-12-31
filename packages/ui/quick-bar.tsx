@@ -1,5 +1,5 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
-import {Hand,Check,Copy,EyeOff,X} from 'lucide-react'
+import {Hand,Check,Copy,EyeOff,X,MousePointer2,Video,TriangleAlert,FileText} from 'lucide-react'
 import {ContextReview,type SourceReview,type Scope} from './screen-context'
 import {direct,replace,type Draft,type Evidence} from '../core/draft'
 import {Live} from '../media/live'
@@ -648,7 +648,7 @@ export function QuickBar(){
   const waiting=phase==='starting'||phase==='opening'
   const processing=phase==='finishing'||phase==='inserting'
   const status=phase==='signing'?'Sign now':phase==='finishing'?(planning?'Thinking…':'Translating…'):
-    phase==='inserting'?(dive?'Opening…':'Inserting…'):message==='Waiting for camera permission'?'Camera…':'Loading…'
+    phase==='inserting'?(dive?(plan?.click?'Clicking…':'Working…'):'Inserting…'):message==='Waiting for camera permission'?'Camera…':'Loading…'
   const description=dive?diveTitle+'. '+status:waiting?status+' Wait for “Sign now”.':
     phase==='signing'?status+'. Select a text box before finishing.':status
   const cross=<button type="button" className="quickCancel" disabled={phase==='inserting'&&!dive} onClick={cancel}
@@ -656,20 +656,23 @@ export function QuickBar(){
   return <><main data-context={contextual||undefined} data-dive={dive} data-phase={phase} className={'quickBar '+(expanded?'quickDetail':'quickPill')} ref={root} aria-label="SignFlow">
     {autoDismiss&&<Countdown/>}
     {expanded?<><div className="quickHead">
+      {dive?<MousePointer2/>:phase==='error'?<TriangleAlert/>:<FileText/>}
       <strong>{dive?'Flow Dive':phase==='review'?'Your translation':'SignFlow'}</strong>
       {cross}
     </div>
       {receipt.length>0&&<div role="status" className="diveReceipt">
         <b>{/^(Draw |Point to |Click )/.test(receipt[0])?'Flow Dive action':'Sent to '+(bar.name||'Windows')}</b>{receipt.map((label,i)=><span key={i}><Check/>{label}</span>)}
       </div>}
-      {message&&<p role="status">{message}</p>}
+      {dive&&phase==='review'&&!reviewLock.current&&plan?.click&&
+        <div className="diveRequest"><b>Your request</b><p>{text}</p></div>}
+      {message&&<p role="status" className={replyOnly?'pipAnswer':undefined}>{replyOnly&&<b>Pip</b>}{message}</p>}
       {!blocked&&backup&&phase==='review'&&!reviewLock.current&&!plan&&!planning&&!recovery.checking&&<button onClick={()=>{
         if(contextual){result(previous.current||{draft:direct(backup),evidence:[]});previous.current=undefined;revise(n=>n+1)}
         setText(backup);remember('')
         setCopied(false)
       }}>Undo</button>}
       {phase==='review'&&reviewLock.current?<div className="quickReading">
-        {message&&<p role="status">{message}</p>}
+
         {details.map(row=><MissingDetail key={row.id} row={row}/>)}
         {!details.length&&!editing&&<p>{text}</p>}
         {editing?<ReadingEdit initial={text} save={chooseReading} cancel={()=>editReading(false)}/>:<>
@@ -696,7 +699,7 @@ export function QuickBar(){
         submitDive()
       }}>
         {plan?.click?<p>{plan.confirmKey?'Choose Run or press '+(bar.name==='macOS'?'Control + Option + Enter.':'Ctrl + Alt + Enter.'):'Choose Run to confirm the highlighted button.'}</p>:
-        <textarea aria-label="Flow Dive instruction" rows={2} maxLength={384} value={text}
+        <><label htmlFor="instruction">Your request</label><textarea id="instruction" aria-label="Flow Dive instruction" rows={2} maxLength={384} value={text}
           autoFocus={phase==='typing'} spellCheck={false} placeholder={typed.current?'What would you like me to do?':undefined}
           onKeyDown={e=>{
             if(!typed.current||e.key!=='Enter'||e.shiftKey||e.nativeEvent.isComposing)return
@@ -709,9 +712,9 @@ export function QuickBar(){
           setPlan(null)
           setMessage('')
           planBusy(false)
-        }}/> }
+        }}/></> }
         {phase==='typing'&&<p>Enter sends your request to OpenAI. Apps may open right away.</p>}
-        {plan&&<ol>{plan.labels.map((label,i)=><li key={i}>{label}</li>)}</ol>}
+        {plan&&<ol aria-label="Proposed action">{plan.labels.map((label,i)=><li key={i}>{label}</li>)}</ol>}
         <div className="quickActions">
           <button type="button" onClick={cancel}>Cancel</button>
           <button type="submit" className="quickPrimary" disabled={!text.trim()||planning}>
@@ -758,7 +761,7 @@ export function QuickBar(){
             contextual&&target?'Check the recipient before inserting.':hotkey==='unavailable'?recoverKeys+' is unavailable. Choose Copy text and paste it yourself.':
             hotkey==='loading'?'Preparing shortcut…':<>
               {!target&&commit.current!=='failed'&&'SignFlow couldn’t confirm a text box. '}
-              Click a text box, then press <b>{recoverKeys}</b> to insert your text.
+              Click a text box, then press <b className="recoveryKeys">{recoverKeys}</b> to insert your text.
             </>}
         </p>}
         {parkable&&<p>After this prompt hides, you have up to 2 minutes to insert your text.</p>}
@@ -771,6 +774,7 @@ export function QuickBar(){
     </>:<>
       {cross}
       <span role="status" aria-label={description} title={description} className={'quickState'+(phase==='signing'?' quickLive':'')}>
+        {waiting&&!dive&&<Video className="prepareCamera" aria-hidden="true"/>}
         {processing&&<svg className="quickSpiral" viewBox="0 0 20 20" aria-hidden="true">
           {Array.from({length:10},(_,i)=><path key={i} d="M10 1.7v3.8"
             transform={`rotate(${i*36} 10 10)`} opacity={.19+i*.09}/>)}
@@ -786,7 +790,7 @@ export function QuickBar(){
   {!expanded&&<div ref={previewCard} className={visible?'quickPreview':hint?'quickPreviewNote':'quickSensor'}>
     <video autoPlay muted playsInline ref={video} aria-hidden="true"/>
     {visible&&<button type="button" className="quickHide" aria-label="Hide camera preview"
-      title="Hide camera preview" onClick={hidePreview}><EyeOff/>Hide</button>}
+      title="Hide camera preview" onClick={hidePreview}><EyeOff/>Hide preview</button>}
     {hint&&!visible&&dismissSeconds>0&&<Countdown note/>}
     {hint&&<p role="status">{previewError?'Preview hidden for now. Check Settings.':
       'Preview hidden. Turn it back on in Settings.'}</p>}

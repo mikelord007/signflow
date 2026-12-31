@@ -68,6 +68,7 @@ function installPeer(text){
 setTimeout(()=>finish(1,stage+' timeout'),44000)
 app.whenReady().then(async()=>{
   assert(process.platform==='win32'&&process.env.GITHUB_ACTIONS==='true'&&process.env.RUNNER_ENVIRONMENT==='github-hosted')
+  const capture=require(join(process.env.GITHUB_WORKSPACE,'tests/windows-fixture.cjs'))
   assert(app.commandLine.hasSwitch('use-fake-device-for-media-stream')&&profile.toLowerCase()===process.cwd().toLowerCase())
   const fixture=process.env.SIGNFLOW_FIXTURE_PID
   assert.equal(fixture,String(process.ppid))
@@ -151,6 +152,7 @@ app.whenReady().then(async()=>{
   await until(()=>overlay.webContents.executeJavaScript(
     "!!document.querySelector('.ink[data-kind=click] .inkMark')&&document.querySelector('.inkLabel')?.textContent==='Settings'"))
   assert(snapshot&&!invoked&&!existsSync(clicked))
+  await capture(bar,typed?'typed-proposal':'signed-proposal')
   stage='review Run'
   assert.equal(await run("document.querySelector('.diveReview .quickPrimary')?.textContent"),'Run')
   await run("document.querySelector('.diveReview .quickPrimary').click()")

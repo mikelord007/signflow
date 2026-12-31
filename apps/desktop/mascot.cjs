@@ -21,7 +21,7 @@ function createMascot({panel,page,preferences,start,active,enabled}){
   const file=join(app.getPath('userData'),'mascot-position.json')
   let point=readPosition(file)
   let win,drag,view,painted=false,ready=false,wanted=false,destroyed=false
-  let text='',state='idle',lastDrop=-Infinity
+  let text='',state='idle',stage='idle',cancelTimer,lastDrop=-Infinity
 
   function visible(){return !!win&&!win.isDestroyed()&&win.isVisible()}
   function reveal(){
@@ -45,8 +45,8 @@ function createMascot({panel,page,preferences,start,active,enabled}){
     const top=clamp(y-Math.floor((height-size)/2),area.y,area.y+area.height-height)
     const offsetY=y-top
     const bounds={x:x-(side==='left'?extra:0),y:top,width:size+extra,height}
-    const changed=!view||view.side!==side||view.offsetY!==offsetY||view.text!==text||view.state!==state
-    view={text,state,side,offsetY}
+    const changed=!view||view.side!==side||view.offsetY!==offsetY||view.text!==text||view.state!==state||view.stage!==stage
+    view={text,state,stage,side,offsetY}
     if(win&&!win.isDestroyed()){
       win.setBounds(bounds)
       if(changed&&ready)win.webContents.send('signflow:mascot-update',view)
@@ -87,25 +87,36 @@ function createMascot({panel,page,preferences,start,active,enabled}){
       win=drag=undefined
       ready=painted=wanted=false
       text=''
-      state='idle'
+      clearTimeout(cancelTimer)
+      stage=state='idle'
     })
     function failed(){if(!current.isDestroyed())current.destroy()}
     wc.once('render-process-gone',failed)
     current.loadURL(page).catch(failed)
     return true
   }
-  function say(message,mood='idle'){
+  function say(message,mood='idle',next=mood){
+    clearTimeout(cancelTimer)
     if(!wanted)return
     text=typeof message==='string'?Array.from(message.trim()).slice(0,140).join(''):''
     state=mood
+    stage=next
     layout()
+  }
+  // A cancellation is only certain before execution begins. A fresh request
+  // replaces this notice and cancels its timer, including during startup.
+  function settle(canceled,seconds=5){
+    if(!canceled||stage==='error'||!wanted)return say('')
+    say('Canceled.','idle','canceled')
+    if(seconds>0)cancelTimer=setTimeout(()=>say(''),seconds*1000)
   }
   function hide(){
     wanted=false
     drag=undefined
     if(visible())win.hide()
     text=''
-    state='idle'
+    clearTimeout(cancelTimer)
+    stage=state='idle'
     if(win)layout()
   }
   function trusted(event){
@@ -144,6 +155,7 @@ function createMascot({panel,page,preferences,start,active,enabled}){
   function destroy(){
     if(destroyed)return
     destroyed=true
+    clearTimeout(cancelTimer)
     for(const event of changes)screen.removeListener(event,reposition)
     ipcMain.removeHandler('signflow:mascot-ready')
     for(const name of channels)ipcMain.removeListener('signflow:mascot-'+name,listeners[name])
@@ -157,6 +169,6 @@ function createMascot({panel,page,preferences,start,active,enabled}){
   })
   for(const name of channels)ipcMain.on('signflow:mascot-'+name,listeners[name])
   for(const event of changes)screen.on(event,reposition)
-  return {show,hide,visible,say,destroy}
+  return {show,hide,visible,say,settle,destroy}
 }
 module.exports={createMascot}

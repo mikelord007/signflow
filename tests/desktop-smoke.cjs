@@ -58,6 +58,8 @@ app.whenReady().then(async () => {
       noNode: !window.require && !window.process,
       target: await window.platform.target().then(()=>true,()=>false),
       insert: await window.platform.insert('untargeted text'),
+      desktop: document.body.classList.contains('sfDesktop'),
+      firstLaunch: !!document.querySelector('.tour[open] .sfHello'),
       controls: document.querySelectorAll('button').length,
       css: document.styleSheets.length
     }
@@ -80,6 +82,7 @@ app.whenReady().then(async () => {
   assert.equal(await wc.executeJavaScript('window.platform.autoFrame(true)'),true)
   assert.equal(result.origin, 'app://signflow')
   assert.equal(result.platform, 'Windows')
+  assert(result.desktop&&result.firstLaunch, 'Expected the redesigned Windows welcome screen')
   assert(result.noNode && !result.target && !result.insert && result.controls > 0 && result.css > 0, JSON.stringify(result))
   // Offline, isolated test process. No keyboard registration, field capture,
   // media access or provider. Exercise native show and paint twice.

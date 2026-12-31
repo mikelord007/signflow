@@ -37,7 +37,8 @@ try{
     assert.ifError(run.error)
   }
 
-  const page=await browser.newPage()
+  const context=await browser.newContext()
+  const page=await context.newPage()
   await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:
     '<title>Example draft</title><p>Thursday afternoon</p><input id="simple"><textarea></textarea>'+
     '<div contenteditable="true" style="min-height:30px"></div><input type="password">'+
@@ -116,6 +117,35 @@ try{
     console.log(offered?'PASS Chrome focus change canceled an offered edit':'PASS Chrome refused nonempty editor')
   }
   const simple=page.locator('#simple')
+  // Real tab switch, then a new snapshot after clicking back into the field.
+  // The production helper must refuse the stale capture without typing in
+  // either tab. Neither a keyboard submission nor a navigation is allowed.
+  const other=await context.newPage()
+  await other.route('**/*',r=>r.fulfill({contentType:'text/html',
+    body:'<title>Other draft</title><input id="elsewhere">'}))
+  await other.goto('https://other.invalid/')
+  await page.bringToFront()
+  await simple.fill('')
+  await page.evaluate(()=>{
+    window.submitKeys=0
+    document.addEventListener('keydown',e=>{if(e.key==='Enter')window.submitKeys++})
+  })
+  const stale=await attempt(simple,{production:true,before:async()=>{
+    await other.bringToFront()
+    await other.locator('input').click()
+    await delay(350)
+  }})
+  assert(stale.offered&&stale.code!==0&&stale.value==='')
+  assert.equal(await other.locator('input').inputValue(),'')
+  await page.bringToFront()
+  const fresh=await attempt(simple,{production:true})
+  assert.equal(fresh.code,0)
+  assert.equal(fresh.value,'Hello Mac')
+  assert.equal(await page.evaluate(()=>window.submitKeys),0)
+  assert.equal(await other.locator('input').inputValue(),'')
+  assert.equal(page.url(),'https://example.invalid/')
+  await other.close()
+  console.log('PASS Chrome tab switch invalidates stale edit, fresh refocus inserts once')
   for(const [initial,select,expected] of [
     ['left chosen item right',[5,16],'left Hello Mac right'],
     ['existing ',[9,9],'existing Hello Mac']

@@ -1,7 +1,7 @@
 name: Private Windows checks
 on:
   push:
-    branches: [cloud/signflow-0.5.1]
+    branches: [cloud/signflow-0.5.1, cloud/signflow-ui-redesign]
   # GitHub enables manual dispatch once this workflow is on the default
   # branch. Until then a push can use the repository variable or tracked file.
   workflow_dispatch:
@@ -19,6 +19,33 @@ concurrency:
   group: private-windows-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  renderer:
+    if: github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install chromium --with-deps
+      - run: npm run build
+        id: build
+      - run: npm run check
+      - name: Desktop layout, keyboard and accessibility checks
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node tests/desktop-design.mjs
+      - name: Editor context without a real screen or model
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node tests/editor-context.mjs
+      - name: Local WebRTC receiver with synthetic camera and scripted recognition
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npm run test:packaged-camera
   windows:
     if: github.event.repository.private
     runs-on: windows-2022
@@ -69,13 +96,86 @@ jobs:
       - name: Store only the private setup and checksum
         uses: actions/upload-artifact@v6
         with:
-          name: SignFlow-0.6.3-Windows
+          name: SignFlow-0.7.0-Windows
           path: |
-            release/SignFlow-0.6.3-Setup.exe
-            release/SignFlow-0.6.3-Setup.exe.sha256
+            release/SignFlow-0.7.0-Setup.exe
+            release/SignFlow-0.7.0-Setup.exe.sha256
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+      - name: Store staged Windows renderer captures from synthetic fixtures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: SignFlow-staged-windows-simulations
+          path: release/windows-fixtures/fixture-*.png
+          if-no-files-found: warn
+          retention-days: 14
+  installed:
+    needs: windows
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [fresh, upgrade]
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          name: SignFlow-0.7.0-Windows
+          path: release
+      - name: Retrieve the private 0.6.3 setup while it is retained
+        if: matrix.profile == 'upgrade'
+        id: previous
+        continue-on-error: true
+        uses: actions/download-artifact@v6
+        with:
+          run-id: 52907323084
+          github-token: ${{ github.token }}
+          name: SignFlow-0.6.3-Windows
+          path: .work/previous
+      - name: Recover the exact 0.6.3 source if the archive is unavailable
+        if: steps.previous.outcome == 'failure'
+        uses: actions/checkout@v6
+        with:
+          ref: 2a9faf917a97e3cbb62572d499c5d92138a73cfd
+          path: .work/baseline
+          persist-credentials: false
+      - if: steps.previous.outcome == 'failure'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build replacement baseline, identified as a rebuild in the evidence
+        if: steps.previous.outcome == 'failure'
+        working-directory: .work/baseline
+        run: |
+          $env:MAKENSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $env:MAKENSIS) -or (Get-Item $env:MAKENSIS).VersionInfo.FileVersionRaw -lt [version]"3.11") {
+            choco upgrade nsis -y --no-progress
+            if ($LASTEXITCODE) { throw 'Could not install NSIS' }
+          }
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE) { throw 'Could not install baseline dependencies' }
+          npm run package:win
+      - name: Open the installed Start shortcut on a clean runner
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          BASELINE: ${{ steps.previous.outcome }}
+        run: ./tests/windows-installed.ps1 -Scenario ${{ matrix.profile }}
+      - name: Store only installed app window captures and provenance
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: SignFlow-Windows-${{ matrix.profile }}-screens
+          path: release/installed-proof/
+          if-no-files-found: error
+          retention-days: 14
   arm64:
     needs: windows
     runs-on: windows-11-arm
@@ -86,12 +186,20 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v6
         with:
-          name: SignFlow-0.6.3-Windows
+          name: SignFlow-0.7.0-Windows
           path: release
       - name: Install the same setup on ARM64 and test both bar activations
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: ./tests/windows-arm64.ps1
+      - name: Store staged Windows renderer captures from synthetic fixtures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: SignFlow-staged-arm64-simulations
+          path: release/windows-fixtures/fixture-*.png
+          if-no-files-found: warn
+          retention-days: 14
   comet:
     if: github.event.repository.private
     runs-on: windows-2022
@@ -152,6 +260,14 @@ jobs:
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: node tests/windows-dive.mjs
+      - name: Store staged Windows renderer captures from synthetic fixtures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: SignFlow-staged-forms-simulations
+          path: release/windows-fixtures/fixture-*.png
+          if-no-files-found: warn
+          retention-days: 14
   signing:
     if: github.event.repository.private
     runs-on: ubuntu-latest
@@ -215,7 +331,7 @@ jobs:
         if: matrix.os == 'windows-2022'
         uses: actions/upload-artifact@v6
         with:
-          name: SignFlow-0.6.3-Owner
-          path: release/SignFlow-0.6.3-Owner-Setup.zip
+          name: SignFlow-0.7.0-Owner
+          path: release/SignFlow-0.7.0-Owner-Setup.zip
           if-no-files-found: error
           retention-days: 14
