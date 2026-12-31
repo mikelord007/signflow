@@ -11,12 +11,13 @@ const localLive=!!window.platform?.localLive
 export const hosted=!!API_ORIGIN&&!localLive&&window.platform?.name!=='Windows'
 export const enabled=hosted||localLive
 type Props=FormCapture & {
+  onCode?:(code:string)=>void,
   review?:ReviewController,piece?:{a:number,b:number,revision:number},
   hide?:boolean,inhibit?:boolean,onFinal?:()=>void,onCaptureStart?:()=>void,allowContinuation?:boolean,
   tour?:'camera'|'phone',mobileToken?:string,onDelta?:(s:string)=>void,onStatus?:(s:string)=>void,finishRequested?:boolean
 }
 function release(s?:MediaStream){s?.getTracks().forEach(t=>t.stop())}
-export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,piece,tour,mobileToken,onDelta,onStatus,finishRequested,hide,inhibit,onFinal,onCaptureStart,allowContinuation}:Props){
+export function CameraPanel({onCode,busy,setBusy,onText,replacing,abort,review,piece,tour,mobileToken,onDelta,onStatus,finishRequested,hide,inhibit,onFinal,onCaptureStart,allowContinuation}:Props){
   const video=useRef<HTMLVideoElement>(null)
   const live=useRef<Live>()
   const local=useRef<MediaStream>()
@@ -200,7 +201,7 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
       <div className="row"><button className="primary" onClick={start}>Continue</button><button onClick={()=>ask(false)}>Cancel</button></div>
     </div>}
     {hosted&&!busy&&<p className="cameraPrivacy">Sign-Speak translates your video and may use it for training. No audio.</p>}
-    {hosted&&!busy&&!mobileToken&&<input type="password" autoComplete="off" aria-label="SignFlow access code" placeholder="SignFlow access code" value={code} onChange={e=>setCode(e.target.value)}/>}
+    {hosted&&!busy&&!mobileToken&&<input type="password" autoComplete="off" aria-label="SignFlow access code" placeholder="SignFlow access code" value={code} onChange={e=>{setCode(e.target.value);onCode?.(e.target.value)}}/>}
     {hosted&&tour!=='camera'&&!mobileToken&&<PhoneWriter code={checking||blocked?'':code} busy={busy} setBusy={setBusy}
       abort={()=>{review?.cancel();abort()}} onBegin={()=>{onCaptureStart?.();review?.begin()}} onDelta={s=>review?.delta(s,'phone')}
       onText={s=>{const value=review?review.finish(s,'phone',[],piece):s;if(value)onText(value)}}/>}
@@ -235,7 +236,6 @@ export function CameraPanel({busy,setBusy,onText,replacing,abort,help,review,pie
       <small>Camera previews stay on this device.</small>
     </div>}
     </div>
-    {help&&!busy&&(options||status.includes('denied'))&&<button className="link" onClick={help}>Camera permission help</button>}
     </div>}
   </div>
 }

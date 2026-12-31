@@ -19,15 +19,15 @@ A person who prefers ASL may read an invitation in English and know exactly how 
 
 ### New work
 
-The project started with research notes, a scripted context experiment and an offline avatar check. During the build window we developed the SignFlow interface, shared draft and evidence logic, review and correction flow, browser and Windows insertion adapters, interactive practice site, API session service and WebRTC client. The fictional examples demonstrate the interaction. They provide no evidence about recognition quality or user preferences.
+The project started with research notes, a scripted context experiment and an offline avatar check. During the build window we developed the SignFlow interface, shared draft and evidence logic, review and correction flow, practice fields and a Windows insertion adapter, interactive practice site, API session service and WebRTC client. The fictional examples demonstrate the interaction. They provide no evidence about recognition quality or user preferences.
 
 ### Integration
 
-The SignFlow server requests one-use credentials from POST /v1/realtime/client_secrets. A consenting user’s camera sends video to Sign-Speak over WebRTC. The client posts an SDP offer to /v1/realtime/calls, waits for admission, then sends slr.start and slr.stop. The connected browser default uses IRIS 5 Glimpse for provisional text and Glance for final English. The shared Windows default uses View for final English. The client checks a small set of reference patterns against user-selected evidence locally. The user can also work directly with the translation. Scripted practice makes no recognition call.
+The SignFlow server requests one-use credentials from POST /v1/realtime/client_secrets. A consenting user’s camera sends video to Sign-Speak over WebRTC. The client posts an SDP offer to /v1/realtime/calls, waits for admission, then sends slr.start and slr.stop. The connected browser default uses IRIS 5 Glimpse for provisional text and Glance for final English. The shared Windows default uses View for final English. With permission, the text resolver can interpret the approved transcript and excerpts. SignFlow checks the returned references before review. The user can also work directly with the translation. Scripted practice makes no recognition call.
 
 ### Technical verification
 
-The session endpoint is in apps/api/server.mjs, WebRTC handling in packages/media/live.ts, evidence checks in packages/core/draft.ts and Chrome insertion in apps/extension/target.js. To verify a live run, open the frozen demo, grant camera access with consent, and compare the final translation with the reviewed draft. Changing the invitation alters the selected evidence locally. The same movement through scripted practice tests editing and insertion only.
+The session endpoint is in apps/api/server.mjs, WebRTC handling in packages/media/live.ts, evidence checks in packages/core/draft.ts and Windows insertion in apps/desktop/Target.cs. To verify a live run, open the frozen demo, grant camera access with consent, and compare the final translation with the reviewed draft. Changing the invitation alters the selected evidence locally. The same movement through scripted practice tests editing and insertion only.
 
 On December 24 a local test sent a synthetic avatar through real IRIS 5 Glance and Glimpse. The final run returned one final reading, matched an invitation time and inserted a reply in the fictional inbox. This verifies the test path only. No human signing or deployed judge session has been evaluated.
 

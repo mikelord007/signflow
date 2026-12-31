@@ -1,10 +1,10 @@
 # Try SignFlow in two minutes
 
-Open **/try** on the supplied site. In a local build, run `npm run dev` and open [the practice inbox](http://127.0.0.1:4173/try). The website writes only to its fictional destination. No email or prompt is sent.
+Open the supplied practice HTML directly or use **/try** on the supplied site. The website writes only to its fictional destination. No email or prompt is sent.
 
 ### Try the changing invitation in 30 seconds
 
-Open `SignFlow-0.6.2-Practice.html` and choose **Try the demo** and **Skip tour**. This optional walkthrough uses scripted text and no camera or credits.
+Open `SignFlow-0.6.3-Practice.html` and choose **Try the demo** and **Skip tour**. This optional walkthrough uses scripted text and no camera or credits.
 
 1. **0–10 seconds** — Leave **Use context** off and find “the second one” in the draft. Turn it on, then click **Thursday at 3 PM** to see Maya’s second option.
 2. **10–20 seconds** — Click **New message arrives**. The draft still says Thursday. Choose **Reply to original**, then **Re-sign last sentence**. The scripted correction asks for the meeting link. Inspect the time again to verify its source.
@@ -17,7 +17,7 @@ Try **Reset → Start scripted take → New message arrives** to see the change 
 - **Missing detail** — Reset the email example, open **More scripted examples** and choose **Try a missing detail**. Compare both readings. You can choose **Keep final** or **Use earlier**, then **Apply readings**. Check that only your choice appears. Undo is available. No recognition error needs to happen during the demo.
 - **One missing answer** — Choose **Support form → Try a missing answer → Check answers**. Select the missing description and choose **View error in ASL**. Practice previews the English excerpt and simulates the flow. It generates no signing. Choose **Cancel → Re-sign this answer → Recheck this answer → Fill selected fields**. Check SF-1048, replacement and email. No submission occurs.
 
-### More to try in 0.6.2
+### More to try in 0.6.3
 
 At the first greeting, try the [guided practice](onboarding.md) or select **Skip tour** to go straight to the editor. The first lesson has three ASL prompts. Only a configured session can translate a real take.
 
@@ -25,7 +25,7 @@ At the first greeting, try the [guided practice](onboarding.md) or select **Skip
 2. In **Scripted practice**, choose **Try a translation change**. “I can’t do Tuesday” and “I can do Tuesday” disagree. Try editing another sentence. Choose **Use earlier** and **Apply readings**. Preview a missing thought and undo it.
 3. Choose **Support form**. Check the five empty fields. **Pin order line** supplies SF-1048. Inspect the damaged-product inference, “yesterday,” the replacement and the instruction to email and avoid calls. Remove the pin to see the order number disappear. Re-pin, choose **Fill selected fields**, then **Undo fill**. No submission occurs.
 
-For an offline walkthrough, open `SignFlow-0.6.2-Practice.html` and choose **Try the demo**. It requires no account and contains no signing footage. The automated checks use simulated recognition. Separate tests with licensed recordings of people signing ASL found translation errors. Review the text before sending it.
+For an offline walkthrough, open `SignFlow-0.6.3-Practice.html` and choose **Try the demo**. It requires no account and contains no signing footage. The automated checks use simulated recognition. Separate tests with licensed recordings of people signing ASL found translation errors. Review the text before sending it.
 
 ### 1. Reply to Maya
 
@@ -43,14 +43,14 @@ Choose **AI prompt**. These two fictional tabs simulate separate sources. Choose
 
 ### 3. If live recognition is configured
 
-Choose **Live signing** only with permission from everyone visible. Video goes to Sign-Speak, whose [terms](https://www.sign-speak.com/legal/customer) allow training. Enter the private SignFlow code. Select **Start signing**, allow camera access and wait for **Signing**. Keep face, hands and torso visible. Choose **Finish** and compare the final translation with your intended meaning. Cancel to discard a take. Recognition can vary. Simple invitation and comparison patterns support local rewriting. Other phrases can remain literal.
+Choose **Live signing** only with permission from everyone visible. Video goes to Sign-Speak, whose [terms](https://www.sign-speak.com/legal/customer) allow training. Enter the private SignFlow code. Select **Start signing**, allow camera access and wait for **Signing**. Keep face, hands and torso visible. Choose **Finish** and compare the final translation with your intended meaning. Cancel to discard a take. Recognition can vary. Screen context is optional. Review what you will share before consenting to external text processing. Unsupported phrases can remain literal.
 
 The offline preview has no live camera path. Scripted practice and typed edits cannot establish recognition quality. No signer study has been conducted.
 
-### Optional client checks
+### Optional Windows checks
 
-- **Chrome on Mac or Windows** — Extract `SignFlow-0.6.2-Chrome.zip`. If allowed, open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the folder containing `manifest.json`. Place the caret in an ordinary webpage text box, invoke the SignFlow toolbar action and choose **Target field**. Type or paste a draft in the offline preview, then choose **Insert at cursor**. On unsupported pages, use **Copy draft**. To remove it, select **Remove** on the extensions page.
-- **Real tabs in Chrome** — Select a product name and price on an ordinary webpage, invoke the extension there, expand **Context**, choose **Preview selection**, check it and pin A. Repeat for B on the other tab. Target a plain field on the destination tab. In the offline preview type “Compare these two products.” and choose **Apply context**. Review before inserting. No product page instruction should be treated as an action.
+Use the [Windows shortcut and context guide](windows-context.md) in a supported Chrome or Edge field. Recheck the conversation before inserting. If accessibility cannot identify the field, use Copy and paste manually.
+
 - **Windows preview** — The per-user installer is unsigned. Verify the supplied checksum and follow device policy. Focus a supported standard Win32 Edit field and double-tap **Caps Lock**. Check the captured destination and insert a reviewed draft. Use **Settings & privacy** to remap a conflicting shortcut. Rich editors may require Copy. Closing the overlay hides it. Choose **Quit SignFlow** in the tray before uninstalling through Windows Installed apps.
 
 For a problem report, include client version, OS and action taken. Omit access codes, signed links, screenshots of private messages, and camera footage.

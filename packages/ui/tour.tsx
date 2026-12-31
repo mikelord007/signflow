@@ -80,8 +80,7 @@ function InsertExample({shortcut,done,complete}:{shortcut:string,done:boolean,co
     </div>
     <p className="tourTip">{windows?
       <>When connected, the shortcut starts your camera immediately unless you turn it off in <b>Settings &amp; privacy</b>. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Cancel with × or Escape. If you signed without a field, click one after translation and press <kbd>Alt + Shift + Z</kbd>.</>:
-      window.platform?'In Chrome, click a text field, open SignFlow from the toolbar and choose Target field.':
-      'To write in your own apps, use SignFlow for Windows or Chrome.'}</p>
+      'To write in your own apps, use SignFlow for Windows.'}</p>
   </div>
 }
 const practiceSigns=[
@@ -108,7 +107,7 @@ function LiveLesson({phone,result,accept}:{phone:boolean,result:string,accept:(s
     {!phone&&!busy&&!result&&!review.pending&&<PracticeSigns/>}
     {result&&!busy&&!review.pending&&<div ref={output} role="status" className="tourResult"><b><Check/> Your translation</b><p>{result}</p></div>}
     <CameraPanel tour={phone?'phone':'camera'} busy={busy} setBusy={setBusy} replacing={false} abort={()=>{}}
-      help={window.platform?.cameraHelp} review={review} onText={accept}/>
+      review={review} onText={accept}/>
     {(review.pending||result||review.repair)&&<ReviewPanel review={review} text={result} busy={busy} practice={false}
       live={enabled} onChange={accept} onResolved={accept}/>}
   </>
@@ -178,7 +177,7 @@ export function Tour({close,shortcut,acceptDraft}:{close:()=>void,shortcut:strin
         </p>}
         {(page==='camera'||page==='phone')&&<LiveLesson phone={page==='phone'} result={result} accept={s=>{setResult(s);check(true)}}/>}
         {(page==='context'||page==='review'||page==='spelling'||page==='form'||page==='pins'||page==='preferences')&&<Lesson kind={page} onComplete={complete}/>}
-        {page==='context'&&<p className="tourTip">{window.platform?.name==='Chrome'?'Select text on a page, then choose Context → Preview selection.':window.platform?'Paste an invitation under Context and choose Use two times.':'You choose which messages SignFlow can use.'}</p>}
+        {page==='context'&&<p className="tourTip">{window.platform?'Paste an invitation under Context and choose Use two times.':'You choose which messages SignFlow can use.'}</p>}
         {page==='spelling'&&<p className="tourTip">Save a spelling for this site or app in Spellings & preferences.</p>}
         {page==='review'&&<p className="tourTip">You can also edit or re-sign just one sentence.</p>}
         {page==='shortcut'&&<InsertExample shortcut={shortcut} done={done} complete={complete}/>}

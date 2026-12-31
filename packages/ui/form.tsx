@@ -1,23 +1,14 @@
 import {Fragment,useEffect,useState,useRef,type ReactNode} from 'react'
-import {Check,Copy,ClipboardList,Link2,MousePointer2,Package,Pin,RefreshCw,Trash2,Undo2} from 'lucide-react'
+import {Check,Copy,ClipboardList,Link2,Package,Pin,RefreshCw,Trash2,Undo2} from 'lucide-react'
 import {alternate,explanation,fixture,orderLine,propose,validAnswer,type Field,type Answer,type Override} from '../core/form'
 import type {Platform} from './platform'
 import {AvatarReader} from './avatar'
 
-type PageCheck={revision:string,error?:string}
-type AnswerCheck={basis:string,error?:string,revision?:string,stale?:boolean}
+type AnswerCheck={basis:string,error?:string,stale?:boolean}
 
-type FormBridge={
-  capture():Promise<{field:Field,origin:string,replaced?:string}>,
-  check(id:string):Promise<PageCheck|null>,
-  verifyError(id:string,revision:string,correct?:boolean):Promise<boolean>,
-  write(id:string,value:string,undo?:boolean):Promise<boolean>,
-  remove(id:string):Promise<void>,reset():void,onChange?(fn:()=>void):()=>void
-}
-declare global {interface Window {signflowForm?:FormBridge}}
 export type FormCapture={
   busy:boolean,setBusy:(v:boolean)=>void,onText:(s:string)=>void,
-  replacing:boolean,abort:()=>void,help?:()=>void,text?:string
+  replacing:boolean,abort:()=>void,text?:string
 }
 export type FormExtras={
   text:string,setText:(s:string)=>void,pin:string,applyPreference:(s:string)=>void,disabled:boolean,scope:string
@@ -40,9 +31,8 @@ function ControlBox({field,label,value,change,save,disabled}:{field:Field,label:
 }
 
 export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}:Props){
-  const chrome=app?.name==='Chrome', win=app?.name==='Windows', sample=!app&&!live
-  const bridge=chrome?window.signflowForm:undefined
-  const initial=()=>chrome?[]:fixture.map(selected)
+  const win=app?.name==='Windows', sample=!app&&!live
+  const initial=()=>fixture.map(selected)
   const [rows,setRows]=useState<Entry[]>(initial)
   const [text,update]=useState(sample?explanation:'')
   const [scripted,setScripted]=useState(sample)
@@ -50,7 +40,6 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
   const [pin,setPin]=useState('')
   const [preference,setPreference]=useState('')
   const [status,notify]=useState('')
-  const [origin,setOrigin]=useState('')
   const [native,setNative]=useState('')
   const [busy,setBusy]=useState(false)
   const [writing,setWriting]=useState(false)
@@ -64,10 +53,9 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
   const cards=useRef(new Map<string,HTMLDivElement>())
   const guard=useRef(0)
   const locked=useRef(false)
-  const confirmed=useRef(new Map<string,string>())
   const targets=useRef(new Map<string,Control>())
   const disabled=busy||writing||reviewBlocked
-  const scope=chrome?origin:win?(native?'Windows:'+native.split(' - text field')[0]:''):location.origin==='null'?'':location.origin
+  const scope=win?(native?'Windows:'+native.split(' - text field')[0]:''):location.origin==='null'?'':location.origin
   const clearReview=useRef(onReset)
   clearReview.current=onReset
   const sources={text,pin,preference}
@@ -124,13 +112,11 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
     try{
       for(const row of one?[one]:review.filter(r=>r.include)){
         const {id,kind}=row.field
-        const page=chrome?await bridge?.check(id):undefined
-        if(run!==guard.current)return
-        const changed=chrome?!page:targets.current.get(id)?.value!==(row.written??row.field.previous)
-        const message=chrome?page?.error:kind==='description'&&!row.value.trim()&&!row.field.previous
+        const changed=targets.current.get(id)?.value!==(row.written??row.field.previous)
+        const message=kind==='description'&&!row.value.trim()&&!row.field.previous
           ?'Please describe what went wrong with your item.':undefined
-        patch(id,{checked:{basis:row.basis,error:message,revision:page?.revision,stale:changed}})
-        if(changed&&!chrome)setStale(id)
+        patch(id,{checked:{basis:row.basis,error:message,stale:changed}})
+        if(changed)setStale(id)
       }
       setSummary(true)
       notify(one?'Checked '+one.field.label+'. Other answers are unchanged.':'Checked selected answers. Nothing was submitted.')
@@ -140,21 +126,11 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
   }
   async function correct(row:Review,sign:boolean){
     if(disabled||locked.current||replacement)return
-    const id=row.field.id
-    if(row.written){
-      const run=guard.current
-      locked.current=true;setWriting(true)
-      const ok=row.checked?.revision&&await bridge?.verifyError(id,row.checked.revision,true)
-      if(run!==guard.current)return
-      locked.current=false;setWriting(false)
-      if(!ok){notify('The page changed. Check this answer again.');return}
-      confirmed.current.delete(id)
-      patch(id,{field:{...row.field,previous:row.written},written:undefined,approved:undefined})
-    }
+    if(row.written)return
     if(sign){
       resign(row)
       if(live)requestAnimationFrame(()=>document.querySelector('.formCamera')?.scrollIntoView({block:'center'}))
-    }else requestAnimationFrame(()=>focusAnswer(id))
+    }else requestAnimationFrame(()=>focusAnswer(row.field.id))
   }
   function edit(id:string,value:string,source:Override['source']='edit'){
     patch(id,{override:{value,source},choice:undefined,approved:undefined})
@@ -164,47 +140,22 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
   function reset(){
     setSummary(false);setChecking(false)
     guard.current++;locked.current=false
-    confirmed.current.clear()
-    bridge?.reset();app?.reset();clearReview.current?.()
+    app?.reset();clearReview.current?.()
     setEpoch(n=>n+1);setBusy(false);setWriting(false)
-    setText('');setLine('');setPin('');setPreference('');setOrigin('');setNative('')
+    setText('');setLine('');setPin('');setPreference('');setNative('')
     setScripted(false);inspect('');replace('');setStale('')
     setRows(initial())
     if(!app)for(const el of targets.current.values())el.value=''
     notify('Form answers cleared.')
   }
   useEffect(()=>{
-    const changed=()=>{
-      setSummary(false);setChecking(false)
-      guard.current++;locked.current=false;bridge?.reset()
-      clearReview.current?.()
-      setRows([]);setOrigin('');setWriting(false);setBusy(false)
-      setLine('');setPin('');setPreference('');inspect('');replace('');setEpoch(n=>n+1)
-      const labels=[...confirmed.current.values()]
-      confirmed.current.clear()
-      notify('You changed pages. '+(labels.length?'Already filled '+labels.join(', ')+'. ':'')+'Check the previous page before choosing fields again.')
-    }
-    const unbind=app?.onChange?.(changed)
-    const watch=bridge?.onChange?.(changed)
     const dispose:unknown=app?.onTarget?.(()=>{
       setNative('')
       void app.target().then(setNative).catch(()=>notify('SignFlow couldn’t confirm the text box. You can copy each answer instead.'))
     })
-    return ()=>{guard.current++;unbind?.();watch?.();if(typeof dispose==='function')dispose();bridge?.reset();app?.reset()}
-  },[app,bridge])
+    return ()=>{guard.current++;if(typeof dispose==='function')dispose();app?.reset()}
+  },[app])
 
-  async function capture(){
-    if(!bridge||locked.current)return
-    const run=guard.current
-    setWriting(true);locked.current=true
-    try{
-      const {field,origin,replaced}=await bridge.capture()
-      if(guard.current!==run)return
-      setRows(prev=>[...prev.filter(r=>r.field.id!==replaced),selected(field)])
-      setOrigin(origin);notify('Added '+field.label+'. Select the next field to add it.')
-    }catch{if(guard.current===run)notify('Choose a visible field on the form. SignFlow skips sensitive fields and those it can’t fill safely.')}
-    finally{if(guard.current===run){setWriting(false);locked.current=false}}
-  }
   async function previewSelection(){
     const run=guard.current
     try{
@@ -236,7 +187,6 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
     const {field,answer,override}=row
     if(!undo&&(!answer||!validAnswer(field,sources,answer,override)))return false
     const next=undo?field.previous:row.value
-    if(chrome)return !!await bridge?.write(field.id,next,undo)
     if(win)return !undo&&!!native&&await app!.insert(next)
     const el=targets.current.get(field.id)
     if(!el||!el.isConnected||el.disabled||el.value!==(undo?row.written:field.previous))return false
@@ -259,8 +209,6 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
           break
         }
         patch(row.field.id,{written:undo?undefined:row.value,checked:undefined})
-        if(undo)confirmed.current.delete(row.field.id)
-        else confirmed.current.set(row.field.id,row.field.label)
         completed.push(row.field.label)
         stopped=''
       }
@@ -290,13 +238,8 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
     <section className="editor" aria-label="Review form answers">
       <div className="sectionTitle"><div className="eyebrow"><ClipboardList/>Form answers</div>
         <button disabled={busy||writing} className="link" onClick={reset}><Trash2/>Clear form</button></div>
-      {chrome&&<div className="formTarget">
-        <p>Select a field on the page, then add it here. Review each answer before filling the form.</p>
-        <button disabled={disabled||!bridge} onClick={capture}><MousePointer2/>Add focused field</button>
-        {origin&&<small>{origin}</small>}
-      </div>}
       {win&&<div className="formTarget">
-        <p>Copy each answer into your form. If you chose Open editor on the floating bar, check the selected text box before inserting an answer.</p>
+        <p>Windows cannot link website errors to these answers. Check the form yourself and copy each answer. If you chose Open editor on the floating bar, check the selected text box before inserting an answer.</p>
         <strong>{native||'No text box selected'}</strong>
       </div>}
       <div className="formPin">
@@ -310,7 +253,7 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
       </div>
       {live&&camera&&<fieldset key={epoch} disabled={writing} className="formCamera">
         {replacing&&<p>Replace only {replacing.field.label}. <button className="link" disabled={busy} onClick={()=>replace('')}>Cancel replacement</button></p>}
-        {camera({busy,setBusy,text,help:app?.cameraHelp,replacing:!!replacement,abort:()=>replace(''),onText:s=>{
+        {camera({busy,setBusy,text,replacing:!!replacement,abort:()=>replace(''),onText:s=>{
           if(!s.trim()){notify('No answer received. Try signing again.');return}
           if(replacement){edit(replacement,s,'resign');replace('')}
           else{setScripted(false);setText(s)}
@@ -327,7 +270,7 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
         <button disabled={disabled||!!replacement} onClick={()=>checkAnswers()}>Check answers</button>
         {checking&&<small role="status">Checking selected answers…</small>}
         {summary&&<>
-          <small>Review each proposal before filling.{chrome?' Only visible errors linked to selected fields are shown.':''}</small>
+          <small>Review each proposal before filling.</small>
           {review.filter(r=>r.include).map(r=><button key={r.field.id} className="answerJump" disabled={disabled}
             onClick={()=>focusAnswer(r.field.id)}><span>{r.field.label}</span><span data-state={r.state}>{r.state}{r.state==='Missing'&&!r.field.required&&!r.checked?.error?' · optional':''}</span></button>)}
         </>}
@@ -342,20 +285,14 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
             <div className="sectionTitle">
               {app?<label><input type="checkbox" aria-label={'Include '+label} disabled={frozen} checked={include} onChange={()=>patch(id,{include:!include,checked:undefined})}/>{label}</label>:<strong>{label}</strong>}
               {written&&<small><Check/> Filled</small>}
-              {chrome&&(!written||row.checked?.stale)&&<button className="link" disabled={disabled} onClick={()=>{
-                confirmed.current.delete(id)
-                void bridge?.remove(id)
-                setRows(prev=>prev.filter(r=>r.field.id!==id))
-              }}>Remove field</button>}
             </div>
             {include&&<>
-              {summary&&row.checked?.stale&&<p className="notice">{chrome?'The field changed. Remove it and add the current field.':'Check the current field value again.'}</p>}
+              {summary&&row.checked?.stale&&<p className="notice">Check the current field value again.</p>}
               {summary&&row.current&&!row.checked?.stale&&row.checked?.error&&<div className="fieldError">
-                <small>{chrome?'English error on the page':'Practice form error'}</small>
+                <small>Practice form error</small>
                 <p>{row.checked.error}</p>
-                {chrome&&row.state==='Ready'&&<small>Correction ready. Check the site again after filling.</small>}
-                {!disabled&&!replacement&&<AvatarReader formError practice={!live} key={row.checked.revision||id} text={row.checked.error}
-                  verify={chrome?async()=>!!await bridge?.verifyError(id,row.checked!.revision!):undefined}
+                {!disabled&&!replacement&&<AvatarReader formError practice={!live} key={row.basis} text={row.checked.error}
+                  verify={async()=>targets.current.get(id)?.value===(row.written??field.previous)}
                   onReply={()=>void correct(row,false)}/>}
                 <div className="row">
                   {(live||scripted)&&<button type="button" disabled={disabled||!!replacement} onClick={()=>correct(row,true)}>Re-sign this answer</button>}

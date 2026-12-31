@@ -20,7 +20,7 @@ async function setup(t, overrides = {}, provider = success) {
   const calls = []
   const app = server({
     SIGNFLOW_ORIGIN:origin,
-    SIGNFLOW_ALLOWED_ORIGINS:'chrome-extension://test',
+    SIGNFLOW_ALLOWED_ORIGINS:'https://client.example',
     SIGNFLOW_LEDGER:':memory:',
     SIGNFLOW_PROVIDER_CAP_CONFIRMED:'yes',
     SIGNFLOW_ACCESS_CODE:access,
@@ -64,7 +64,7 @@ test('sessions require origin, access code and an empty POST', async t => {
 
 test('the server fixes model settings and exposes only one-use material', async t => {
   const {post, calls} = await setup(t)
-  const res = await post(access,undefined,{headers:{Origin:'chrome-extension://test'}})
+  const res = await post(access,undefined,{headers:{Origin:'https://client.example'}})
   assert.equal(res.status,200)
   assert.equal(res.headers.get('Cache-Control'),'no-store')
   assert.equal(calls.length,1)
@@ -193,4 +193,28 @@ test('malformed upstream responses and billing errors are distinguished without 
     retry=true
     assert.equal((await post()).status,200)
   }
+})
+
+test('connected web context needs an authorized code and its own finite allowance',async t=>{
+  const literal={decision:'literal',intent:'none',fragments:[],candidates:[]}
+  const input={text:'Hello',sources:[{id:'s1',group:1,quote:'See you soon'}]}
+  const body=JSON.stringify(input)
+  const headers={'Content-Type':'application/json'}
+  const path='/api/context'
+  const {post,calls}=await setup(t,{OPENAI_FLOW_DIVE_KEY:randomUUID(),SIGNFLOW_CONTEXT_LIMIT:'1'},
+    ()=>Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(literal)}]}]}))
+  await expectError(post('',path,{body,headers}),401,'access')
+  await expectError(post(judge,path,{body,headers}),503,'configuration')
+  await expectError(post(access,path,{body}),400,'invalid_request')
+  await expectError(post(access,path,{body,headers:{...headers,Origin:'https://wrong.example'}}),403,'origin')
+  await expectError(post(access,path,{body:JSON.stringify({...input,target:'field'}),headers}),400,'invalid_request')
+  assert.equal(calls.length,0)
+  const response=await post(access,path,{body,headers})
+  assert.equal(response.status,200)
+  assert.equal(response.headers.get('Cache-Control'),'no-store')
+  assert.deepEqual(await response.json(),literal)
+  await expectError(post(access,path,{body,headers}),429,'budget')
+  assert.equal(calls.length,1)
+  assert.deepEqual(JSON.parse(JSON.parse(calls[0].body).input),input)
+  assert(!JSON.stringify(calls[0]).includes(access))
 })

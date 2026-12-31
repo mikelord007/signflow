@@ -1,8 +1,9 @@
 import {useState,type ReactNode} from 'react'
-import {ArrowRight,ArrowUpRight,Chrome,Monitor,ShieldCheck,Menu,X,MousePointer2,Hand,TextSelect,ChevronRight,Play} from 'lucide-react'
+import {ArrowRight,ArrowUpRight,Video,Monitor,ShieldCheck,Menu,X,MousePointer2,Hand,TextSelect,Download,Play} from 'lucide-react'
 import {Brand} from '../../packages/ui/brand'
 import {enabled} from '../../packages/ui/camera'
 
+declare const WINDOWS_DOWNLOAD:string
 const standalone=location.protocol==='file:'
 const here=standalone?(location.hash.slice(1).split('#')[0]||'/'):location.pathname
 if(standalone){
@@ -15,7 +16,11 @@ if(standalone){
     if(here!==path){
       location.hash=href
       location.reload()
-    }else document.getElementById(fragment||'root')?.scrollIntoView()
+    }else{
+      const target=document.getElementById(fragment||'root')
+      target?.scrollIntoView()
+      target?.focus({preventScroll:true})
+    }
   })
   addEventListener('hashchange',()=>location.reload())
   addEventListener('load',()=>document.getElementById(location.hash.split('#')[2])?.scrollIntoView())
@@ -44,8 +49,8 @@ function Privacy(){return <>
   <p>Practice uses fictional messages and sample translations. You can explore the inbox without a camera or account.</p>
 
   <h3>What stays on your device?</h3>
-  <p>Your drafts, selected passages, pins and reference images stay in memory while you work. SignFlow checks spellings, possible corrections and policy questions on your device. It compares messages when you choose to share a new one.</p>
-  <p>The Chrome extension can hold up to four selected passages for five minutes. When you insert, it checks the conversation and the chosen text box again. If you need to place the cursor again, you have 15 seconds to choose a spot in the same draft. Moving the cursor alone never writes text.</p>
+  <p>SignFlow holds your draft and pinned passages in memory while you work. SignFlow checks spellings, possible corrections and policy questions on your device. It compares messages when you choose to share a new one.</p>
+  <p>Screen context is optional. Review and redact text before use. With your consent, connected context resolution sends the accepted English translation and approved excerpts to a text model. Screenshots stay local. The offline demo uses scripted replies.</p>
   <p>On Windows, SignFlow checks the focused text box when you use the shortcut. The double-tap shortcut checks only the Caps Lock key and stores no keystrokes. Choosing a different shortcut turns off the Caps Lock check.</p>
 
   <h3>When does video leave my device?</h3>
@@ -71,13 +76,13 @@ function Help(){return <>
   {[
     ['Can I try SignFlow without a camera?', 'Yes. Try the demo with sample translations. In Maya’s invitation, turn on context to see which time “the second one” means. Try changing the last sentence and then undoing the change.'],
     ['How do I use the Windows shortcut?', 'Tap Caps Lock twice or press Ctrl + Shift + Space. With live signing connected and permitted, your camera starts immediately. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Repeating while you wait cancels. You can also cancel with × or Escape. If you signed without a field, click a text box after translation and press Alt + Shift + Z to insert your text. Open SignFlow from Start for the full editor.'],
-    ['Which text boxes work?', 'Windows supports standard text boxes, some rich text fields and plain text inputs in Chrome, Edge and Electron when their accessibility information is complete. For supported rich web editors, click the field, open the Chrome extension and choose Target field. If the destination changes or SignFlow cannot verify it, check the field before you copy and paste.'],
-    ['What if I lose my place in a draft?', 'In a supported Chrome editor, choose Place cursor again. Click or move the cursor in the original draft within 15 seconds. Choose Insert here to confirm or press Esc to cancel.'],
+    ['Which text boxes work?', 'Windows supports standard text boxes, some rich text fields and plain text inputs in Chrome, Edge and Electron when their accessibility information is complete. Some sites hide the caret, the current tab or the identity of the conversation. If the destination changes or SignFlow cannot verify it, check the field before you copy and paste.'],
+    ['What if I lose my place in a draft?', 'Check the conversation and place the cursor again. If SignFlow can’t verify the destination, use Copy and paste the text yourself.'],
     ['What if the question changes?', 'Share the newer message to compare the two invitations. Pick the original or the new options, then review the time before you approve the reply. In the demo, choose New message arrives to try it.'],
     ['How do I check a return policy?', 'In the practice inbox, choose Returns policy, then Use this passage. Ask how long you have for a refund or an exchange. Choose the exact sentence you want to include in your reply.'],
-    ['How do I fill out a form?', 'Open Support form and pin the order line. Check each answer and deselect any you want to skip. Choose Fill selected fields. Undo works while the values are unchanged. You decide when to submit.'],
+    ['How do I fill out a form?', 'In the demo, open Support form and pin the order line. Check each answer and deselect any you want to skip. Choose Fill selected fields. Undo works while the values are unchanged. In your own form on Windows, check each error and copy or insert one answer at a time.'],
     ['Can I use my phone as a camera?', 'If you see Use phone camera, select it and open the address shown on your own phone. Enter the pairing code and compare the device names and numbers on both screens. Disconnect if anything differs.'],
-    ['Where can I get SignFlow?', 'Practice is available here. Chrome and Windows are available by invitation. If you received the Chrome extension, unzip the folder, open the Extensions page in Chrome, turn on Developer mode and choose Load unpacked. Select the extracted folder. The Windows installer is unsigned. Only run a copy from a source you trust.'],
+    ['Where can I get SignFlow?', 'Try the demo here without installing anything. For the private Windows preview, use the installer from your invitation. Verify its checksum with the owner before running the unsigned installer.'],
     ['Why is my camera unavailable?',enabled?'Check your access code and camera permissions. Close any other apps using the camera and try again.':'This page offers practice only. Use SignFlow with live translation enabled to sign with your camera.'],
     ['What if the translation is wrong?', 'In the editor, type a correction or select the phrase and sign it again. Check names, dates and amounts before inserting. If you already inserted text with the Windows shortcut, use Undo in the destination app.'],
     ['How can I report a problem?', 'Contact the person who invited you. Include your device, the app you were writing in and what happened. Leave out private messages, videos, passwords and access codes.']
@@ -95,7 +100,7 @@ export function Site({children}:{children:ReactNode}){
           <div className="overline"><span/>ASL to English dictation</div>
           <h1>Sign in ASL.<br/><em>Write where you work<span>.</span></em></h1>
           <p>Turn American Sign Language into English for emails, messages<br className="wide"/> and forms. Choose where your words go.</p>
-          <div className="cta"><a className="button primary" href="/try">Try the demo <ArrowRight/></a><a className="button secondary" href="#platforms">Explore apps <ChevronRight/></a></div>
+          <div className="cta"><a className="button primary" href="/try">Try the demo <ArrowRight/></a><a className="button secondary" href={standalone?'/#windows':WINDOWS_DOWNLOAD||'#windows'}>Download for Windows <Download/></a></div>
         </div>
       </header>}
     {children}
@@ -112,8 +117,11 @@ export function Site({children}:{children:ReactNode}){
       <section id="platforms" className="below"><div className="overline">Platforms</div><h2>Choose where to write.</h2>
         <div className="steps">
           <div><Play/><h3>Browser practice</h3><p>Reply to an invitation, compare two products or fill out a sample support form.</p><a className="more" href="/try">Try the demo <ArrowRight/></a></div>
-          <div><Chrome/><h3>Chrome extension</h3><p>Write alongside a web page on Mac or Windows. Select a passage to use in your reply.</p><b>By invitation</b></div>
-          <div><Monitor/><h3>Windows desktop</h3><p>Click a text box and tap Caps Lock twice. Once signing, tap twice again or choose ✓ to insert. Cancel with ×.</p><b>By invitation</b></div>
+          <div><Video/><h3>Live web signing</h3><p>Use a camera and an access code to translate ASL on a connected site. Copy the result into your own app.</p><b>{enabled?'Choose Live signing in the editor':'Unavailable in this preview'}</b></div>
+          <div id="windows" tabIndex={-1}><Monitor/><h3>Windows desktop</h3><p>Focus a supported field in Chrome, Edge or a desktop app and tap Caps Lock twice. Review screen context before inserting.</p>
+            <b>Private preview · unsigned installer</b>
+            <p>{standalone?'Look for SignFlow-0.6.3-Setup.exe in your private Windows package.':'Use the installer from your invitation.'} Check the SHA-256 checksum with the owner before running it.</p>
+          </div>
         </div>
       </section>
       <section className="below privacy"><ShieldCheck/><h2>Context is your choice.</h2><p>Context starts off. Share only the passage you want to use and check the exact words behind each suggestion.</p><a className="more" href="/privacy">Read the privacy guide <ArrowRight/></a></section>

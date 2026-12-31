@@ -6,7 +6,7 @@ $dest = Join-Path $root "release/SignFlow-$version-Owner-Setup.zip"
 New-Item -Type Directory -Path "$root/release" -Force | Out-Null
 $files = @('apps/signing/Start Setup.cmd','apps/signing/Update Models.cmd','apps/signing/Connect Flow Dive.cmd','apps/api/mint.mjs','apps/signing/wrangler.jsonc',
   'apps/signing/package.json','apps/signing/package-lock.json','apps/signing/worker.mjs','apps/signing/interpret.mjs',
-  'apps/signing/owner.mjs','docs/shared-signing.md')
+  'apps/signing/owner.mjs','apps/api/context.mjs','apps/desktop/context-protocol.mjs','docs/context.md','docs/shared-signing.md')
 $stream = [IO.File]::Create($dest)
 try {
     $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)

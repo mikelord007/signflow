@@ -1,5 +1,5 @@
 {
-  "name":"signflow","version":"0.6.2","private":true,"type":"module",
+  "name":"signflow","version":"0.6.3","private":true,"type":"module",
   "engines":{"node":">=22.14"},
   "scripts":{
     "dev":"node scripts/build.mjs && node apps/api/server.mjs",
@@ -11,8 +11,7 @@
     "test:packaged-camera":"node tests/packaged-camera.mjs",
     "test:browser":"node tests/browser.mjs",
     "package:win":"pwsh -NoProfile -File scripts/package.ps1",
-    "package:chrome":"pwsh -NoProfile -File scripts/package.ps1 -ChromeOnly",
-    "check":"npm run typecheck && npm test && npm run build && node tests/extension.mjs && npm run test:browser && node tests/camera-ui.mjs && node tests/replay-ui.mjs && node tests/form-browser.mjs && node tests/avatar-ui.mjs && node tests/phone-ui.mjs && node tests/tour-ui.mjs && node tests/recovery-ui.mjs && node tests/conversation-ui.mjs && node tests/ink-ui.mjs && node tests/mascot-ui.mjs && node tests/quick-bar.mjs && node tests/quick-capture.mjs"
+    "check":"npm run typecheck && npm test && npm run build && npm run test:browser && node tests/camera-ui.mjs && node tests/replay-ui.mjs && node tests/form-browser.mjs && node tests/avatar-ui.mjs && node tests/phone-ui.mjs && node tests/tour-ui.mjs && node tests/recovery-ui.mjs && node tests/conversation-ui.mjs && node tests/ink-ui.mjs && node tests/mascot-ui.mjs && node tests/quick-bar.mjs && node tests/quick-capture.mjs"
   },
   "dependencies":{"react":"18.3.1","react-dom":"18.3.1","lucide-react":"0.469.0","@fontsource-variable/inter":"5.3.0"},
   "devDependencies":{"typescript":"5.9.3","@types/react":"18.3.31","@types/react-dom":"18.3.7","esbuild":"0.28.2","playwright":"1.63.0","electron":"32.3.3","prosemirror-model":"1.26.0","prosemirror-state":"1.4.4","prosemirror-view":"1.46.0"}

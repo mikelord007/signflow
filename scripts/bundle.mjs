@@ -15,11 +15,11 @@ export const localModules={name:'local-modules',setup(builder){
     else file=createRequire(importer).resolve(path)
     return {path:file,namespace:'local',sideEffects:false}
   })
-  builder.onLoad({filter:/.*/,namespace:'local'},({path})=>({contents:readFileSync(path),loader:extname(path).slice(1)}))
+  builder.onLoad({filter:/.*/,namespace:'local'},({path})=>({contents:readFileSync(path),loader:extname(path)==='.mjs'?'js':extname(path).slice(1)}))
 }}
-export async function bundle(web,origin){
+export async function bundle(web,origin,windowsDownload=''){
   const output=await build({entryPoints:[web?'apps/web/main.tsx':'packages/ui/client.tsx'],plugins:[localModules],write:false,bundle:true,jsx:'automatic',minify:true,
-    define:{API_ORIGIN:JSON.stringify(origin),'process.env.NODE_ENV':'"production"'},target:'chrome116',legalComments:'none'})
+    define:{WINDOWS_DOWNLOAD:JSON.stringify(windowsDownload),API_ORIGIN:JSON.stringify(origin),'process.env.NODE_ENV':'"production"'},target:'chrome116',legalComments:'none'})
   return output.outputFiles[0].contents
 }
 

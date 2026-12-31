@@ -1,3 +1,4 @@
+import type {ScreenBridge,TextBridge,Scope,SourceReview} from './screen-context'
 export type InkScene={kind:'draw',subject:string,strokes:number[][][]} |
   {kind:'mark'|'click',control:string,style:'circle'|'arrow',rect:{x:number,y:number,width:number,height:number}}
 export type MascotStatus={text:string,state:'idle'|'waiting'|'signing'|'working'|'done'|'error'|'review',
@@ -11,14 +12,7 @@ type MascotBridge={
 }
 export type DiveMode='command'|'google'|'maps'|'youtube'|'gmail'
 export type DivePlan={id:string,labels:string[],review:boolean,click?:boolean,confirmKey?:boolean}
-export type CaretState='off'|'available'|'lost'|'waiting'|'ready'|'canceled'
-export type Platform={
-  caret?:{
-    state:()=>CaretState
-    subscribe:(fn:()=>void)=>()=>void
-    place:()=>void
-    cancel:()=>void
-  }
+export type Platform=ScreenBridge & {
   diveStart?:(mode:DiveMode)=>Promise<boolean>,
   diveMascot?:(value?:boolean)=>Promise<boolean>,
   diveKey?:()=>Promise<boolean>,
@@ -34,21 +28,22 @@ export type Platform={
   liveSetup?:(mode?:'shared'|'legacy'|null)=>
     Promise<'practice'|'shared'|'shared-disabled'|'legacy'|'legacy-disabled'|'configured'|'unavailable'|'saved'|'failed'>,
   restart?:()=>Promise<void>,
-  name:'Chrome'|'Windows', version:string, target:()=>Promise<string>,insert:(text:string)=>Promise<boolean>,
-  scope?:()=>string,selection?:()=>Promise<{source:string,quote:string,identity?:string,
+  name:'Windows', version:string, target:()=>Promise<string>,insert:(text:string)=>Promise<boolean>,
+  selection?:()=>Promise<{source:string,quote:string,identity?:string,
     verify?:()=>Promise<boolean>,verifySource?:()=>Promise<boolean>}>,
-  clearSources?:()=>void,reset:()=>void,cameraHelp?:()=>void,
-  shortcut?:(keys:string)=>Promise<boolean>,currentShortcut?:()=>Promise<string>,onTarget?:(cb:()=>void)=>void,
-  onChange?:(cb:()=>void)=>()=>void
+  reset:()=>void,
+  shortcut?:(keys:string)=>Promise<boolean>,currentShortcut?:()=>Promise<string>,onTarget?:(cb:()=>void)=>void
 }
 declare global {interface Window {platform?:Platform,quickBar?:QuickBarBridge,mascot?:MascotBridge,ink?:{ready:()=>Promise<InkScene>}}}
 
-type QuickBarBridge={
+type QuickBarBridge=TextBridge & {
+  source?:()=>Promise<SourceReview>
+  onContextBlur?:(cb:()=>void)=>()=>void
   localLive:boolean
   divePhase?:(value:string)=>void
   divePlan:(text:string)=>Promise<DivePlan|{message:string}|null>
   diveRun:(id:string)=>Promise<{count:number,error?:string}>
-  ready:()=>Promise<{dive?:DiveMode,typed?:boolean,label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off',autoFrame?:boolean}>
+  ready:()=>Promise<{scope?:Scope,dive?:DiveMode,typed?:boolean,label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off',autoFrame?:boolean}>
   preview:(action:'hide')=>Promise<boolean>
   dismiss:()=>Promise<boolean>
   sounds:()=>Promise<boolean>

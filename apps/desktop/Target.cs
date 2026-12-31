@@ -34,30 +34,6 @@ internal sealed class Target {
     internal const uint GETSEL=0xB0, REPLACESEL=0xC2, GETLIMITTEXT=0xD5, GETPASSWORDCHAR=0xD2;
     const int MULTILINE=4, PASSWORD=0x20, READONLY=0x800;
     const int MaxField=30000;
-    internal static bool Sensitive(string label) {
-        label=Regex.Replace(label.Normalize(NormalizationForm.FormKC), @"[&\p{Cf}]", "");
-        label=Regex.Replace(label, @"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|_", " ");
-        return Regex.IsMatch(label, @"pass(word|code|phrase)?|credential|secret|account|auth|security|payment|card|billing|cv[vc]|one.?time|debit|routing|bank|verification|social.?security|\b(pin|otp|ssn|cc|csc)\b|token", RegexOptions.IgnoreCase);
-    }
-    static bool Recipient(string hint, bool identifier=false) {
-        if (String.IsNullOrEmpty(hint)) return false;
-        // Each UIA property is a separate hint. Normalize Windows mnemonics,
-        // identifiers such as txtBccField and ALL_CAPS names before matching.
-        string s=Regex.Replace(hint.Normalize(NormalizationForm.FormKC), @"[&\p{Cf}]", "");
-        s=Regex.Replace(s, @"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ");
-        s=Regex.Replace(s, @"[^\p{L}]+", " ").Trim().ToLowerInvariant();
-        const string prefix=@"(?:txt|edit|mail|email|address|input)";
-        const string suffix=@"(?:address(?:es)?|field|box|input|edit|line|header|label|picker|text(?:box)?|entry|control)";
-        return (identifier && Regex.IsMatch(s, @"\bto\b")) ||
-            Regex.IsMatch(s, @"^(?:to|send to)\b|\b(?:b?cc|recipients?|addressees?|(?:blind )?carbon copy|blind copy|e ?mail address(?:es)?)\b|^(?:e ?mail|mailbox)$") ||
-            Regex.IsMatch(s, @"\bto(?:$| ?"+suffix+@"\b)") ||
-            Regex.IsMatch(s, @"\b"+prefix+@"(?:to|b?cc|recipients?)"+suffix+@"?\b") ||
-            Regex.IsMatch(s, @"\b(?:b?cc|recipients?)"+suffix+@"\b");
-    }
-    internal static bool ProtectedField(string title,string name,string id,string label,string labelId) {
-        return Sensitive(title+" "+name+" "+id+" "+label+" "+labelId) ||
-            Recipient(name) || Recipient(id,true) || Recipient(label) || Recipient(labelId,true);
-    }
     internal static ulong Message(IntPtr window, uint msg, string text) {
         UIntPtr result;
         if (SendMessageTimeout(window, msg, msg==REPLACESEL ? new IntPtr(1) : IntPtr.Zero,
@@ -131,6 +107,22 @@ internal sealed class Target {
         return cls=="OmniboxViewViews" || cls=="OmniboxView" ||
             comet && (cls=="CometOmniboxViewViews" || cls=="CometOmniboxView");
     }
+    static bool contextMode;
+    // The same textbox can be recycled in a different conversation. Keep
+    // accessible ancestors, document route (when exposed) and runtime IDs
+    // private to this invocation. Never send this metadata to Electron.
+    readonly System.Collections.Generic.List<string> path=new System.Collections.Generic.List<string>();
+    void Remember(UIA.IUIAutomationElement e,int role) {
+        int[] id=e.GetRuntimeId().Cast<int>().ToArray();
+        if(id.Length==0)throw new InvalidOperationException();
+        path.Add(String.Join(".",id));
+        path.Add(e.CurrentAutomationId);
+        path.Add(e.CurrentName);
+        if(role==ControlType.Document.Id) {
+            var value=(UIA.IUIAutomationValuePattern)e.GetCurrentPattern(ValuePattern.Pattern.Id);
+            path.Add(value!=null && value.CurrentIsReadOnly!=0 ? value.CurrentValue : null);
+        }
+    }
     bool AutomationHost(UIA.IUIAutomationElement e,bool browser) {
         if (browser ? framework!="Chrome" :
             framework!="WPF" && framework!="XAML" && framework!="WinUI") return false;
@@ -141,6 +133,7 @@ internal sealed class Target {
         for (int depth=0; e!=null && depth<40; depth++) {
             int role=e.CurrentControlType;
             if (e.CurrentProcessId!=pid || role==ControlType.List.Id) return false;
+            if(contextMode && depth>0)Remember(e,role);
             if (role==ControlType.ComboBox.Id && !(depth==0 && search)) picker=true;
             if (role==ControlType.ToolBar.Id && toolbarDepth<0) toolbarDepth=depth;
             if (browser && depth>0 && document==null && location==null && toolbarDepth<0) {
@@ -187,7 +180,7 @@ internal sealed class Target {
     internal static bool EmptyPrompt(string hint,string full,int start,int end) {
         return !String.IsNullOrWhiteSpace(hint) && hint.Length<=512 &&
             !Regex.IsMatch(hint,@"[\p{Cc}\u2028\u2029\uFFFC\u200B]") &&
-            !Sensitive(hint) && !Recipient(hint) &&
+            !FieldPolicy.Sensitive(hint) && !FieldPolicy.Recipient(hint) &&
             full==hint+"\n" && (start==0 || start==hint.Length) && end==start;
     }
     // A single editable paragraph can appear as Group (no ARIA role) or
@@ -296,9 +289,9 @@ internal sealed class Target {
             labelName=label.CurrentName;
             labelId=label.CurrentAutomationId;
         }
-        if (ProtectedField(title,name,automationId,labelName,labelId) ||
-            Sensitive(help ?? "") || Recipient(help) ||
-            Sensitive(controlClass ?? "") || Recipient(controlClass,true) || !AutomationHost(edit,browser)) return false;
+        if (FieldPolicy.ProtectedField(title,name,automationId,labelName,labelId) ||
+            FieldPolicy.Sensitive(help ?? "") || FieldPolicy.Recipient(help) ||
+            FieldPolicy.Sensitive(controlClass ?? "") || FieldPolicy.Recipient(controlClass,true) || !AutomationHost(edit,browser)) return false;
         if (locate) {
             try {
                 var bounds=edit.GetCurrentPropertyValue(AutomationElement.BoundingRectangleProperty.Id) as double[];
@@ -414,6 +407,18 @@ internal sealed class Target {
         var e = AutomationElement.FromHandle(t.field);
         if (e.Current.IsPassword || !e.Current.HasKeyboardFocus || e.Current.ProcessId!=t.pid ||
             !e.Current.IsEnabled || e.Current.IsOffscreen || !SupportedRole(e.Current.ControlType,t.style)) return null;
+        if(contextMode){
+            var parent=e;
+            for(int i=0;i<40;i++){
+                parent=TreeWalker.RawViewWalker.GetParent(parent);
+                if(parent==null || parent.Current.ProcessId!=t.pid)return null;
+                t.path.Add(String.Join(".",parent.GetRuntimeId()));
+                t.path.Add(parent.Current.AutomationId);
+                t.path.Add(parent.Current.Name);
+                if((IntPtr)parent.Current.NativeWindowHandle==t.window)break;
+                if(i==39)return null;
+            }
+        }
         t.identity = e.GetRuntimeId();
         if (t.identity==null || t.identity.Length==0) return null;
         t.help=e.Current.HelpText;
@@ -424,8 +429,8 @@ internal sealed class Target {
             t.labelName=label.Current.Name;
             t.labelId=label.Current.AutomationId;
         }
-        if (ProtectedField(t.title,t.name,t.automationId,t.labelName,t.labelId) ||
-            Sensitive(t.help ?? "") || Recipient(t.help)) return null;
+        if (FieldPolicy.ProtectedField(t.title,t.name,t.automationId,t.labelName,t.labelId) ||
+            FieldPolicy.Sensitive(t.help ?? "") || FieldPolicy.Recipient(t.help)) return null;
         if (locate) {
             try { t.placement=Placement(e.Current.BoundingRectangle); }
             catch (NotSupportedException) { t.placement=""; }
@@ -454,7 +459,7 @@ internal sealed class Target {
             (document==null ? other.document==null : other.document!=null && document.SequenceEqual(other.document)) &&
             rich==other.rich && style==other.style && title==other.title && name==other.name && automationId==other.automationId &&
             labelName==other.labelName && labelId==other.labelId &&
-            identity.SequenceEqual(other.identity);
+            path.SequenceEqual(other.path) && identity.SequenceEqual(other.identity);
     }
     bool Unchanged(Target other) {
         return SameElement(other) && placeholder==other.placeholder && promptOffset==other.promptOffset &&
@@ -482,7 +487,7 @@ internal sealed class Target {
     }
     internal static string BrowserReplacement(string value,int start,int end,string text) {
         // UIA does not reliably expose maxlength. Never risk clipping an
-        // existing suffix. Use the Chrome panel for length-growing splices.
+        // existing suffix. Use Copy for length-growing splices.
         if (text==null || end<value.Length && text.Length>end-start) return null;
         return Replacement(value,start,end,text,value.Contains('\n')||value.Contains('\r'),MaxField);
     }
@@ -635,7 +640,8 @@ internal sealed class Target {
     static int Main(string[] args) {
         try {
             uint ownPid;
-            if (args.Length!=1 || !UInt32.TryParse(args[0],out ownPid)) return 1;
+            contextMode=args.Length==2 && args[1]=="--context";
+            if ((!contextMode && args.Length!=1) || !UInt32.TryParse(args[0],out ownPid)) return 1;
             Target t=Read(ownPid,true);
             if (t==null || !t.StillFocused(ownPid)) return 1;
             string app=Regex.Replace(Process.GetProcessById((int)t.pid).ProcessName,@"[^\w .-]","");

@@ -1,9 +1,9 @@
-// Offline integration test. Run on Windows with PowerShell 7, Chrome and npm ci.
+// Offline integration test of the connected web bundle in a clean Chromium profile.
 // Optional --synthetic-avatar uses ONLY .work/test-avatar.mp4, a locally
 // authorized synthetic signing fixture. No secret, real webcam or live endpoint.
 import {aslSample} from './asl-sample.mjs'
 import assert from 'node:assert/strict'
-import {packageTestBuild} from './packaged-fixture.mjs'
+import {bundle} from '../scripts/bundle.mjs'
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync} from 'node:fs'
 import {dirname,resolve} from 'node:path'
 import {chromium} from 'playwright'
@@ -23,23 +23,23 @@ const chrome='C:/Program Files/Google/Chrome/Application/chrome.exe'
 
 let browser
 try{
-  const path=packageTestBuild(root,origin)
+  const js=Buffer.from(await bundle(true,origin))
   browser=await chromium.launchPersistentContext(at('profile'),{
     executablePath:process.env.CHROME_PATH||(existsSync(chrome)?chrome:undefined),
-    headless:true,ignoreDefaultArgs:['--disable-extensions'],viewport:{width:380,height:840},
-    args:['--enable-unsafe-extension-debugging','--disable-background-networking','--use-fake-device-for-media-stream',
-      '--host-resolver-rules=MAP * ~NOTFOUND','--autoplay-policy=no-user-gesture-required']})
-  const cdp=await browser.browser().newBrowserCDPSession()
-  const {id}=await cdp.send('Extensions.loadUnpacked',{path})
+    headless:true,serviceWorkers:'block',viewport:{width:380,height:840},
+    args:['--mute-audio','--disable-background-networking','--use-fake-device-for-media-stream',
+      '--disable-features=WebRtcHideLocalIpsWithMdns','--host-resolver-rules=MAP api.sign-speak.com ~NOTFOUND','--autoplay-policy=no-user-gesture-required']})
   const p=browser.pages()[0]
   p.setDefaultTimeout(asl?20000:12000)
-  const extension='chrome-extension://'+id
   let leases=0,releases=0,offers=0,deletes=0,unrecognized=0,errors=0
   p.on('pageerror',()=>errors++)
   await p.route('**/*',async route=>{
     const req=route.request(),url=req.url(),method=req.method()
-    if(url.startsWith(extension+'/'))return route.continue()
-    const headers={'Access-Control-Allow-Origin':extension,'Access-Control-Expose-Headers':'Location',
+    if(url===origin+'/try')return route.fulfill({contentType:'text/html',
+      body:'<meta charset="utf-8"><div id="root"></div><script src="/app.js"></script>'})
+    if(url===origin+'/app.js')return route.fulfill({body:js,contentType:'text/javascript'})
+    if(url===origin+'/favicon.ico')return route.fulfill({status:204})
+    const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Expose-Headers':'Location',
       'Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'POST, PATCH, DELETE'}
     if(method==='OPTIONS')return route.fulfill({status:204,headers})
     if(url===origin+'/api/session'&&method==='POST'){
@@ -62,16 +62,12 @@ try{
     unrecognized++
     return route.abort()
   })
-  await p.goto(extension+'/index.html')
+  await p.goto(origin+'/try')
   await p.evaluate(async ({bytes,asl})=>{
     const label=document.createElement('div')
     label.textContent=asl?'TEST · 2M-Flores ASL · Simulated results':bytes?'TEST · Synthetic signing clip · Simulated results':'TEST · Moving canvas · Simulated results'
     document.body.prepend(label)
     const f=window.fixture={tracks:[],events:[],frames:0,stall:false}
-    f.writes=0
-    window.platform.insert=async()=>{f.writes++;return false}
-    f.actions=0
-    chrome.scripting.executeScript=async()=>{f.actions++;return []}
     let video
     if(bytes){
       video=document.createElement('video')
@@ -183,7 +179,8 @@ try{
   }
   await click('Skip tour')
   await p.locator('dialog.tour').waitFor({state:'detached'})
-  assert.equal(await p.locator('.editor > .capture').count(),1)
+  await click('Live signing')
+  await p.locator('.capture').waitFor()
   await p.getByLabel('SignFlow access code',{exact:true}).fill('fixture')
   await begin()
   if(asl){
@@ -220,7 +217,7 @@ try{
   assert.deepEqual(await p.evaluate(()=>fixture.events),['slr.start','slr.stop','slr.start','slr.stop'])
   assert.equal(leases,1)
   assert.equal(await active(),0)
-  assert.deepEqual(await p.evaluate(()=>[fixture.writes,fixture.actions]),[0,0])
+  assert.equal(await p.getByLabel('Reply to Maya').inputValue(),'')
   console.log('Quiet interval passed · neutral, blink, camera bump, trailing motion, stale item, no page writes or actions')
   await draft.fill('Edited locally.')
   await begin()
@@ -235,7 +232,7 @@ try{
   for(let i=0;i<40&&(releases<3||deletes<3);i++)await p.waitForTimeout(50)
   assert.deepEqual({leases,releases,offers,deletes,unrecognized,errors},
     {leases:3,releases:3,offers:3,deletes:3,unrecognized:0,errors:0})
-  console.log('Packaged Chrome '+browser.browser().version()+' · '+(asl?'licensed ASL sample':avatar?'authorized synthetic signing clip':'moving canvas fixture'))
+  console.log('Connected web bundle · Chromium '+browser.browser().version()+' · '+(asl?'licensed ASL sample':avatar?'authorized synthetic signing clip':'moving canvas fixture'))
   console.log('Transport passed · local WebRTC video, ordered channel, one lease across both turns, teardown')
   console.log('UI passed · out-of-order and duplicate finals, editable draft, cancel, stalled track, camera shutdown')
   console.log('Mock recognition · no provider requests or signer accuracy measurements')

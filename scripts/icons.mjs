@@ -26,14 +26,8 @@ function icon(n){
   return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',Buffer.concat([integer(n),integer(n),Buffer.from([8,6,0,0,0])])),chunk('IDAT',deflateSync(buf)),chunk('IEND',Buffer.alloc(0))])
 }
 export function icons(){
-  const result={}
-  for(const size of [16,32,48,128]){
-    result[size]='icon'+size+'.png'
-    writeFileSync('dist/extension/'+result[size],icon(size))
-  }
   writeFileSync('dist/web/icon32.png',icon(32))
   const png=icon(256),head=Buffer.from('00000100010000000000010020000000000016000000','hex')
   head.writeUInt32LE(png.length,14)
   writeFileSync('dist/desktop/icon.ico',Buffer.concat([head,png]))
-  return result
 }

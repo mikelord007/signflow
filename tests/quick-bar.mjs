@@ -35,7 +35,7 @@ async function fixture(){
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-function install({dive,typed,holdPlanAt,holdRun,runResult,preview,autoFrame,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
+function install({scope,dive,typed,holdPlanAt,holdRun,runResult,preview,autoFrame,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
   if(panel)window.platform={localLive}
   window.focusedField=label
   let captured=''
@@ -76,7 +76,7 @@ function install({dive,typed,holdPlanAt,holdRun,runResult,preview,autoFrame,save
   }
   const planSizes=new Map()
   window.quickBar={
-    localLive,sounds:async()=>sounds,ready:async()=>({dive,typed,label:holdTarget?'':label,autoStart,dismissSeconds,preview,autoFrame}),resize:window.fit,
+    localLive,sounds:async()=>sounds,ready:async()=>({scope,dive,typed,label:holdTarget?'':label,autoStart,dismissSeconds,preview,autoFrame}),resize:window.fit,
     onConfirmClick:callback=>{window.confirmButton=callback;return ()=>{delete window.confirmButton}},
     divePlan:async value=>{
       const seq=calls.plans.push(value)
@@ -92,6 +92,17 @@ function install({dive,typed,holdPlanAt,holdRun,runResult,preview,autoFrame,save
       if(!planSizes.has(id))throw Error('Unknown plan')
       if(holdRun)await new Promise(done=>{window.releaseRun=done})
       return runResult??{count:planSizes.get(id)}
+    },
+    source:async()=>({scope,pins:[],original:{quote:'Tuesday at 10 AM or Thursday at 3 PM',source:'Maya'},
+      changed:{quote:'Friday at 11 AM or Saturday at 2 PM',source:'Maya'}}),
+    onContextBlur:f=>{window.blurSource=f;return ()=>{}},
+    resolve:async input=>{
+      calls.model=input
+      if(window.delayModel)await new Promise(r=>{window.releaseModel=r})
+      return {decision:'resolved',intent:'refer',candidates:[
+        {id:'a',source:'s1',quote:'Tuesday at 10 AM',occurrence:0},
+        {id:'b',source:'s1',quote:'Thursday at 3 PM',occurrence:0}],
+        fragments:[{replace:'the second one',ids:['b']}]}
     },
     preview:async action=>{calls.preview.push(action);return savePreview},
     dismiss:async()=>{calls.parks++;return park},
@@ -525,7 +536,55 @@ async function diveChecks(){
   assert.deepEqual(await page.locator('.diveReceipt span').allInnerTexts(),['Open Notepad'])
   await check(['Do not open Gmail','Open Notepad and Calculator'],['plan-2'])
 }
+async function contextChecks(){
+  const raw='I can do the second one. Could we meet online?'
+  async function complete(value){
+    await click('Finish and review with context')
+    await page.evaluate(s=>camera.final(s),value)
+    await translation().waitFor()
+  }
+  await open({scope:'window'})
+  await complete(raw)
+  await page.getByText('Message changed.',{exact:false}).waitFor()
+  assert.equal((await calls()).model,undefined)
+  assert.deepEqual((await calls()).insert,[])
+  assert.equal(await button('Insert text').count(),0)
+  await click('Use new options')
+  assert.match(await page.getByLabel('Excerpt to share').inputValue(),/Friday/)
+  await click('Keep original')
+  await click('Approve & resolve')
+  await page.locator('mark').waitFor()
+  assert.equal(await page.locator('mark').textContent(),'Thursday at 3 PM')
+  assert.deepEqual((await calls()).model,{text:raw,sources:[{id:'s1',group:1,quote:'Tuesday at 10 AM or Thursday at 3 PM'}]})
+  await page.locator('summary').filter({hasText:'Source'}).click()
+  await page.getByText('Maya · Tuesday',{exact:false}).waitFor()
+  const before='I can do Thursday at 3 PM. Could we meet online?'
+  assert.equal(await translation().inputValue(),before)
+  const resign='Re-sign last sentence or selection'
+  await click(resign)
+  await complete('Could you send me the meeting link?')
+  assert.equal(await translation().inputValue(),'I can do Thursday at 3 PM. Could you send me the meeting link?')
+  await click('Undo')
+  assert.equal(await translation().inputValue(),before)
+  await click(resign)
+  await complete('Could you send me the meeting link?')
+  await click('Insert text')
+  assert.deepEqual((await calls()).insert,['I can do Thursday at 3 PM. Could you send me the meeting link?'])
+  await open({scope:'window'})
+  await complete(raw)
+  await page.evaluate(()=>{window.delayModel=true})
+  await click('Approve & resolve')
+  await translation().fill('An edited reply.')
+  await page.evaluate(()=>{releaseModel();blurSource()})
+  await click('Use original')
+  assert.equal(await translation().inputValue(),raw)
+  assert.equal(await button('Insert text').count(),0)
+  assert.deepEqual((await calls()).insert,[])
+  assert.deepEqual(errors,[])
+  console.log('Screen context · changed source, explicit sharing, correction, Undo, one insert and stale cancellation passed.')
+}
 try{
+  await contextChecks()
   await diveChecks()
   console.log('Flow Dive renderer verified command isolation, cancellation, review, edits, stale plans and one handoff.')
   const hidePreview='Hide camera preview'

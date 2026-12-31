@@ -7,12 +7,12 @@ OutFile "${OUT}"
 !define ROOT "$LOCALAPPDATA\Programs\SignFlow"
 !define ENTRY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SignFlow"
 InstallDir "${ROOT}"
-VIProductVersion "0.6.2.0"
+VIProductVersion "0.6.3.0"
 VIAddVersionKey /LANG=1033 "ProductName" "SignFlow"
 VIAddVersionKey /LANG=1033 "FileDescription" "SignFlow per-user installer"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "SignFlow contributors"
-VIAddVersionKey /LANG=1033 "FileVersion" "0.6.2"
-VIAddVersionKey /LANG=1033 "ProductVersion" "0.6.2"
+VIAddVersionKey /LANG=1033 "FileVersion" "0.6.3"
+VIAddVersionKey /LANG=1033 "ProductVersion" "0.6.3"
 !include "MUI2.nsh"
 !include "WinVer.nsh"
 !include "x64.nsh"
@@ -21,7 +21,7 @@ VIAddVersionKey /LANG=1033 "ProductVersion" "0.6.2"
 !endif
 !define MUI_ICON "${STAGE}\resources\app\icon.ico"
 !define MUI_UNICON "${STAGE}\resources\app\icon.ico"
-!define MUI_WELCOMEPAGE_TEXT "SignFlow 0.6.2 is an unsigned Windows preview.$\r$\n$\r$\nIt installs for this user. If SignFlow is running, quit it from the notification area before continuing."
+!define MUI_WELCOMEPAGE_TEXT "SignFlow 0.6.3 is an unsigned Windows preview.$\r$\n$\r$\nIt installs for this user. If SignFlow is running, quit it from the notification area before continuing."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 ; Run only when the interactive Finish page is accepted with the box checked.
@@ -96,7 +96,7 @@ Section "SignFlow"
   Abort
   linkReady:
   WriteRegStr HKCU "${ENTRY}" "DisplayName" "SignFlow"
-  WriteRegStr HKCU "${ENTRY}" "DisplayVersion" "0.6.2"
+  WriteRegStr HKCU "${ENTRY}" "DisplayVersion" "0.6.3"
   WriteRegStr HKCU "${ENTRY}" "Publisher" "SignFlow"
   WriteRegStr HKCU "${ENTRY}" "InstallLocation" "${ROOT}"
   WriteRegStr HKCU "${ENTRY}" "DisplayIcon" "${ROOT}\resources\app\icon.ico"

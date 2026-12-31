@@ -1,3 +1,5 @@
+import {validContextInput} from '../desktop/context-protocol.mjs'
+import {interpretContext,contextLimit} from './context.mjs'
 import {createPhoneBroker} from './phone.mjs'
 import {createServer} from 'node:http'
 import {readFileSync,existsSync,mkdirSync} from 'node:fs'
@@ -34,6 +36,7 @@ export function server(env,request=fetch){
   // The timeout recovers abandoned slots when a client goes offline.
   function reserve(pool,lease){
     const limit=Number(({judge:env.SIGNFLOW_JUDGE_TAKES,general:env.SIGNFLOW_TAKES,
+      judgeContext:env.SIGNFLOW_JUDGE_CONTEXT_LIMIT,generalContext:env.SIGNFLOW_CONTEXT_LIMIT,
       judgeAvatar:env.SIGNFLOW_JUDGE_AVATARS,generalAvatar:env.SIGNFLOW_AVATARS})[pool])
     const unlimited=unlimitedLocal&&pool==='general'
     if(!unlimited&&(!Number.isSafeInteger(limit)||limit<1))return 'budget'
@@ -86,7 +89,8 @@ export function server(env,request=fetch){
       if(path==='/api/phone')return await phone.handle(req,res)
       if(path==='/health')return reply(200,{ok:true})
       const avatar=path==='/api/avatar'
-      if(path==='/api/session'||path==='/api/session/release'||avatar){
+      const context=path==='/api/context'
+      if(path==='/api/session'||path==='/api/session/release'||avatar||context){
         const origin=req.headers.origin
         if(!origin||!origins.includes(origin))return reply(403,{error:'origin'})
         res.setHeader('Access-Control-Allow-Origin',origin)
@@ -94,7 +98,7 @@ export function server(env,request=fetch){
         res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type')
         res.setHeader('Access-Control-Allow-Methods','POST')
         if(req.method==='OPTIONS')return res.writeHead(204).end()
-        if(req.method!=='POST'||Number(req.headers['content-length']||0)>(avatar?2048:0)||req.headers['transfer-encoding'])return reply(400,{error:'invalid_request'})
+        if(req.method!=='POST'||Number(req.headers['content-length']||0)>(context?12288:avatar?2048:0)||req.headers['transfer-encoding'])return reply(400,{error:'invalid_request'})
         const token=req.headers.authorization
         const leaseToken=path==='/api/session/release'&&/^Bearer [0-9a-f-]{36}$/.test(token)
         // Only a verified launcher capability or its current lease bypasses
@@ -120,6 +124,30 @@ export function server(env,request=fetch){
         }
         const pool=localStart?'general':access(token)??(path==='/api/session'?phone.consume(token,origin):null)
         if(!pool)return reply(401,{error:'access'})
+        if(context){
+          if(req.url!==path||!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type']||''))return reply(400,{error:'invalid_request'})
+          const limit=pool==='general'?env.SIGNFLOW_CONTEXT_LIMIT:env.SIGNFLOW_JUDGE_CONTEXT_LIMIT
+          if(!contextLimit(limit)||!env.OPENAI_FLOW_DIVE_KEY||env.SIGNFLOW_PROVIDER_CAP_CONFIRMED!=='yes')return reply(503,{error:'configuration'})
+          let input
+          try{
+            const bytes=[]
+            for await(const chunk of req)bytes.push(chunk)
+            input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(bytes)))
+          }catch{}
+          if(!validContextInput(input)||res.destroyed)return reply(400,{error:'invalid_request'})
+          const lease=randomUUID()
+          const problem=reserve(pool+'Context',lease)
+          if(problem)return reply(429,{error:problem})
+          const cancel=new AbortController()
+          res.on('close',()=>cancel.abort())
+          try{
+            const plan=await interpretContext(input,env.OPENAI_FLOW_DIVE_KEY,cancel.signal,request)
+            if(!res.destroyed)reply(200,plan)
+          }catch{
+            if(!res.destroyed)reply(502,{error:'provider'})
+          }finally{release(lease)}
+          return
+        }
         // Only the provider can enforce a dollar limit on direct WebRTC calls.
         if(!env.SIGN_SPEAK_API_KEY||env.SIGNFLOW_PROVIDER_CAP_CONFIRMED!=='yes')return reply(503,{error:'configuration'})
         const lease=randomUUID()
@@ -152,7 +180,7 @@ export function server(env,request=fetch){
         }
       }
       if(req.method!=='GET')return reply(405,{error:'method'})
-      const name=['/','/try','/try/','/v0.1.0/try','/v0.2.0/try','/v0.3.0/try','/v0.4.0/try','/v0.5.0/try','/v0.5.1/try','/v0.5.2/try','/v0.5.3/try','/v0.5.4/try','/v0.5.5/try','/v0.5.6/try','/v0.5.7/try','/v0.5.8/try','/v0.5.9/try','/v0.5.10/try','/v0.6.0/try','/v0.6.1/try','/v0.6.2/try','/phone','/support','/privacy'].includes(path)?'index.html':path.slice(1)
+      const name=['/','/try','/try/','/v0.1.0/try','/v0.2.0/try','/v0.3.0/try','/v0.4.0/try','/v0.5.0/try','/v0.5.1/try','/v0.5.2/try','/v0.5.3/try','/v0.5.4/try','/v0.5.5/try','/v0.5.6/try','/v0.5.7/try','/v0.5.8/try','/v0.5.9/try','/v0.5.10/try','/v0.6.0/try','/v0.6.1/try','/v0.6.2/try','/v0.6.3/try','/phone','/support','/privacy'].includes(path)?'index.html':path.slice(1)
       if(!/^[\w.-]+\.(html|js|css|woff2|png|svg|txt)$/.test(name)||!existsSync('dist/web/'+name))return reply(404,{error:'missing'})
       const type={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.woff2':'font/woff2','.png':'image/png','.svg':'image/svg+xml','.txt':'text/plain'}
       res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.sign-speak.com "+(env.SIGNFLOW_ORIGIN||'')+"; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")

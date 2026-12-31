@@ -69,7 +69,7 @@ function installPeer(deliver){
       channel.onmessage=event=>{
         if(JSON.parse(event.data).type==='slr.start')f.starts++
         else if(deliver&&JSON.parse(event.data).type==='slr.stop'){
-          channel.send(JSON.stringify({type:'slr.transcript.done',item_id:'test',text:'signflow example'}))
+          channel.send(JSON.stringify({type:'slr.transcript.done',item_id:'test',text:f.reading||'signflow example'}))
         }else f.violations++
       }
       // Keep the server waiting until the real bar confirms local capture.
@@ -103,9 +103,27 @@ app.whenReady().then(async()=>{
   })
   const mode=process.env.SIGNFLOW_COMET_TEST
   const edge=mode==='edge-button'||mode==='edge-repeat'
-  const caps=mode==='tab-caps'
+  const contextual=mode==='chrome-context'||mode==='native-context'
+  const caps=mode==='tab-caps'||contextual
   const deliver=mode==='1'||edge||caps
   const {panel,openBar,pickTarget}=configure(broker)
+  let resolutions=0
+  if(contextual){
+    await panel.loadURL('app://signflow/index.html')
+    const pins=mode==='native-context'
+    if(pins)assert(await panel.webContents.executeJavaScript("window.platform.pin({quote:'Tuesday at 10 AM or Thursday at 3 PM'})"))
+    await panel.webContents.executeJavaScript("window.platform.context({once:true,scope:'"+(pins?'pins':'window')+"'})")
+    require('./context-resolver.cjs').resolve=async({text,sources})=>{
+      resolutions++
+      assert.equal(sources.length,1)
+      assert(sources[0].quote.includes('Thursday at 3 PM'))
+      assert(!sources[0].quote.includes('Saturday'))
+      return {decision:'resolved',intent:'refer',candidates:[
+        {id:'a',source:'s1',quote:'Tuesday at 10 AM',occurrence:0},
+        {id:'b',source:'s1',quote:'Thursday at 3 PM',occurrence:0}],
+        fragments:[{replace:'the second one',ids:['b']}]}
+    }
+  }
   for(let i=0;i<2;i++){
     stage='preload '+(i+1)
     const bar=await standby[i]
@@ -183,10 +201,61 @@ app.whenReady().then(async()=>{
       const initial=await wc.executeJavaScript('window.quickBar.destination()')
       if(edge||caps){
         if(edge)assert(/^msedge - text field - replace 4 characters$/i.test(initial),stage)
+        if(contextual){
+          assert(initial,'Opening field not found')
+          await wc.executeJavaScript("fixture.reading='I can do the second one. Could we meet online?'")
+          await wait(1600)
+        }
         stage=caps?'Caps tab switch':'Edge tab switch'
         const profile=app.getPath('userData')
         writeFileSync(path.join(profile,'switch-tabs'),'')
         while(!existsSync(path.join(profile,'finish-now')))await wait(40)
+        if(contextual){
+          const run=s=>wc.executeJavaScript(s)
+          const until=async test=>{
+            for(let n=0;n<120;n++){if(await run(test))return;await wait(60)}
+            throw Error('Timed out: '+stage)
+          }
+          const press=async label=>{
+            const btn="Array.from(document.querySelectorAll('button')).find(e=>e.innerText.trim()==="+JSON.stringify(label)+"&&!e.disabled)"
+            stage='Press '+label;await until('!!'+btn)
+            await run(btn+'.click()')
+          }
+          stage='context local source'
+          await until("!!document.querySelector('.contextReview')")
+          if(mode==='native-context')await run("document.querySelector('.contextReview input').click()")
+          else{
+            stage='UIA initial invitation'
+            await until("document.querySelector('.contextReview textarea')?.value.includes('Thursday at 3 PM')")
+            stage='UIA changed invitation'
+            await until("document.querySelector('.sourceChange')?.innerText.includes('Message changed')")
+          }
+          assert.equal(resolutions,0)
+          await press('Approve & resolve')
+          stage='review protected time'
+          await until("document.querySelector('mark')?.innerText==='Thursday at 3 PM'")
+          await run("document.querySelector('summary').click()")
+          assert(await run("document.querySelector('details p').innerText.includes('Thursday at 3 PM')"))
+          // One fresh simulated take uses the same WebRTC fixture.
+          await run("fixture.reading='Could you send me the meeting link?'")
+          await press('Re-sign last sentence or selection')
+          stage='second camera'
+          await until("fixture.tracks.length===2 && fixture.channel.readyState==='open'&&document.querySelector('.quickFinish:enabled')!==null")
+          await run('fixture.admit()')
+          await until('fixture.starts===2')
+          await wait(500)
+          await run("document.querySelector('.quickFinish').click()")
+          stage='corrected question'
+          await until("document.querySelector('[aria-label=Translation]')?.value==='I can do Thursday at 3 PM. Could you send me the meeting link?'")
+          await press('Undo')
+          stage='undo preserves time'
+          await until("document.querySelector('[aria-label=Translation]')?.value==='I can do Thursday at 3 PM. Could we meet online?'")
+          await press('Insert text')
+          for(let n=0;n<100&&bar.isVisible();n++)await wait(60)
+          assert(!bar.isVisible(),'Did not verify insertion')
+          assert.equal(resolutions,1);assert.equal(external,0)
+          return finish(0,mode+' · double Caps, approved excerpt, scripted model, re-sign, Undo and Insert')
+        }
         assert(!await wc.executeJavaScript('window.quickBar.destination()'),'Opening target did not expire')
         assert(await wc.executeJavaScript("fixture.tracks[0].readyState==='live'&&fixture.starts===1"))
       }else{

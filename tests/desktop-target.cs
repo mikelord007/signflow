@@ -78,27 +78,27 @@ internal static class DesktopTargetTests {
         Check(!Target.PreserveFocus(Target.Restore.Changed,()=>true));
         Check(!Target.PreserveFocus(Target.Restore.Ready,()=>false));
         Check(Target.PreserveFocus(Target.Restore.Ready,()=>true));
-        Check(!Target.Sensitive("Workshop invitation - reply"));
+        Check(!FieldPolicy.Sensitive("Workshop invitation - reply"));
         foreach (var s in new [] {"Security code","credit card","Secret","PIN","password","OTP","Payment details","otpCode","userPIN","Pin_Code","C\u200bvv"}) {
-            Check(Target.Sensitive(s));
+            Check(FieldPolicy.Sensitive(s));
         }
         foreach (var hint in new [] {"To:", "&To", "To (required)", "Send to", "cc", "C&c:", "Bcc", "E-mail address","Email","emailAddress",
                 "B\u200bcc", "Blind carbon copy", "Recipient", "Addressees", "ToField", "MailToEdit",
                 "txtTo", "header_to_address", "inputCC", "BccRecipients", "rowBCCTextBox2", "form.cc",
                 "txtto", "toaddress", "ccinput", "mailbcc", "txtRecipientEntry", "\uff34\uff4f:"}) {
-            Check(Target.ProtectedField("New message",hint,"field",null,null));
-            Check(Target.ProtectedField("New message","Edit",hint,null,null));
-            Check(Target.ProtectedField("New message","Edit","field",hint,"label"));
-            Check(Target.ProtectedField("New message","Edit","field","label",hint));
+            Check(FieldPolicy.ProtectedField("New message",hint,"field",null,null));
+            Check(FieldPolicy.ProtectedField("New message","Edit",hint,null,null));
+            Check(FieldPolicy.ProtectedField("New message","Edit","field",hint,"label"));
+            Check(FieldPolicy.ProtectedField("New message","Edit","field","label",hint));
         }
         foreach (var hint in new [] {"Reply to Maya", "Message body", "Notes", "Workshop invitation",
                 "editedText", "Tomorrow", "topic", "Toolbox", "Accessibility", "BodyTextBox"}) {
-            Check(!Target.ProtectedField("Reply to Maya",hint,"bodyText","Message","bodyLabel"));
+            Check(!FieldPolicy.ProtectedField("Reply to Maya",hint,"bodyText","Message","bodyLabel"));
         }
-        Check(!Target.ProtectedField("Invitation",null,null,null,null));
-        Check(Target.ProtectedField("Compose","Edit","header_to_people",null,null));
-        Check(Target.ProtectedField("Compose","Edit","field","Label","mailToPlaceholder"));
-        Check(Target.ProtectedField("Invitation","Edit","field","Verification code","label"));
+        Check(!FieldPolicy.ProtectedField("Invitation",null,null,null,null));
+        Check(FieldPolicy.ProtectedField("Compose","Edit","header_to_people",null,null));
+        Check(FieldPolicy.ProtectedField("Compose","Edit","field","Label","mailToPlaceholder"));
+        Check(FieldPolicy.ProtectedField("Invitation","Edit","field","Verification code","label"));
         Check(Target.Placement(System.Windows.Rect.Empty)=="");
         Check(Target.Placement(new System.Windows.Rect(0,0,0,32))=="");
         Check(Target.Placement(new System.Windows.Rect(0,0,Double.PositiveInfinity,32))=="");

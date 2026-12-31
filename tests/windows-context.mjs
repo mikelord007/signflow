@@ -1,0 +1,44 @@
+import {chromium} from 'playwright'
+import assert from 'node:assert/strict'
+import {execFileSync,spawn} from 'node:child_process'
+import {resolve} from 'node:path'
+import {setTimeout as wait} from 'node:timers/promises'
+import {runBar} from './comet-bar.mjs'
+assert(process.platform==='win32'&&process.env.GITHUB_ACTIONS==='true'&&process.env.RUNNER_ENVIRONMENT==='github-hosted')
+const csc=resolve(process.env.WINDIR,'Microsoft.NET/Framework64/v4.0.30319/csc.exe')
+const compile=(name,...args)=>{
+  const file=resolve('.work/desktop-test/'+name+'.exe')
+  execFileSync(csc,['/nologo','/platform:x64','/out:'+file,resolve('tests/'+name+'.cs'),...args],{stdio:'inherit'})
+  return file
+}
+const keys=compile('windows-caps')
+const press=pid=>()=>execFileSync(keys,[String(pid)],{windowsHide:true,timeout:5000})
+const editor=spawn(compile('windows-context','/r:System.Windows.Forms.dll'),[],{windowsHide:true})
+let events=''
+editor.stdout.on('data',d=>{events+=d})
+try{
+  for(let i=0;i<100&&!events;i++)await wait(70)
+  assert.match(events,/ready/)
+  await runBar({context:'native-context',doubleCaps:press(editor.pid),move:()=>wait(350)})
+  await wait(300)
+  assert.deepEqual(events.trim().split(/\s+/),['ready','exact'])
+}finally{editor.kill()}
+const browser=await chromium.launch({channel:'chrome',headless:false,args:['--disable-extensions','--disable-background-networking','--force-renderer-accessibility','--host-resolver-rules=MAP * ~NOTFOUND']})
+try{
+  const cdp=await browser.newBrowserCDPSession()
+  const {processInfo}=await cdp.send('SystemInfo.getProcessInfo')
+  const pid=processInfo.find(p=>p.type==='browser').id
+  const page=await browser.newPage({offline:true,serviceWorkers:'block'})
+  await page.setContent(`<title>SignFlow Composer Fixture</title>
+    <p id="invitation">Tuesday at 10 AM or Thursday at 3 PM</p>
+    <form><textarea aria-label="Reply"></textarea><button>Send</button></form>
+    <script>window.edits=window.sends=0;document.oninput=()=>edits++;document.onsubmit=e=>{e.preventDefault();sends++}</script>`)
+  await page.locator('textarea').click()
+  await runBar({context:'chrome-context',doubleCaps:press(pid),move:async()=>{
+    await page.locator('p').evaluate(el=>{el.textContent='Friday at 11 AM or Saturday at 2 PM'})
+    await wait(500)
+  }})
+  assert.equal(await page.locator('textarea').inputValue(),'I can do Thursday at 3 PM. Could we meet online?')
+  assert.deepEqual(await page.evaluate(()=>[edits,sends]),[1,0])
+  console.log('Clean Chrome · one edit and zero submits')
+}finally{await browser.close()}

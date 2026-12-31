@@ -73,8 +73,31 @@ $tool = if ($importer.Source) { $importer.Source } else { $importer.FullName }
 $interop = Join-Path $work 'uia.dll'
 & $tool "$env:WINDIR\System32\UIAutomationCore.dll" /namespace:UIA "/out:$interop" /silent
 if ($LASTEXITCODE -ne 0) { throw 'Could not import Windows UI Automation interfaces.' }
-& "$fw\csc.exe" @common /platform:anycpu "/link:$interop" "/out:$work\SignFlowTarget.exe" "$src\Target.cs"
+& "$fw\csc.exe" @common /platform:anycpu "/link:$interop" "/out:$work\SignFlowTarget.exe" "$src\Target.cs" "$src\FieldPolicy.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile native field adapter.' }
+# Build-time Windows SDK metadata only. The OS supplies the OCR runtime
+# and installed language packs. No screenshots or sidecar DLLs are staged.
+$kits = "${env:ProgramFiles(x86)}\Windows Kits\10\References"
+$sdk = Get-ChildItem -LiteralPath $kits -Directory | Where-Object {
+    Test-Path -LiteralPath "$($_.FullName)\Windows.Foundation.UniversalApiContract"
+} | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+if (!$sdk) { throw 'Install the Windows 10 or 11 SDK to build the local OCR helper.' }
+$winrt = Get-ChildItem "$env:WINDIR\Microsoft.NET\assembly\GAC_MSIL\System.Runtime.WindowsRuntime" -Filter System.Runtime.WindowsRuntime.dll -Recurse | Select-Object -First 1
+if (!$winrt) { throw 'Windows Runtime interop is missing from .NET Framework.' }
+$sourceRefs = @("/link:$interop", '/r:System.Drawing.dll','/r:System.Windows.Forms.dll',
+    '/r:System.Web.Extensions.dll',"/r:$($winrt.FullName)")
+foreach ($contract in 'Windows.Foundation.FoundationContract','Windows.Foundation.UniversalApiContract') {
+    $file = Get-ChildItem "$($sdk.FullName)\$contract" -Filter "$contract.winmd" -Recurse |
+        Sort-Object { [version]$_.Directory.Name } | Select-Object -Last 1
+    if (!$file) { throw "Missing $contract" }
+    $sourceRefs += "/r:$($file.FullName)"
+}
+foreach ($facade in 'System.Runtime','System.Collections','System.Runtime.InteropServices.WindowsRuntime') {
+    $file = "$fw\Facades\$facade.dll"
+    if (Test-Path -LiteralPath $file) { $sourceRefs += "/r:$file" }
+}
+& "$fw\csc.exe" @common @sourceRefs /platform:anycpu "/out:$work\SignFlowSource.exe" "$src\SignFlowSource.cs" "$src\FieldPolicy.cs"
+if ($LASTEXITCODE) { throw 'Could not build Windows source reader.' }
 & "$fw\csc.exe" @common /platform:anycpu "/out:$work\SignFlowLocate.exe" "$src\SignFlowLocate.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile foreground control locator.' }
 & "$fw\csc.exe" @common /platform:anycpu "/out:$work\SignFlowCaps.exe" "$src\Caps.cs"
@@ -82,7 +105,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not compile Caps Lock shortcut.' }
 
 & "$fw\csc.exe" /nologo /target:exe /optimize+ /platform:anycpu "/out:$work\LegacyConfig.exe" "$src\LegacyConfig.cs"
 if ($LASTEXITCODE) { throw 'Could not compile the settings migration helper.' }
-$helpers = @('SignFlowTarget.exe','SignFlowLocate.exe','SignFlowCaps.exe','LegacyConfig.exe')
+$helpers = @('SignFlowTarget.exe','SignFlowSource.exe','SignFlowLocate.exe','SignFlowCaps.exe','LegacyConfig.exe')
 
 function Test-SignFlowMachine([string]$Path,[string]$Architecture) {
     $machine = @{x64=0x8664; ia32=0x014c; arm64=0xaa64; anycpu=0x014c}
@@ -107,7 +130,11 @@ foreach ($platform in 'anycpu','x86') {
     if ($LASTEXITCODE -ne 0) { throw 'Could not compile Caps Lock tests.' }
     & "$work\CapsTest.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Caps Lock shortcut tests failed.' }
-    & "$fw\csc.exe" @common "/platform:$platform" "/link:$interop" /r:System.Windows.Forms.dll "/out:$work\DesktopTest.exe" /main:DesktopTargetTests "$src\Target.cs" "$root\tests\desktop-target.cs"
+    & "$fw\csc.exe" @common @sourceRefs "/platform:$platform" "/out:$work\SourceTest.exe" /main:SourceTests "$src\SignFlowSource.cs" "$src\FieldPolicy.cs" "$root\tests\desktop-source.cs"
+    if ($LASTEXITCODE) { throw 'Could not compile source tests.' }
+    & "$work\SourceTest.exe"
+    if ($LASTEXITCODE) { throw 'Desktop source tests failed.' }
+    & "$fw\csc.exe" @common "/platform:$platform" "/link:$interop" /r:System.Windows.Forms.dll "/out:$work\DesktopTest.exe" /main:DesktopTargetTests "$src\Target.cs" "$src\FieldPolicy.cs" "$root\tests\desktop-target.cs"
     if ($LASTEXITCODE -ne 0) { throw 'Could not compile native tests.' }
     & "$work\DesktopTest.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Desktop guard tests failed.' }
@@ -134,7 +161,7 @@ foreach ($arch in $architectures) {
     foreach ($asset in 'index.html','icon.ico','app.js','framing.js','style.css','inter.woff2','licenses.txt') {
         Copy-Item -LiteralPath "$built\$asset" -Destination $appDir
     }
-    foreach ($file in 'guard.cjs','dive.cjs','mascot.cjs','ink.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','main.cjs','preload.cjs','start.cjs','package.json') {
+    foreach ($file in 'guard.cjs','context-source.cjs','screen-context.cjs','context-resolver.cjs','context-protocol.mjs','dive.cjs','mascot.cjs','ink.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','main.cjs','preload.cjs','start.cjs','package.json') {
         Copy-Item -LiteralPath "$src\$file" -Destination $appDir
     }
     foreach ($helper in $helpers) {

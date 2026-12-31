@@ -1,4 +1,6 @@
 import {mint,desktopDefault,desktopModels} from '../api/mint.mjs'
+import {interpretContext,contextLimit} from '../api/context.mjs'
+import {validContextInput} from '../desktop/context-protocol.mjs'
 import {interpret,validDiveInput} from './interpret.mjs'
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
@@ -15,11 +17,12 @@ function diveConfigured(env){
 }
 
 // Bound actual bytes before decoding, including requests without a length.
-async function readDive(req){
-  if(!req.body||Number(req.headers.get('Content-Length'))>4096||
+async function readText(req,context){
+  const limit=context?12288:4096
+  if(!req.body||Number(req.headers.get('Content-Length'))>limit||
     !/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers.get('Content-Type')||''))return
   const reader=req.body.getReader()
-  const bytes=new Uint8Array(4096)
+  const bytes=new Uint8Array(limit)
   let size=0
   try{
     for(;;){
@@ -30,7 +33,7 @@ async function readDive(req){
       size+=value.length
     }
     const input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,size)))
-    if(validDiveInput(input))return input
+    if(context?validContextInput(input):validDiveInput(input))return input
   }catch{ /* Reject malformed or truncated JSON without forwarding it. */ }
 }
 
@@ -43,25 +46,26 @@ export default {
       const client=req.headers.get('X-SignFlow-Client')
       const auth=req.headers.get('Authorization')
       const release=url.pathname==='/desktop/session/release'
-      const dive=url.pathname==='/desktop/dive'
-      if(req.method!=='POST'||url.search||!['/desktop/session','/desktop/status','/desktop/session/release','/desktop/dive'].includes(url.pathname)||
+      const context=url.pathname==='/desktop/context'
+      const text=context||url.pathname==='/desktop/dive'
+      if(req.method!=='POST'||url.search||!['/desktop/session','/desktop/status','/desktop/session/release','/desktop/dive','/desktop/context'].includes(url.pathname)||
         req.headers.get('Origin')!=='app://signflow'||!uuid.test(client)||
-        req.headers.has('Transfer-Encoding')||!dive&&(req.headers.get('Content-Length')??'0')!=='0'||
+        req.headers.has('Transfer-Encoding')||!text&&(req.headers.get('Content-Length')??'0')!=='0'||
         (release?(!auth?.startsWith('Bearer ')||!uuid.test(auth.slice(7))):auth!==null))return fail(403,'access')
       // Workers can expose a stream even for Content-Length zero.
-      if(!dive&&req.body&&(req.headers.get('Content-Length')!=='0'||!(await req.body.getReader().read()).done))
+      if(!text&&req.body&&(req.headers.get('Content-Length')!=='0'||!(await req.body.getReader().read()).done))
         return fail(403,'access')
       const ip=req.headers.get('CF-Connecting-IP')
       if(!ip)return fail(403,'access')
       const model=req.headers.get('X-SignFlow-Model')
       if(model!==null&&(url.pathname!=='/desktop/session'||!desktopModels.includes(model)))return fail(400,'invalid_request')
-      const input=dive?await readDive(req):undefined
-      if(dive&&!input)return fail(400,'invalid_request')
+      const input=text?await readText(req,context):undefined
+      if(text&&!input)return fail(400,'invalid_request')
       // Forward only validated fields over the internal binding. No camera,
       // caller-controlled API parameters, or provider key ever enter a URL.
       const stub=env.LEDGER.get(env.LEDGER.idFromName('desktop-v1'))
       return await stub.fetch('https://internal'+url.pathname,{
-        method:'POST',...(dive?{body:JSON.stringify(input)}:{}),headers:{client,ip,...(release?{lease:auth.slice(7)}:{}),...(model?{model}:{})}
+        method:'POST',...(text?{body:JSON.stringify(input),signal:req.signal}:{}),headers:{client,ip,...(release?{lease:auth.slice(7)}:{}),...(model?{model}:{})}
       })
     }catch{return unavailable()}
   }
@@ -78,6 +82,8 @@ export class SigningLedger {
     this.exec('CREATE TABLE IF NOT EXISTS recent (network TEXT, issued INTEGER)')
     this.exec('CREATE TABLE IF NOT EXISTS dive_budget (id INTEGER PRIMARY KEY, used INTEGER)')
     this.exec('INSERT OR IGNORE INTO dive_budget VALUES (1,0)')
+    this.exec('CREATE TABLE IF NOT EXISTS context_budget (id INTEGER PRIMARY KEY, used INTEGER)')
+    this.exec('INSERT OR IGNORE INTO context_budget VALUES (1,0)')
     this.exec('CREATE TABLE IF NOT EXISTS dive_recent (client TEXT, network TEXT, issued INTEGER)')
   }
 
@@ -100,25 +106,29 @@ export class SigningLedger {
 
   // No transcript, context or action is stored. The lifetime counter is
   // independent of camera sessions and survives failed calls and restarts.
-  async dive(req,client){
-    if(!diveConfigured(this.env))return fail(503,'configuration')
+  async text(req,client,context){
+    // Context is opt-in and also debits the owner's shared OpenAI cap.
+    if(!diveConfigured(this.env)||context&&!contextLimit(this.env.SIGNFLOW_CONTEXT_LIMIT))return fail(503,'configuration')
     const input=await req.json()
-    if(!validDiveInput(input))return fail(400,'invalid_request')
+    if(context?!validContextInput(input):!validDiveInput(input))return fail(400,'invalid_request')
     const {salt}=this.exec('SELECT salt FROM account WHERE id=1')[0]
     const [id,network]=await Promise.all([digest(salt+client),digest(salt+req.headers.get('ip'))])
     const now=Date.now()
     const problem=this.storage.transactionSync(()=>{
       this.exec('DELETE FROM dive_recent WHERE issued<=?',now-60000)
       if(this.exec('SELECT used FROM dive_budget WHERE id=1')[0].used>=Number(this.env.FLOW_DIVE_LIMIT))return 'budget'
+      if(context&&this.exec('SELECT used FROM context_budget WHERE id=1')[0].used>=Number(this.env.SIGNFLOW_CONTEXT_LIMIT))return 'budget'
       if(this.exec('SELECT COUNT(*) n FROM dive_recent WHERE client=?',id)[0].n>=8||
         this.exec('SELECT COUNT(*) n FROM dive_recent WHERE network=?',network)[0].n>=20||
         this.exec('SELECT COUNT(*) n FROM dive_recent')[0].n>=60)return 'rate_limited'
       this.exec('INSERT INTO dive_recent VALUES (?,?,?)',id,network,now)
       this.exec('UPDATE dive_budget SET used=used+1 WHERE id=1')
+      if(context)this.exec('UPDATE context_budget SET used=used+1 WHERE id=1')
     })
     if(problem)return fail(429,problem)
     await this.storage.sync()
     try{
+      if(context)return Response.json(await interpretContext(input,this.env.OPENAI_FLOW_DIVE_KEY,req.signal),{headers})
       const action=await interpret(input,this.env.OPENAI_FLOW_DIVE_KEY)
       return Response.json(action,{headers})
     }catch{return fail(502,'provider')}
@@ -128,7 +138,7 @@ export class SigningLedger {
     try{
       const path=new URL(req.url).pathname
       const client=req.headers.get('client')
-      if(path==='/desktop/dive')return await this.dive(req,client)
+      if(path==='/desktop/dive'||path==='/desktop/context')return await this.text(req,client,path==='/desktop/context')
       if(path==='/desktop/session/release'){
         this.exec('DELETE FROM slots WHERE client=? AND lease=?',client,await digest(req.headers.get('lease')))
         return new Response(null,{status:204,headers})
@@ -136,7 +146,7 @@ export class SigningLedger {
       const {SIGN_SPEAK_API_KEY:key,SIGNFLOW_TAKES:takes,SIGNFLOW_PROVIDER_CAP_CONFIRMED:cap}=this.env
       if(!/^[!-~]{10,512}$/.test(key||'')||cap!=='yes'||!(/^[1-9][0-9]{0,8}$/.test(takes)))return fail(503,'configuration')
       if(path==='/desktop/status')return Response.json({remaining:null},{
-        headers:{...headers,'X-SignFlow-Models':desktopModels.join(','),...(diveConfigured(this.env)?{'X-SignFlow-Dive':'1'}:{})}
+        headers:{...headers,'X-SignFlow-Models':desktopModels.join(','),...(diveConfigured(this.env)?{'X-SignFlow-Dive':'1',...(contextLimit(this.env.SIGNFLOW_CONTEXT_LIMIT)?{'X-SignFlow-Context':'1'}:{})}:{})}
       })
       if(path!=='/desktop/session')return fail(403,'access')
       const model=req.headers.get('model')??undefined

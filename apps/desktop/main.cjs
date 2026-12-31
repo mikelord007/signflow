@@ -16,6 +16,13 @@ const icon = path.join(__dirname, 'icon.ico')
 const pref = path.join(app.getPath('userData'), 'shortcut.txt')
 let panel, tray, capture, shortcuts, quitting = false, inserting = false
 let manualPlacement = false
+const context=require('./screen-context.cjs').createContext({
+  displays:()=>require('electron').screen.getAllDisplays().map(({id,label,size},i)=>({
+    id,label:(label||'Display '+(i+1))+' · '+size.width+' × '+size.height
+  })),
+  read:(...args)=>require('./context-source.cjs').captureSource(...args),
+  resolve:(...args)=>require('./context-resolver.cjs').resolve(...args)
+})
 
 app.enableSandbox()
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: {
@@ -508,6 +515,10 @@ function openBar(target,dive,typed=false) {
   const win=item.win
   item.dive=dive
   item.typed=typed
+  if(!dive&&autoSign()&&context.active()){
+    mascot?.hide()
+    context.begin(item)
+  }
   item.target=target
   target?.found.then(field=>{
     if(!field||bar!==item||item.canceled||capture!==target)return
@@ -548,6 +559,9 @@ function createBar(area) {
   win.on('page-title-updated',e=>e.preventDefault())
   win.on('close',e=>{if(!quitting&&bar===item){e.preventDefault();cancelBar()}})
   win.on('closed',()=>{
+    context.cancel(item)
+    item.sourceAbort?.abort()
+    if(item.setting)syncMascot()
     item.lifetime.abort()
     item.planning?.abort()
     releaseConfirm(item)
@@ -556,7 +570,10 @@ function createBar(area) {
   })
   // Only the expanded review card can take focus. Compact-mode destination
   // changes are checked by the native helper.
-  win.on('blur',()=>{if(bar===item&&item.expanded&&!item.recovery&&!inserting)reset()})
+  win.on('blur',()=>{if(bar===item&&item.expanded&&!item.recovery&&!inserting){
+    reset()
+    if(item.strict){context.cancel(item);win.webContents.send('signflow:context-blur')}
+  }})
   const failed=()=>{
     item.failed=true
     releaseConfirm(item)
@@ -580,9 +597,15 @@ async function destination(item,action) {
       // Capture at the explicit gesture, before translation completes. Even
       // a failed lookup permanently supersedes the opening field and caret.
       item.finishRequested=true
-      reset()
-      item.field=undefined
-      if(!item.dive)item.target=captureTarget()
+      if(item.strict){
+        // Preserve the opening helper. It must independently match the same
+        // field, selection and document at commit, including after a retake.
+        context.finish(item)
+      }else{
+        reset()
+        item.field=undefined
+        if(!item.dive)item.target=captureTarget()
+      }
     }
   }else if(action!==undefined||item.finishRequested)return ''
   const target=item.target
@@ -640,7 +663,7 @@ function configureBar(){
     item.win.webContents.invalidate()
     item.dismissSeconds=dismissSeconds()
     item.preview=preview()?'always':'off'
-    return {...(item.dive?{dive:item.dive}:{}),...(item.typed?{typed:true}:{}),label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
+    return {...(item.strict?{scope:item.setting.scope}:{}),...(item.dive?{dive:item.dive}:{}),...(item.typed?{typed:true}:{}),label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
   })
   handle('sounds',()=>sounds())
   handle('preview',(item,action)=>{
@@ -649,15 +672,23 @@ function configureBar(){
     return item.preview==='off'
   })
   handle('destination',destination)
+  handle('source',item=>item.strict&&item.reviewed?context.inspect(item):undefined)
+  handle('pin',(item,value)=>item.strict&&item.reviewed&&context.pin(item,value))
+  handle('resolve',(item,input)=>{
+    if(!item.strict||!item.reviewed||item.recovery||!item.win.isFocused())throw Error('Unavailable')
+    return context.ask(item,input)
+  })
+  handle('cancel-resolution',item=>context.cancel(item))
   handle('retake',item=>{
     if(!item.ready||!item.reviewed||!item.expanded||!item.finishRequested||item.dismissed||
        item.recovery||item.canceled||item.typed||item.planning||item.plan||item.diveRan||
        inserting||editorCapturing||quitting||!autoSign())return false
     disarm(item)
-    reset()
+    context.cancel(item)
+    if(!item.strict)reset()
     item.lifetime.abort()
     item.lifetime=new AbortController()
-    item.target=item.field=undefined
+    if(!item.strict)item.target=item.field=undefined
     item.finishRequested=item.reviewed=false
     return true
   })
@@ -729,14 +760,14 @@ function pickTarget() {
   watchEscape()
   // Hiding our focused editor can expose a different application's field.
   // That field was never the destination of the user's shortcut.
-  openBar(panel.isFocused()?undefined:captureTarget())
+  openBar(panel.isFocused()?undefined:captureTarget(context.active()))
 }
 
-function captureTarget() {
+function captureTarget(strict=false) {
   // The helper alone holds the snapshot. Never send the field value to Electron.
   let helper
   try {
-    helper = spawn(path.join(__dirname, 'SignFlowTarget.exe'), [String(process.pid)], {
+    helper = spawn(path.join(__dirname, 'SignFlowTarget.exe'), [String(process.pid),...(strict?['--context']:[])], {
       windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore']
     })
   } catch { return }
@@ -850,6 +881,14 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
     if (!trusted(panel,event.sender) || event.senderFrame !== wc.mainFrame) throw Error('Unavailable')
     return fn(value)
   })
+  handle('context',value=>context.configure(value))
+  handle('pin',value=>context.pin(context.panel,value))
+  handle('resolve',input=>{
+    if(bar||!panel.isVisible())throw Error('Unavailable')
+    return context.ask(context.panel,input)
+  })
+  handle('cancel-resolution',()=>context.cancel(context.panel))
+  panel.on('hide',()=>context.cancel(context.panel))
   handle('live-setup',input=>{
     if(input===undefined)return setupFailed?'unavailable':profile.setup()
     if(bar||editorCapturing||inserting||quitting)return 'failed'

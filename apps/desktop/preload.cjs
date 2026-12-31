@@ -28,6 +28,11 @@ if(process.argv.includes('--signflow-ink')){
     divePlan: text => invoke('bar-dive-plan',text),
     diveRun: id => invoke('bar-dive-run',id),
     ready: () => invoke('bar-ready'),
+    source:()=>invoke('bar-source'),
+    pin:value=>invoke('bar-pin',value),
+    resolve:input=>invoke('bar-resolve',input),
+    cancelResolution:()=>invoke('bar-cancel-resolution'),
+    onContextBlur:cb=>subscribe('signflow:context-blur',cb),
     sounds: () => invoke('bar-sounds'),
     retake: () => invoke('bar-retake'),
     destination: action => invoke('bar-destination',action),
@@ -45,6 +50,10 @@ if(process.argv.includes('--signflow-ink')){
     onRepeat: callback => subscribe('signflow:repeat',callback)
   })
 } else contextBridge.exposeInMainWorld('platform', {
+  context:value=>invoke('context',value),
+  pin:value=>invoke('pin',value),
+  resolve:input=>invoke('resolve',input),
+  cancelResolution:()=>invoke('cancel-resolution'),
   liveSetup: input => [undefined,null,'legacy','shared'].includes(input)?
     invoke('live-setup',input):Promise.resolve('failed'),
   restart: () => invoke('restart'),
@@ -61,7 +70,7 @@ if(process.argv.includes('--signflow-ink')){
   setCapturing: active => ipcRenderer.send('signflow:capturing',active),
   name: 'Windows',
   localLive: process.argv.includes('--signflow-local-mode'),
-  version: '0.6.2',
+  version: '0.6.3',
   target: () => invoke('target'),
   insert: text => invoke('insert', text),
   reset: () => { void invoke('reset') },

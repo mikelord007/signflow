@@ -5,6 +5,7 @@ import {spawnSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {ready,secrets,workerAddress} from './owner.mjs'
+import desktop from '../desktop/context-resolver.cjs'
 import {connectShared} from '../desktop/local-proxy.cjs'
 
 const url=workerAddress(JSON.stringify({type:'deploy',worker_name:'signflow-signing',
@@ -18,12 +19,21 @@ const build=spawnSync(process.execPath,['node_modules/wrangler/bin/wrangler.js',
   stdio:'inherit',env:{...process.env,WRANGLER_SEND_METRICS:'false',WRANGLER_HIDE_BANNER:'true'}
 })
 assert.equal(build.status,0)
-let count=0
+const literal={decision:'literal',intent:'none',candidates:[],fragments:[]}
+const input={text:'See you then.',sources:[{id:'s1',group:1,quote:'Hello'}]}
+let count=0,checks=0
 const mf=new Miniflare(convertV4MiniflareOptions({
   cf:false,modules:true,scriptPath:'.work/worker-build/worker.js',
   compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,
-  durableObjects:{LEDGER:{className:'SigningLedger',useSQLite:true}},bindings:settings,
+  durableObjects:{LEDGER:{className:'SigningLedger',useSQLite:true}},bindings:{...settings,OPENAI_FLOW_DIVE_KEY:crypto.randomUUID(),FLOW_DIVE_LIMIT:'2',SIGNFLOW_CONTEXT_LIMIT:'1'},
   outboundService:async req=>{
+    if(req.url==='https://api.openai.com/v1/responses'){
+      const body=await req.json()
+      assert.deepEqual(JSON.parse(body.input),input)
+      assert.equal(body.text.format.name,'context_substitutions')
+      ++checks
+      return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(literal)}]}]})
+    }
     assert.equal(req.url,'https://api.sign-speak.com/v1/realtime/client_secrets')
     assert.equal(req.headers.get('authorization'),'Bearer '+settings.SIGN_SPEAK_API_KEY)
     assert.deepEqual(await req.json(),{session:{modalities:['slr'],slr:{
@@ -34,9 +44,13 @@ const mf=new Miniflare(convertV4MiniflareOptions({
 }))
 try{
   const request=(endpoint,options)=>mf.dispatchFetch(endpoint,{
-    method:options.method,headers:{...options.headers,'CF-Connecting-IP':'192.0.2.1'}
+    method:options.method,body:options.body,headers:{...options.headers,'CF-Connecting-IP':'192.0.2.1'}
   })
   assert(await ready(url,request))
+  const run=()=>desktop.resolve(input,new AbortController().signal,request,url)
+  assert.deepEqual(await run(),literal)
+  await assert.rejects(run())
+  assert.equal(checks,1)
   const headers={Origin:'app://signflow','X-SignFlow-Client':crypto.randomUUID()}
   const post=(path,extra)=>request(url+'/desktop/'+path,{method:'POST',headers:{...headers,...extra}})
   const status=await post('status')

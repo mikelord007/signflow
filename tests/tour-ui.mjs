@@ -252,7 +252,7 @@ try{
   // signing bar must not start a camera or request a real field insertion.
   const sessionsBeforeDesktop=sessions
   // A configured website origin must never enable hosted credential prompts
-  // in a Windows panel, even if the app also ships a web or Chrome build.
+  // in a Windows panel, even if the app also ships a web build.
   script=Buffer.from(await bundle(false,origin))
   await p.addInitScript(()=>{
     const mode=location.hash.slice(1)||'shared'
