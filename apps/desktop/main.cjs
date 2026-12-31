@@ -552,7 +552,7 @@ function createBar(area) {
   })
   const item={win,area,painted,lifetime:new AbortController(),ready:false,canceled:false,expanded:false}
   secureWindow(win)
-  win.setMenu(null)
+  if(!mac)win.setMenu(null)
   win.webContents.on('context-menu',()=>{
     if(bar!==item||inserting)return
     Menu.buildFromTemplate([
@@ -881,7 +881,7 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
     show: false, alwaysOnTop: true, backgroundColor: '#fffaf0',
     webPreferences: preferences(ses)
   })
-  panel.setMenu(null)
+  if(!mac)panel.setMenu(null)
   panel.on('will-move', () => { manualPlacement = true })
   panel.on('will-resize', () => { manualPlacement = true })
   panel.on('close', e => { if (!quitting) { e.preventDefault(); reset(); panel.hide() } })

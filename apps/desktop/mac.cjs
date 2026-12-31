@@ -17,7 +17,7 @@ async function permissions(action,{systemPreferences:p,shell}=require('electron'
       if(p.getMediaAccessStatus('screen')!=='granted'){
         await new Promise(resolve=>execFile(helper('SignFlowVision'),['--request'],{timeout:30000},resolve))
       }
-      if(p.getMediaAccessStatus('screen')!=='granted')await open('ScreenCapture')
+      await open('ScreenCapture')
       break
     default:throw Error('Unknown permission')
   }

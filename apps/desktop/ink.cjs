@@ -51,7 +51,7 @@ function createInk(page,prefs){
     if(process.platform==='darwin')require('./mac.cjs').float(win)
     overlay={win,scene}
     win.setIgnoreMouseEvents(true)
-    win.setMenu(null)
+    if(process.platform!=='darwin')win.setMenu(null)
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
     for(const event of ['will-navigate','will-frame-navigate','will-attach-webview'])
       win.webContents.on(event,e=>e.preventDefault())

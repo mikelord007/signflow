@@ -31,15 +31,27 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --no-audit --no-fund
-      - name: Native tests and signed archive verification
+      - name: Build and verify signed archive
+        id: build
         env:
           SIGNFLOW_REQUIRE_SIGNING_ORIGIN: 'true'
         run: |
           test "$(node -p process.arch)" = "${{ matrix.arch }}"
           bash scripts/build-mac.sh
+      - name: Native cross-process accessibility and edit safety
+        run: bash tests/mac/ax-test.sh
+      - name: Native Vision
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: dist/mac/SignFlowVision --self-test
+      - name: Chrome AX input matrix
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: node tests/mac/chrome.mjs
       - name: Launch fresh bundle and exercise desktop with offline fixtures
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash tests/mac/run-app.sh
       - uses: actions/upload-artifact@v6
         with:

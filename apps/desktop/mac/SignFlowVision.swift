@@ -1,6 +1,7 @@
 // One user-selected crop of one checked window. Even for a display the
 // caller submits each visible window separately with its own occlusion mask.
 import CoreGraphics
+import CoreText
 import Foundation
 import Vision
 
@@ -74,8 +75,13 @@ private struct Crop {
         let before = try ownerAndBounds()
         guard let image = CGWindowListCreateImage(area, .optionIncludingWindow, window,
                                                    [.boundsIgnoreFraming, .bestResolution]),
-              image.width * image.height <= 64_000_000, try ownerAndBounds() == before,
-              let context = CGContext(data: nil, width: image.width, height: image.height,
+              image.width * image.height <= 64_000_000, try ownerAndBounds() == before
+        else { throw Refusal.unsafe }
+        return try masked(image)
+    }
+
+    func masked(_ image: CGImage) throws -> CGImage {
+        guard let context = CGContext(data: nil, width: image.width, height: image.height,
                                       bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { throw Refusal.unsafe }
@@ -103,12 +109,13 @@ private struct OCRResult: Encodable {
     let lines: [OCRLine]
 }
 
-private func read(_ crop: Crop) throws -> Data {
+private func recognize(_ image: CGImage, in crop: Crop, cpuOnly: Bool = false) throws -> OCRResult {
     let request = VNRecognizeTextRequest()
+    if cpuOnly { request.usesCPUOnly = true }
     request.recognitionLevel = .accurate
     request.usesLanguageCorrection = false
     request.minimumTextHeight = 0.002
-    let handler = VNImageRequestHandler(cgImage: try crop.capture(), options: [:])
+    let handler = VNImageRequestHandler(cgImage: image, options: [:])
     try handler.perform([request])
     var lines = [OCRLine]()
     for item in request.results ?? [] {
@@ -120,7 +127,39 @@ private func read(_ crop: Crop) throws -> Data {
     lines.sort { $0.y == $1.y ? $0.x < $1.x : $0.y < $1.y }
     let text = lines.map { $0.text }.joined(separator: "\n")
     guard !text.isEmpty, text.utf16.count <= 16384 else { throw Refusal.unsafe }
-    return try JSONEncoder().encode(OCRResult(text: text, lines: lines))
+    return OCRResult(text: text, lines: lines)
+}
+
+// A 2x in-memory bitmap exercises Vision without a display, camera or TCC
+// prompt. Recognize the masked pixels with an empty exclusion list so that
+// filtering the OCR results cannot conceal a misplaced or missing pixel mask.
+private func testRecognition() throws {
+    guard let canvas = CGContext(data: nil, width: 960, height: 400, bitsPerComponent: 8,
+                                 bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { throw Refusal.unsafe }
+    canvas.setFillColor(gray: 1, alpha: 1)
+    canvas.fill(CGRect(x: 0, y: 0, width: 960, height: 400))
+    let attributes: [NSAttributedString.Key: Any] = [
+        NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica" as CFString, 80, nil),
+        NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 0, alpha: 1)
+    ]
+    for (text, y) in [("Summer garden", 270), ("Winter forest", 70)] {
+        let line = NSAttributedString(string: text, attributes: attributes)
+        canvas.textPosition = CGPoint(x: 80, y: y)
+        CTLineDraw(CTLineCreateWithAttributedString(line as CFAttributedString), canvas)
+    }
+    guard let image = canvas.makeImage() else { throw Refusal.unsafe }
+    let rect = "-100,10,480,200"
+    let full = try Crop([rect, "5", "[]"])
+    let clipped = try Crop([rect, "5", #"[{"x":-100,"y":110,"width":480,"height":100}]"#])
+    let both = try recognize(full.masked(image), in: full, cpuOnly: true)
+    guard both.text.lowercased().contains("summer"), both.text.lowercased().contains("winter")
+    else { throw Refusal.unsafe }
+    let top = try recognize(clipped.masked(image), in: full, cpuOnly: true)
+    guard top.text.lowercased().contains("summer"), !top.text.lowercased().contains("winter"),
+          top.lines.allSatisfy({ $0.y + $0.height < 110 }) else { throw Refusal.unsafe }
+    print("PASS Vision read two rendered lines and excluded the masked line before recognition")
 }
 
 private func selfTest() throws {
@@ -137,6 +176,7 @@ private func selfTest() throws {
                  ["1,2,3,4", "5"], ["0,0,1,1", "5", mask], ["0,0,5,5", "5", "[{}]"]] {
         precondition((try? Crop(args)) == nil)
     }
+    try testRecognition()
 }
 
 @main struct SignFlowVision {
@@ -149,7 +189,14 @@ private func selfTest() throws {
                 exit(granted ? 0 : 1)
             }
             if args == ["--self-test"] { try selfTest(); return }
-            FileHandle.standardOutput.write(try read(Crop(args)))
-        } catch { exit(1) }
+            let crop = try Crop(args)
+            let result = try recognize(crop.capture(), in: crop)
+            FileHandle.standardOutput.write(try JSONEncoder().encode(result))
+        } catch {
+            if args == ["--self-test"] {
+                FileHandle.standardError.write(Data("Vision self-test failed: \(error)\n".utf8))
+            }
+            exit(1)
+        }
     }
 }

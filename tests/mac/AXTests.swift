@@ -78,7 +78,9 @@ private func refuses(line: UInt = #line, _ check: () throws -> Void) {
     let view = NSTextView(frame: NSRect(origin: .zero, size: box.size))
     view.isRichText = false
     view.string = "left right"
-    window.contentView = view
+    let scroll = NSScrollView(frame: view.frame)
+    scroll.documentView = view
+    window.contentView = scroll
     window.makeKeyAndOrderFront(nil)
     app.activate(ignoringOtherApps: true)
     window.makeFirstResponder(view)
@@ -96,6 +98,8 @@ private func refuses(line: UInt = #line, _ check: () throws -> Void) {
         }
     }
     try wait { app.isActive && window.isKeyWindow && window.firstResponder === view }
+    let settled = Date().addingTimeInterval(0.25)
+    try wait { Date() >= settled }
     for stale in [false, true] {
         let client = Process(), input = Pipe(), output = Pipe()
         client.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
@@ -107,6 +111,10 @@ private func refuses(line: UInt = #line, _ check: () throws -> Void) {
         var descriptor = pollfd(fd: output.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
         try wait { Darwin.poll(&descriptor, 1, 0) > 0 || !client.isRunning }
         let header = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
+        if header.isEmpty {
+            try wait { !client.isRunning }
+            fatalError("AX fixture missing header, client exit \(client.terminationStatus)")
+        }
         precondition(header.contains(" - text field") && !header.contains("left") && !header.contains(window.title))
         if stale { view.setSelectedRange(NSRange(location: 0, length: 0)) }
         let line = Data("test ".utf8).base64EncodedString() + "\n"

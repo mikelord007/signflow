@@ -72,7 +72,7 @@ function createMascot({panel,page,preferences,start,active,enabled}){
         webviewTag:false,devTools:false}
     })
     if(process.platform==='darwin')require('./mac.cjs').float(current)
-    current.setMenu(null)
+    if(process.platform!=='darwin')current.setMenu(null)
     const wc=current.webContents
     wc.setWindowOpenHandler(()=>({action:'deny'}))
     for(const event of ['will-navigate','will-frame-navigate','will-attach-webview'])
