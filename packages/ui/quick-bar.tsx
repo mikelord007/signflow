@@ -482,7 +482,11 @@ export function QuickBar(){
         if(closed.current||take.current!==live)return
         take.current=undefined
         const rows=review.finish('quick',value,id,elapsed())
-        const flagged=!!notice||checkOutput(value,duration)||restarts(rows).length||rows.some(row=>row.earlier)
+        // A Windows dictation Finish accepts the final wording. Keep incomplete
+        // captures, context, re-signs and commands on their review paths.
+        const directFinish=bar.name!=='macOS'&&confirmed.current&&!mode.current&&
+          scope.current==='off'&&!retry.current&&!notice
+        const flagged=!directFinish&&(!!notice||checkOutput(value,duration)||restarts(rows).length||rows.some(row=>row.earlier))
         // Only publish a destination once the user has finished or the
         // provider has stopped. An opening lookup can finish out of order.
         setPhase('finishing')
@@ -490,7 +494,7 @@ export function QuickBar(){
         if(closed.current)return
         // Command sessions have no captured destination. Never execute an
         // interim hypothesis, an automatic timeout or a flagged translation.
-        const missing=rows.filter(row=>row.detail)
+        const missing=directFinish?[]:rows.filter(row=>row.detail)
         if(scope.current!=='off'&&!mode.current){
           if(!patch.current)accept(value)
           revise(n=>n+1)
@@ -669,7 +673,7 @@ export function QuickBar(){
       </div>}
       {dive&&phase==='review'&&!reviewLock.current&&plan?.click&&
         <div className="diveRequest"><b>Your request</b><p>{text}</p></div>}
-      {message&&<p role="status" className={replyOnly?'pipAnswer':undefined}>{replyOnly&&<b>Pip</b>}{message}</p>}
+      {message&&<p role="status" className={replyOnly?'pipAnswer':undefined}>{replyOnly&&<b>Nova</b>}{message}</p>}
       {!blocked&&backup&&phase==='review'&&!reviewLock.current&&!plan&&!planning&&!recovery.checking&&<button onClick={()=>{
         if(contextual){result(previous.current||{draft:direct(backup),evidence:[]});previous.current=undefined;revise(n=>n+1)}
         setText(backup);remember('')

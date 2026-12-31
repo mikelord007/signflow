@@ -19,6 +19,7 @@ if(process.argv.includes('--signflow-ink')){
     },
     move:phase=>ipcRenderer.send('signflow:mascot-move',phase),
     press:()=>ipcRenderer.send('signflow:mascot-press'),
+    ...(process.platform==='win32'?{close:()=>ipcRenderer.send('signflow:mascot-close')}:{}),
     hide:()=>ipcRenderer.send('signflow:mascot-hide')
   })
 } else if (process.argv.includes('--signflow-bar')) {

@@ -1237,3 +1237,24 @@ test('recording a Windows shortcut never starts a live command in the focused ed
   assert.equal(await invoke(panel,'action-keys',{id:'recover',value:'Ctrl+Alt+J'}),false)
   await invoke(panel,'record-shortcut',false)
 })
+
+test('the Windows Flow Dive shortcut summons Nova for one command when idle display is off',async t=>{
+  const {panel,invoke,keys,windows,close}=fixture(t,()=>assert.fail('Unexpected live request'))
+  let options,visible=false
+  t.mock.method(require('../apps/desktop/mascot.cjs'),'createMascot',config=>{
+    options=config
+    return {show(){visible=config.enabled()},hide(){visible=false},say(){}}
+  })
+  require('../apps/desktop/main.cjs').initMascot()
+  panel.visible=panel.focused=true
+  await invoke(panel,'dive-mascot',false)
+  assert.equal(options.enabled(),false)
+  assert(await invoke(panel,'action-keys',{id:'dive',value:'Ctrl+Alt+J'}))
+  keys.get('Ctrl+Alt+J')()
+  assert(visible&&options.active())
+  const win=windows.at(-1)
+  assert.notEqual(win,panel)
+  close(win)
+  assert.equal(visible,false)
+  assert.equal(options.enabled(),false)
+})

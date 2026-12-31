@@ -1,3 +1,4 @@
+import {Nova} from './pip'
 import {WelcomeArt} from './sign-status'
 import {useEffect,useRef,useState} from 'react'
 import {ArrowLeft,ArrowRight,Check,ChevronRight,ClipboardList,Hand,Layers,MessageCircle,Monitor,Smartphone,Video,X} from 'lucide-react'
@@ -15,10 +16,11 @@ export function firstVisit(){
   try{return localStorage.getItem(seen)!=='done'}catch{return true}
 }
 const permissions=window.platform?.macPermissions
-const steps=['welcome',...(permissions?['permissions'] as const:[]),'camera','context','spelling','review','shortcut','finish'] as const
+const steps=['welcome',...(window.platform?.name==='Windows'&&window.platform.diveStart?['nova'] as const:[]),...(permissions?['permissions'] as const:[]),'camera','context','spelling','review','shortcut','finish'] as const
 type Page=typeof steps[number]|'form'|'pins'|'preferences'|'phone'|'avatar'|'gap'
 const copy:Record<Page,[string,string]>={
   welcome:['Hi, I’m SignFlow.','Sign in ASL. I’ll turn it into English you can edit and use in a reply.'],
+  nova:['Meet Nova','Sign a command in Flow Dive and Nova can do things for you on your PC.'],
   permissions:['Set up your Mac.','Choose which features to use. You can change these permissions later in Settings & privacy.'],
   camera:enabled?['Try a sign.','Choose Start signing. When “Signing” appears, try a sign below and choose Finish.']:['Try your camera.','Practice a sign in the preview. Your video stays on this device.'],
   context:['Which time works?','Try sharing Maya’s invitation to see what “the second one” means.'],
@@ -95,6 +97,30 @@ const practiceSigns=[
   ['Yes','Make a loose fist. Bend your wrist so your fist nods like a head saying yes.'],
   ['Thank you','Hold a flat hand with fingertips near your lips. Move it forward and slightly down.']
 ] as const
+function MeetNova(){
+  const app=window.platform!
+  const [shortcut,setShortcut]=useState('')
+  const [off,setOff]=useState(!app.localLive)
+  useEffect(()=>{
+    void Promise.all([app.diveKey?.(),app.actionKeys?.(),app.autoSign?.()]).then(([available,keys,automatic])=>{
+      if(available)setShortcut(formatShortcut(keys?.dive||'Ctrl+Alt+Space'))
+      if(automatic===false)setOff(true)
+    }).catch(()=>{})
+  },[app])
+  return <>
+    <div className="novaIntro">
+      <Nova/>
+      <div><strong>“Open Calculator.”</strong><span>Nova opens the app for you.</span></div>
+    </div>
+    <p className="novaStart">{off?'Flow Dive needs live signing and camera shortcuts. Check Settings & privacy to turn them on.':
+      <>Click Nova{shortcut&&<> or press <kbd>{shortcut}</kbd></>} to start. Wait for <b>Sign now</b>, sign your request, then click Nova again to finish.</>}</p>
+    <div className="novaExamples">
+      <p><b>“Circle the Settings button.”</b> Nova shows you where to look.</p>
+      <p><b>“Find ASL lessons on YouTube.”</b> You approve searches and clicks before Nova acts.</p>
+    </div>
+    <p className="tourTip">Dictation just writes your words. Flow Dive sends signing video to Sign-Speak and the request text to OpenAI. Press Esc to cancel.</p>
+  </>
+}
 function PracticeSigns(){
   const [index,select]=useState(0)
   return <div className="practiceSigns">
@@ -186,6 +212,7 @@ export function Tour({close,shortcut,acceptDraft}:{close:()=>void,shortcut:strin
           {enabled?<>No sign-in or access code needed. Live signing sends camera video to Sign-Speak for translation and possible training. Your microphone stays off. Disable camera shortcuts in <b>Settings &amp; privacy</b>.</>:
             <>You’re in practice mode. Camera previews stay on this device. You can try sample replies without using your camera.</>}
         </p>}
+        {page==='nova'&&<MeetNova/>}
         {page==='permissions'&&permissions&&<MacAccess permissions={permissions}/>}
         {(page==='camera'||page==='phone')&&<LiveLesson phone={page==='phone'} result={result} accept={s=>{setResult(s);check(true)}}/>}
         {(page==='context'||page==='review'||page==='spelling'||page==='form'||page==='pins'||page==='preferences')&&<Lesson kind={page} onComplete={complete}/>}
@@ -208,8 +235,8 @@ export function Tour({close,shortcut,acceptDraft}:{close:()=>void,shortcut:strin
     </div>
     <div className="tourFoot">
       {welcome?<small>Camera optional</small>:<button className="link" onClick={()=>go(extra?'finish':steps[index-1])}><ArrowLeft/>{extra?'All tools':'Back'}</button>}
-      {!extra&&<button className={welcome||finish||page==='permissions'||done?'primary':'skipStep'} onClick={()=>finish?exit():go(steps[index+1])}>
-        {welcome?'Let’s start':finish?'Open editor':page==='permissions'||done?'Continue':'Skip step'}<ArrowRight/>
+      {!extra&&<button className={welcome||finish||page==='permissions'||page==='nova'||done?'primary':'skipStep'} onClick={()=>finish?exit():go(steps[index+1])}>
+        {welcome?'Let’s start':finish?'Open editor':page==='permissions'||page==='nova'||done?'Continue':'Skip step'}<ArrowRight/>
       </button>}
     </div>
   </dialog>

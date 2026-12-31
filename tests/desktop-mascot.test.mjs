@@ -46,7 +46,7 @@ function fixture(t){
   const id=require.resolve('electron'),saved=require.cache[id]
   require.cache[id]={exports:{app:{getPath:()=>profile},BrowserWindow:Window,ipcMain:f.ipc,screen:f.screen}}
   f.create=()=>f.mascot=createMascot({
-    panel:{isVisible:()=>false},page,start:()=>++f.starts,active:()=>f.active,
+    panel:{isVisible:()=>false},page,start:()=>++f.starts,cancel:()=>{f.canceled=true},active:()=>f.active,
     enabled(value){if(value!==undefined)f.enabled=value;return f.enabled},
     preferences:()=>({session:{
       setPermissionCheckHandler:fn=>{f.check=fn},setPermissionRequestHandler:fn=>{f.permission=fn},
@@ -89,8 +89,14 @@ test('only the visible, isolated mascot can start or hide, without taking focus'
     f.send('hide',null,event)
   }
   assert.equal(f.starts,0)
+  f.send('close')
+  assert(!f.mascot.visible()&&f.enabled&&!f.canceled)
+  assert(f.mascot.show())
   f.send('press')
   f.active=true
+  f.send('close')
+  assert(!f.mascot.visible()&&f.enabled&&f.canceled)
+  assert(f.mascot.show())
   f.send('hide')
   assert.equal(f.mascot.visible(),true)
   f.active=false
@@ -160,7 +166,7 @@ test('expansion and drag keep the circle anchored, including at opposite monitor
   assert.deepEqual(f.circle(),origin)
 })
 
-test('Pip only confirms a pre-execution cancellation and never clears a newer request',t=>{
+test('Nova only confirms a pre-execution cancellation and never clears a newer request',t=>{
   const f=fixture(t)
   t.mock.timers.enable({apis:['setTimeout']})
   f.start()

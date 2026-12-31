@@ -135,7 +135,7 @@ export function WindowsSettings({change,current,save,actions,saveAction,camera,a
     {label:'Flow Dive',icon:<MousePointer2/>,content:<>
       <h3>Flow Dive</h3>
       {mascot}
-      <p>Click Pip to sign a command. Drag to move or right-click to hide.</p>
+      <p>Click Nova to sign a command. Drag to move or choose × to close. The Flow Dive shortcut brings Nova back.</p>
       <p>OpenAI receives your request and recent destination through Cloudflare. Your screen stays on this PC.</p>
     </>},
     {label:'Display & sound',icon:<SlidersHorizontal/>,content:<>

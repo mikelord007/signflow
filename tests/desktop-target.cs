@@ -17,6 +17,7 @@ internal static class DesktopTargetTests {
     }
     [STAThread]
     static void Main() {
+        PasteTests.Run();
         Check(Target.InputSize==(IntPtr.Size==8 ? 40 : 28));
         Check(Target.Printable("Zo\u00eb \ud83d\udc4b"));
         foreach(string blocked in new[]{"\r","\n","\t","A\u001b","abc\u2028","a\u2029","A\b","\0"})

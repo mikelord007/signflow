@@ -73,7 +73,7 @@ $tool = if ($importer.Source) { $importer.Source } else { $importer.FullName }
 $interop = Join-Path $work 'uia.dll'
 & $tool "$env:WINDIR\System32\UIAutomationCore.dll" /namespace:UIA "/out:$interop" /silent
 if ($LASTEXITCODE -ne 0) { throw 'Could not import Windows UI Automation interfaces.' }
-& "$fw\csc.exe" @common /platform:anycpu "/link:$interop" "/out:$work\SignFlowTarget.exe" "$src\Target.cs" "$src\FieldPolicy.cs"
+& "$fw\csc.exe" @common /platform:anycpu "/link:$interop" "/out:$work\SignFlowTarget.exe" "$src\Target.cs" "$src\Paste.cs" "$src\FieldPolicy.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile native field adapter.' }
 # Build-time Windows SDK metadata only. The OS supplies the OCR runtime
 # and installed language packs. No screenshots or sidecar DLLs are staged.
@@ -138,7 +138,7 @@ foreach ($platform in 'anycpu','x86') {
     if ($LASTEXITCODE) { throw 'Could not compile source tests.' }
     & "$work\SourceTest.exe"
     if ($LASTEXITCODE) { throw 'Desktop source tests failed.' }
-    & "$fw\csc.exe" @common "/platform:$platform" "/link:$interop" /r:System.Windows.Forms.dll "/out:$work\DesktopTest.exe" /main:DesktopTargetTests "$src\Target.cs" "$src\FieldPolicy.cs" "$root\tests\desktop-target.cs"
+    & "$fw\csc.exe" @common "/platform:$platform" "/link:$interop" /r:System.Windows.Forms.dll "/out:$work\DesktopTest.exe" /main:DesktopTargetTests "$src\Target.cs" "$src\Paste.cs" "$src\FieldPolicy.cs" "$root\tests\desktop-target.cs" "$root\tests\windows-paste.cs"
     if ($LASTEXITCODE -ne 0) { throw 'Could not compile native tests.' }
     & "$work\DesktopTest.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Desktop guard tests failed.' }

@@ -31,7 +31,7 @@ try{
     window.mascot={
       ready:()=>new Promise(resolve=>window.resolveReady=resolve),
       onUpdate:fn=>{window.update=fn;return ()=>{delete window.update}},
-      move:name=>calls.push(name),press:()=>calls.push('press'),hide:()=>calls.push('hide')
+      move:name=>calls.push(name),press:()=>calls.push('press'),hide:()=>calls.push('hide'),close:()=>calls.push('close')
     }
   })
   await page.addScriptTag({content:outputFiles[0].text})
@@ -51,6 +51,9 @@ try{
   assert.equal(await art.getAttribute('aria-hidden'),'true')
   assert.deepEqual(await art.boundingBox(),{x:4,y:4,width:48,height:48})
   await shot('idle')
+  const close=page.getByRole('button',{name:'Close Nova'})
+  await close.click()
+  assert.deepEqual(await events(),['close'])
   await orb.click()
   await page.mouse.down()
   await page.mouse.move(30,30)
@@ -86,6 +89,8 @@ try{
   assert.deepEqual(await orb.boundingBox(),{x:248,y:40,width:56,height:56})
   assert.equal(await message.evaluate(e=>e.clientHeight===e.scrollHeight),true)
   await shot('signing')
+  await close.click()
+  assert.deepEqual(await events(),['close'])
   const response='The wind pushes against the sails. The rudder helps steer the boat.'
   await say('review',response,'left',40,'response')
   const first=await page.locator('.mascotTyped').textContent()

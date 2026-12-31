@@ -103,6 +103,14 @@ try{
  await button(p,'Skip tour').waitFor()
  if(!before)await p.locator('.sfHello').waitFor()
  await photo(p,'welcome')
+ if(!before){
+   await click(p,'Let’s start')
+   await p.getByText('Meet Nova',{exact:true}).waitFor()
+   await p.getByText('Ctrl + Alt + Space',{exact:true}).waitFor()
+   await fit(p)
+   await photo(p,'nova')
+   await click(p,'Back')
+ }
  await p.keyboard.press('Tab')
  assert(await button(p,'Skip tour').evaluate(el=>el===document.activeElement)||await button(p,'Let’s start').evaluate(el=>el===document.activeElement))
  await p.keyboard.press('Escape')

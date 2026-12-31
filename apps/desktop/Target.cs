@@ -1,4 +1,4 @@
-// One process per shortcut, one possible insertion. No shell or clipboard.
+// One process per shortcut, one possible insertion. Choose a direct edit or one guarded paste before writing.
 using System;
 using System.Diagnostics;
 using System.Globalization;
@@ -49,7 +49,8 @@ internal sealed class Target {
     string title, value, name, automationId, labelName, labelId, placement;
     int[] identity, document;
     string help, className, framework, controlClass, placeholder;
-    bool address, unicode, search;
+    bool address, unicode, search, paste;
+    UIA.IUIAutomationTextPattern pasteText;
     static UIA.IUIAutomation client;
     UIA.IUIAutomationValuePattern setter; // Only for verified plain UIA edits.
 
@@ -125,8 +126,7 @@ internal sealed class Target {
         }
     }
     bool AutomationHost(UIA.IUIAutomationElement e,bool browser) {
-        if (browser ? framework!="Chrome" :
-            framework!="WPF" && framework!="XAML" && framework!="WinUI") return false;
+        if (browser && framework!="Chrome")return false;
         bool picker=false, embedded=className=="Chrome_RenderWidgetHostHWND";
         int toolbarDepth=-1, locationDepth=-1;
         string location=null;
@@ -145,7 +145,8 @@ internal sealed class Target {
                 }
             }
             if (role==ControlType.Document.Id) {
-                if (document!=null || !browser) return false;
+                if (document!=null) return false;
+                if(!browser)paste=true;
                 document=e.GetRuntimeId().Cast<int>().ToArray();
                 if (document.Length==0) return false;
             }
@@ -269,7 +270,10 @@ internal sealed class Target {
                 edit=client.GetFocusedElement();
             }
         }
-        bool group=browser && edit.CurrentControlType==ControlType.Group.Id;
+        int role=edit.CurrentControlType;
+        bool group=browser && role==ControlType.Group.Id;
+        bool editor=role==ControlType.Document.Id || role==ControlType.Custom.Id ||
+            role==ControlType.Pane.Id || role==ControlType.Group.Id;
         // Search sites often expose an editable textarea as a combobox.
         // Only consider the focused search edit, never a list or its items.
         search=browser && edit.CurrentControlType==ControlType.ComboBox.Id &&
@@ -277,10 +281,12 @@ internal sealed class Target {
             !(edit.CurrentAriaProperties??"").Contains("expanded=true");
         if (edit.CurrentProcessId!=pid || edit.CurrentHasKeyboardFocus==0 ||
             edit.CurrentIsPassword!=0 || edit.CurrentIsEnabled==0 || edit.CurrentIsOffscreen!=0 ||
-            (!group && !search && edit.CurrentControlType!=ControlType.Edit.Id)) return false;
+            (!editor && !search && role!=ControlType.Edit.Id)) return false;
         identity=edit.GetRuntimeId().Cast<int>().ToArray();
         if (identity.Length==0) return false;
         framework=edit.CurrentFrameworkId;
+        paste=(!browser && framework!="WPF" && framework!="XAML" && framework!="WinUI") ||
+            (editor && !group);
         controlClass=edit.CurrentClassName;
         help=edit.CurrentHelpText;
         name=edit.CurrentName;
@@ -303,6 +309,13 @@ internal sealed class Target {
         setter=(UIA.IUIAutomationValuePattern)edit.GetCurrentPattern(ValuePattern.Pattern.Id);
         var text=(UIA.IUIAutomationTextPattern)edit.GetCurrentPattern(TextPattern.Pattern.Id);
         if (search && (document==null || text==null || client.RawViewWalker.GetFirstChildElement(edit)!=null)) return false;
+        if (!paste && ReadDirect(edit,text,browser,group))return true;
+        // Fall back only during discovery, never after a write. Keep strict
+        // context, browser chrome and picker rules on the original path.
+        if(contextMode || address || search || placeholder!=null || (browser && document==null))return false;
+        return ReadPaste(edit,text,role);
+    }
+    bool ReadDirect(UIA.IUIAutomationElement edit,UIA.IUIAutomationTextPattern text,bool browser,bool group) {
         if (browser && document!=null) {
             var child=client.RawViewWalker.GetFirstChildElement(edit);
             bool br;
@@ -361,6 +374,46 @@ internal sealed class Target {
             }
         }
         return ReadRange(text,doc.GetText(MaxField+1) ?? "",0);
+    }
+    // Accommodate custom controls, formatted text and multi-paragraph
+    // editors without replacing the application's entire document.
+    bool ReadPaste(UIA.IUIAutomationElement edit,UIA.IUIAutomationTextPattern text,int role) {
+        if(edit.CurrentIsKeyboardFocusable==0 || (setter!=null && setter.CurrentIsReadOnly!=0))return false;
+        var aria=edit.CurrentAriaProperties ?? "";
+        if(aria.Contains("readonly=true") || aria.Contains("disabled=true"))return false;
+        var selection=text==null ? null : text.GetSelection();
+        if(selection!=null && selection.Length>1)return false;
+        var doc=text==null ? null : text.DocumentRange;
+        object readOnly=doc==null ? null : doc.GetAttributeValue(TextPattern.IsReadOnlyAttribute.Id);
+        if(readOnly is bool && (bool)readOnly)return false;
+        // A generic pane, group or document may just be a viewer. Require
+        // affirmative writable text evidence, never a caret or role alone.
+        bool editable=readOnly is bool && !(bool)readOnly;
+        if(!editable && (setter==null || (role!=ControlType.Edit.Id && edit.CurrentAriaRole!="textbox")))return false;
+        if(role!=ControlType.Edit.Id && (selection==null || selection.Length!=1))return false;
+        if(Regex.IsMatch(controlClass??"",@"(?:^|\s)ProseMirror(?:\s|$)") || automationId=="prompt-textarea"){
+            // Keep the stricter single-paragraph prompt checks, including
+            // protected generated labels and non-editable lookalikes.
+            var first=client.RawViewWalker.GetFirstChildElement(edit);
+            if(first==null || client.RawViewWalker.GetNextSiblingElement(first)==null)return false;
+        }
+        paste=true;
+        unicode=false;
+        pasteText=text;
+        value=doc!=null ? doc.GetText(MaxField+1) : setter.CurrentValue;
+        if(value==null || value.Length>MaxField || value.Contains('\0'))return false;
+        start=end=-1;
+        if(selection!=null && selection.Length==1){
+            var range=selection.GetElement(0);
+            var left=text.DocumentRange;
+            left.MoveEndpointByRange(Endpoint.TextPatternRangeEndpoint_End,range,Endpoint.TextPatternRangeEndpoint_Start);
+            string prefix=left.GetText(MaxField+1) ?? "", selected=range.GetText(MaxField+1) ?? "";
+            if(!value.StartsWith(prefix+selected,StringComparison.Ordinal))return false;
+            start=prefix.Length;
+            end=start+selected.Length;
+            if(!AtBoundary(value,start) || !AtBoundary(value,end))return false;
+        }
+        return true;
     }
     bool ReadRange(UIA.IUIAutomationTextPattern text,string full,int padding) {
         // Use separate document ranges for the prefix and suffix. Mutating
@@ -462,7 +515,7 @@ internal sealed class Target {
     }
     bool SameElement(Target other) {
         return other!=null && window==other.window && field==other.field && pid==other.pid &&
-            unicode==other.unicode && search==other.search && address==other.address && framework==other.framework && controlClass==other.controlClass &&
+            paste==other.paste && unicode==other.unicode && search==other.search && address==other.address && framework==other.framework && controlClass==other.controlClass &&
             className==other.className && help==other.help &&
             (document==null ? other.document==null : other.document!=null && document.SequenceEqual(other.document)) &&
             rich==other.rich && style==other.style && title==other.title && name==other.name && automationId==other.automationId &&
@@ -495,7 +548,7 @@ internal sealed class Target {
     }
     internal static string BrowserReplacement(string value,int start,int end,string text) {
         // UIA does not reliably expose maxlength. Never risk clipping an
-        // existing suffix. Use Copy for length-growing splices.
+        // existing suffix. Use paste for length-growing splices.
         if (text==null || end<value.Length && text.Length>end-start) return null;
         return Replacement(value,start,end,text,value.Contains('\n')||value.Contains('\r'),MaxField);
     }
@@ -593,9 +646,41 @@ internal sealed class Target {
         } while (clock.ElapsedMilliseconds<900);
         return false;
     }
+    static Input Key(ushort code,bool up) {
+        var input=new Input{type=1};
+        input.data.keyboard.key=code;
+        input.data.keyboard.flags=up ? 2u : 0u;
+        return input;
+    }
+    bool InsertPaste(uint ownPid,string text) {
+        if(contextMode || address || String.IsNullOrWhiteSpace(text) || text.Length>16384 ||
+            Regex.IsMatch(text,@"[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]"))return false;
+        var clock=Stopwatch.StartNew();
+        while(!ModifiersUp() && clock.ElapsedMilliseconds<500){
+            if(!StillFocused(ownPid))return false;
+            Thread.Sleep(15);
+        }
+        Func<bool> ready=()=>ModifiersUp() && GetAsyncKeyState(0x56)>=0 &&
+            Unchanged(Read(ownPid)) && StillFocused(ownPid);
+        if(!ready())return false;
+        var batch=new[]{Key(0x11,false),Key(0x56,false),Key(0x56,true),Key(0x11,true)};
+        string normalized=Regex.Replace(text,@"\r\n?|\n",value.Contains("\r\n") ? "\r\n" : value.Contains("\r") ? "\r" : "\n");
+        return Paste.Once(Regex.Replace(text,@"\r\n?|\n","\r\n"),ready,
+            ()=>SendInput((uint)batch.Length,batch,InputSize)==batch.Length,()=>{
+                clock.Restart();
+                do {
+                    Thread.Sleep(35);
+                    if(!StillFocused(ownPid))return false;
+                    string after=pasteText!=null ? pasteText.DocumentRange.GetText(MaxField+1) : setter.CurrentValue;
+                    if(Paste.Matches(value,after,normalized,start,end))return true;
+                } while(clock.ElapsedMilliseconds<1100);
+                return false;
+            });
+    }
     bool Insert(uint ownPid, string text) {
         var clock=Stopwatch.StartNew();
         if (!WaitForFocus(()=>FocusState(ownPid),()=>clock.ElapsedMilliseconds,Thread.Sleep)) return false;
+        if (paste) return InsertPaste(ownPid,text);
         if (unicode) return InsertUnicode(ownPid,text);
         var current=Read(ownPid);
         if (!Unchanged(current)) return false;
@@ -603,6 +688,10 @@ internal sealed class Target {
         if (setter!=null) {
             text=Regex.Replace(text,@"\r\n?|\n",value.Contains("\r\n") ? "\r\n" : "\n");
             expected=address ? AddressReplacement(value,start,end,text) : BrowserReplacement(value,start,end,text);
+            // Let the app splice a longer replacement at the caret. SetValue
+            // could truncate an existing suffix if the field has a limit.
+            if(expected==null && !address && !contextMode && end<value.Length && text.Length>end-start && Printable(text))
+                return InsertPaste(ownPid,text);
             if (expected==null || current.setter.CurrentIsReadOnly!=0 || (current.setter.CurrentValue ?? "")!=value ||
                 !StillFocused(ownPid)) return false;
             current.setter.SetValue(expected);
@@ -631,7 +720,7 @@ internal sealed class Target {
 
     bool StillFocused(uint ownPid) {
         if (FocusState(ownPid)!=Restore.Ready) return false;
-        if (!unicode && setter==null) return true;
+        if (!paste && !unicode && setter==null) return true;
         var focused=client.GetFocusedElement();
         return focused.CurrentProcessId==pid && focused.CurrentHasKeyboardFocus!=0 &&
             identity.SequenceEqual(focused.GetRuntimeId().Cast<int>());

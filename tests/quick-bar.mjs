@@ -35,7 +35,7 @@ async function fixture(){
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-function install({actionKeys,scope,dive,typed,holdPlanAt,holdRun,runResult,preview,autoFrame,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
+function install({name,actionKeys,scope,dive,typed,holdPlanAt,holdRun,runResult,preview,autoFrame,savePreview=true,holdFrames,dismissSeconds,park=true,holdPending,holdCopy,panel,waiting,sounds=false,label,autoStart,localLive,remaining,accepted,holdInsert,holdStatus,holdAdmission,rejectStart,denied,aslSample,holdTarget,holdFinish,rejectFinish,unavailable,recovered=true,holdRecover}){
   if(panel)window.platform={localLive}
   window.focusedField=label
   let captured=''
@@ -76,7 +76,7 @@ function install({actionKeys,scope,dive,typed,holdPlanAt,holdRun,runResult,previ
   }
   const planSizes=new Map()
   window.quickBar={
-    localLive,sounds:async()=>sounds,ready:async()=>({actionKeys,scope,dive,typed,label:holdTarget?'':label,autoStart,dismissSeconds,preview,autoFrame}),resize:window.fit,
+    name,localLive,sounds:async()=>sounds,ready:async()=>({actionKeys,scope,dive,typed,label:holdTarget?'':label,autoStart,dismissSeconds,preview,autoFrame}),resize:window.fit,
     onConfirmClick:callback=>{window.confirmButton=callback;return ()=>{delete window.confirmButton}},
     divePlan:async value=>{
       const seq=calls.plans.push(value)
@@ -374,7 +374,7 @@ async function diveChecks(){
     assert.equal(await page.locator('mark').innerText(),'blue door')
     await check([])
   }
-  await open()
+  await open({name:'macOS'})
   await compact()
   await omission(finish)
   await click('Use earlier')
@@ -385,7 +385,7 @@ async function diveChecks(){
   await click('Keep final')
   assert.equal(await instruction().inputValue(),'Meet me after lunch.')
   await check([])
-  await open()
+  await open({name:'macOS'})
   await compact()
   await omission(finish)
   await click('Re-sign')
@@ -1099,7 +1099,7 @@ try{
     await open({label:first,holdTarget:true,rejectFinish})
     await compact()
     await page.evaluate(field=>{window.focusedField=field;window.repeat()},atFinish)
-    if(atFinish&&!rejectFinish)await page.evaluate(()=>camera.final('Tuesday works. Actually, Thursday works.'))
+    if(atFinish&&!rejectFinish)await page.evaluate(()=>camera.hooks.final('Early text','sample',undefined,undefined,'Check for missing words.'))
     else await final()
     await page.getByText('Alt + Shift + Z',{exact:true}).waitFor()
     await page.evaluate(()=>window.detect())
@@ -1141,7 +1141,21 @@ try{
   await click('Insert text')
   assert.deepEqual((await calls()).insert,['Friday works.'])
 
-  await open()
+  for(const [first,last] of [
+    ['I can’t come Friday.','I can come Friday.'],
+    ['Tuesday works.','Tuesday works. Actually, Thursday works.'],
+    ['Hello','Please meet me outside after lunch. '.repeat(3).trim()]
+  ]){
+    await open()
+    await compact()
+    await page.evaluate(first=>camera.hooks.delta(first,'sample'),first)
+    await page.waitForTimeout(700)
+    await click(finish)
+    await page.evaluate(last=>camera.final(last),last)
+    await page.waitForFunction(()=>calls.close===1)
+    assert.deepEqual((await calls()).insert,[last])
+  }
+  await open({name:'macOS'})
   await compact()
   await click(finish)
   await page.evaluate(()=>camera.final('Tuesday works. Actually, Thursday works.'))

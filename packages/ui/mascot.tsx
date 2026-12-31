@@ -1,5 +1,5 @@
 import {Camera,Check,Ellipsis,FileCheck,Hand,Keyboard,Languages,MessageCircle,MousePointerClick,Play,TriangleAlert,X} from 'lucide-react'
-import {Pip} from './pip'
+import {Nova} from './pip'
 import {useEffect,useMemo,useRef,useState,type CSSProperties,type PointerEvent} from 'react'
 import type {MascotStatus} from './platform'
 
@@ -89,9 +89,12 @@ export function Mascot(){
       onPointerCancel={finish} onLostPointerCapture={finish}
       onClick={event=>{if(!event.detail||!dragged.current)bridge.press()}}
       onContextMenu={event=>{event.preventDefault();bridge.hide()}}>
-      <Pip state={stage}/>
+      <Nova state={stage}/>
       {Badge&&<span aria-hidden="true" className="pipBadge"><Badge/></span>}
     </button>
+    {bridge.close&&<button type="button" className="mascotClose"
+      style={{top:`clamp(0px, ${y}px, 100vh - 56px)`}}
+      title="Close Nova" aria-label="Close Nova" onClick={()=>bridge.close?.()}><X/></button>}
     <span className="mascotStatus" role="status" aria-atomic="true">{text}</span>
     {text&&<div className="mascotAnchor" style={{'--tip':tip+'%'} as CSSProperties}>
       <Reply key={stage+text} text={text} type={stage==='response'}/>

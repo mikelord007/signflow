@@ -9,6 +9,7 @@ type MascotBridge={
   onUpdate:(fn:(value:MascotStatus)=>void)=>()=>void
   move:(phase:'begin'|'move'|'end')=>void
   press:()=>void
+  close?:()=>void
   hide:()=>void
 }
 export type DiveMode='command'|'google'|'maps'|'youtube'|'gmail'

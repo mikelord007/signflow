@@ -24,7 +24,7 @@ html.mascotWindow, .mascotWindow body, .mascotWindow #root {
 .mascotOrb .pipBadge svg {width:13px;height:13px;stroke-width:2.5}
 .mascotAnchor {
   position:absolute;width:max-content;max-width:min(240px,100vw - 64px);
-  /* The native window grows beside Pip. Keep the tip level with the eyes
+  /* The native window grows beside Nova. Keep the tip level with the eyes
      even if it opens near the top or bottom edge of a display. */
   top:var(--tip);transform:translateY(calc(-1 * var(--tip)));
 }
@@ -55,3 +55,16 @@ html.mascotWindow, .mascotWindow body, .mascotWindow #root {
   .mascotReply {outline-color:CanvasText}
   .mascot .mascotOrb:focus-visible {outline-color:Highlight}
 }
+
+.mascot .mascotClose,.mascot .mascotClose:not(:disabled):hover {
+  position:absolute;z-index:1;display:grid;place-items:start end;
+  width:24px;height:24px;min-height:0;padding:0;border:0;background:none;
+}
+.mascot[data-side=left] .mascotClose {right:0}
+.mascot[data-side=right] .mascotClose {left:32px}
+.mascot .mascotClose svg.lucide {
+  width:17px;height:17px;padding:2px;color:white;stroke-width:3;
+  background:#242456;border:1px solid white;border-radius:50%;
+}
+.mascot .mascotClose:hover svg.lucide {background:#5348de}
+.mascot .mascotClose:focus-visible {outline-offset:-2px}

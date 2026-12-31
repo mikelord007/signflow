@@ -6,10 +6,10 @@ Flow Dive turns a signed instruction into a tool request using OpenAI GPT-5.4. T
 
 In the Windows editor, **Flow Dive** opens beside **Dictation** and **Support form** as a tab. Finish signing or close your preview before switching. Select the previous tab to get back to your draft or form. Opening the tab alone leaves the camera off. The shortcuts below are defaults. Change them in **Settings & privacy → Shortcuts**.
 
-1. Open SignFlow and finish the tour. Click Pip, the floating butterfly, or use **Ctrl + Alt + Space**. You can also select **Flow Dive → Sign a command** in the editor. The app needs live signing and camera shortcuts enabled.
-2. Wait for **Sign now**, then sign. Click Pip again, use ✓ or repeat the shortcut to finish. The camera stops. Escape cancels. A submitted model request can still count toward the allowance.
-3. Read the caption beside Pip. A simple app launch can happen immediately. For a click, search, uncertain translation or follow-up using recent context, review the proposed action in the bar. Choose **Run** or cancel. Editing the instruction requires a new model request and a fresh review.
-4. Drag Pip wherever you like. Right-click to hide it while idle. Restore it in **Settings & privacy → Show the floating Flow Dive mascot**. The idle butterfly uses no camera or model calls. **Double Caps Lock** starts ordinary dictation when no bar is active. Dictating an instruction never runs it.
+1. Open SignFlow and finish the tour. Click Nova, the floating butterfly, or use **Ctrl + Alt + Space**. You can also select **Flow Dive → Sign a command** in the editor. The app needs live signing and camera shortcuts enabled.
+2. Wait for **Sign now**, then sign. Click Nova again, use ✓ or repeat the shortcut to finish. The camera stops. Escape cancels. A submitted model request can still count toward the allowance.
+3. Read the caption beside Nova. A simple app launch can happen immediately. For a click, search, uncertain translation or follow-up using recent context, review the proposed action in the bar. Choose **Run** or cancel. Editing the instruction requires a new model request and a fresh review.
+4. Drag Nova wherever you like. On Windows, choose **×** to close Nova and cancel a pending command. The Flow Dive shortcut brings Nova back. Right-click to hide Nova between commands. Restore idle display in **Settings & privacy → Flow Dive → Show Nova on the desktop**. Change the shortcut in **Settings & privacy → Shortcuts**. The idle butterfly uses no camera or model calls. **Double Caps Lock** starts ordinary dictation when no bar is active. Dictating an instruction never runs it.
 
 | Try signing | Expected behavior |
 | --- | --- |
@@ -23,7 +23,7 @@ In the Windows editor, **Flow Dive** opens beside **Dictation** and **Support fo
 
 The examples illustrate intentions. They are not stored phrase mappings. Sign-Speak can misunderstand a sign, and OpenAI can misinterpret an accurate translation. Check the result before taking further action.
 
-Pip’s wings move together in a nod to the [ASL sign for butterfly](https://www.lifeprint.com/asl101/pages-signs/b/butterfly.htm). Captions and status indicators stay visible with reduced motion or sound turned off.
+Nova’s wings move together in a nod to the [ASL sign for butterfly](https://www.lifeprint.com/asl101/pages-signs/b/butterfly.htm). Captions and status indicators stay visible with reduced motion or sound turned off.
 
 ## Capabilities and limits
 

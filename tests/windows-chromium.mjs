@@ -1,5 +1,5 @@
 // Use only on an isolated Windows-hosted runner. No local profiles, browser
-// extension, clipboard, live recognition or external pages.
+// extension, live recognition or external pages. The caret test uses the runner clipboard.
 import assert from 'node:assert/strict'
 import {spawn,execFileSync} from 'node:child_process'
 import {once} from 'node:events'
@@ -82,6 +82,8 @@ async function exercise(page,app){
       if(['insertParagraph','insertLineBreak'].includes(e.inputType))counts.enter++
     })
     document.addEventListener('input',()=>counts.edits++)
+    window.pastes=0
+    document.addEventListener('paste',()=>window.pastes++)
   },composers)
   await page.bringToFront()
   const wait=ms=>new Promise(done=>setTimeout(done,ms))
@@ -108,7 +110,7 @@ async function exercise(page,app){
         if(field.hasAttribute('contenteditable'))getSelection().collapse(field,0)
         else{
           field.value=mode==='empty'?'':mode==='append'?'Hello ':'Hello Maya!'
-          field.setSelectionRange(mode==='empty'?0:6,mode==='empty'?0:mode==='append'?6:10)
+          field.setSelectionRange(mode==='empty'?0:6,mode==='empty'?0:mode==='append'||mode==='caret'?6:10)
         }
       }
       if(document.activeElement!==field)throw Error('Fixture did not focus '+id)
@@ -154,7 +156,7 @@ async function exercise(page,app){
       else {
         expected.values[id]=mode==='empty'?text:'Hello '+text+(mode==='caret'?'Maya!':mode==='selection'?'!':'')
         expected.edits=1
-        if(rich||fields.includes(id)||mode==='empty'){
+        if(rich||fields.includes(id)||mode==='empty'||mode==='caret'){
           // A single edit, or a Unicode input event per character. The final
           // content must still be exact and no Enter/submit may be emitted.
           assert([1,text.length].includes(actual.edits),app+' '+id+' unexpected edit count '+actual.edits)
@@ -203,6 +205,11 @@ async function exercise(page,app){
       continue
     }
     assert(await attempt(id,null,'append'),'Expected an append at the captured caret')
+    const pastes=await page.evaluate(()=>window.pastes)
+    assert(await attempt(id,null,'caret'),'Expected a paste before the existing suffix')
+    assert.equal(await page.evaluate(()=>window.pastes),pastes+1)
+    assert(await attempt(id,()=>page.evaluate(()=>document.activeElement.setSelectionRange(0,0)),'caret'))
+    assert.equal(await page.evaluate(()=>window.pastes),pastes+1,'No paste after a caret move')
     for(const mutate of [
       ()=>page.evaluate(()=>document.activeElement.setSelectionRange(1,3)),
       ()=>page.evaluate(()=>{const el=document.activeElement;el.value='Hello Riya!';el.setSelectionRange(6,10)}),

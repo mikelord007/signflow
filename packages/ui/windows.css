@@ -192,3 +192,16 @@
 .windows .winSettings .winShortcut+.winKeyRow {border-top:1px solid var(--line)}
 .windows .winKeyEdit p {margin:6px 0 10px;color:var(--muted)}
 .windows .winKeyEdit label {font-weight:550}
+
+.windows .novaIntro {
+  display:flex;gap:16px;align-items:center;border-radius:16px;
+  background:var(--sf-night);color:white;padding:16px;
+}
+.windows .novaIntro svg {flex:none;width:72px;height:72px}
+.windows .novaIntro strong,.windows .novaIntro span {display:block;line-height:1.45}
+.windows .novaIntro strong {font-size:1.04rem;color:var(--sf-mint);margin-bottom:4px}
+.windows .tour .novaStart {margin:16px 0;line-height:1.6}
+.windows .novaStart kbd {font:650 .87rem Inter,sans-serif;color:var(--sf-iris);white-space:normal}
+.windows .novaExamples {display:grid;gap:10px}
+.windows .novaExamples p {margin:0;color:var(--muted);line-height:1.5}
+.windows .novaExamples b {display:block;color:var(--ink)}

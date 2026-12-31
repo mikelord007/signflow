@@ -4,7 +4,7 @@ const {join}=require('node:path')
 
 const size=56, bubbleWidth=240, gap=8, bubbleHeight=136
 const clamp=(value,min,max)=>Math.max(min,Math.min(value,max))
-const channels=['move','press','hide']
+const channels=['move','press','hide','close']
 const changes=['display-added','display-removed','display-metrics-changed']
 
 // Persist the circle's top-left in screen DIPs, never the expanded window
@@ -16,7 +16,7 @@ function readPosition(file){
   }catch{ /* First run or an unreadable position. */ }
 }
 
-function createMascot({panel,page,preferences,start,active,enabled}){
+function createMascot({panel,page,preferences,start,active,enabled,cancel}){
   const {app,BrowserWindow,ipcMain,screen}=require('electron')
   const file=join(app.getPath('userData'),'mascot-position.json')
   let point=readPosition(file)
@@ -150,7 +150,12 @@ function createMascot({panel,page,preferences,start,active,enabled}){
     try{enabled(false)}catch{ /* A read-only profile can still hide this window. */ }
     hide()
   }
-  const listeners={move,press,hide:dismiss}
+  function close(event){
+    if(!allowed(event))return
+    hide()
+    if(active())cancel?.()
+  }
+  const listeners={move,press,hide:dismiss,close}
   function reposition(){if(win)layout()}
   function destroy(){
     if(destroyed)return

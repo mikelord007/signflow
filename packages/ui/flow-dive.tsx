@@ -1,4 +1,4 @@
-import {Pip} from './pip'
+import {Nova} from './pip'
 import {useEffect,useRef,useState} from 'react'
 import {ArrowUpRight,Check,Search,Video,X} from 'lucide-react'
 import {IconButton} from './brand'
@@ -8,6 +8,7 @@ export function FlowDive({app,pending,settingsOpen,close}:{app:Platform,pending:
   const sheet=useRef<HTMLDialogElement>(null)
   const [mode,select]=useState<DiveMode>('command')
   const [shortcut,key]=useState('')
+  const [available,setAvailable]=useState<boolean>()
   const windows=app.name==='Windows'
   const [automatic,enable]=useState<boolean>()
   const [working,busy]=useState(false)
@@ -17,8 +18,10 @@ export function FlowDive({app,pending,settingsOpen,close}:{app:Platform,pending:
     sheet.current?.showModal()
     let stale=false
     void Promise.all([app.diveKey?.(),app.actionKeys?.()]).then(([available,keys])=>{
-      if(!stale)key(!available?'':windows?formatShortcut(keys?.dive||'Ctrl+Alt+Space'):'Control + Option + Space')
-    }).catch(()=>key(''))
+      if(stale)return
+      setAvailable(available)
+      key(windows?formatShortcut(keys?.dive||'Ctrl+Alt+Space'):available?'Control + Option + Space':'')
+    }).catch(()=>{if(!stale)key('')})
     void app.autoSign?.().then(value=>{if(!stale)enable(value)}).catch(()=>enable(false))
     return ()=>{stale=true}
   },[settingsOpen])
@@ -37,9 +40,9 @@ export function FlowDive({app,pending,settingsOpen,close}:{app:Platform,pending:
   }
   const command=mode==='command'
   const content=<>
-    <div className="sectionTitle"><h2 id="diveTitle"><Pip/>Flow Dive</h2>
+    <div className="sectionTitle"><h2 id="diveTitle"><Nova/>Flow Dive</h2>
       {!windows&&<IconButton label="Close Flow Dive" onClick={()=>sheet.current?.close()}><X/></IconButton>}</div>
-    <p className="diveIntro">Ask Pip to do something on your computer.</p>
+    <p className="diveIntro">Ask Nova to do something on your computer.</p>
     <div className="diveChoices" role="group" aria-label="What would you like to do?">
       <button aria-pressed={command} disabled={working} onClick={()=>select('command')}><ArrowUpRight/>Command</button>
       <button aria-pressed={!command} disabled={working} onClick={()=>select('google')}><Search/>Search</button>
@@ -56,9 +59,12 @@ export function FlowDive({app,pending,settingsOpen,close}:{app:Platform,pending:
       {blocked?<p role="status">{blocked}</p>:<>
         <button className="primary" disabled={working||!automatic} onClick={start}><Video/>
           {working?'Starting…':command?'Sign a command':'Sign a search'}</button>
-        {command&&shortcut&&<p className="diveKey">Start or finish with <kbd>{shortcut}</kbd></p>}
         {error&&<p role="alert">{error}</p>}
       </>}
+      {command&&shortcut&&<p className="diveKey">
+        {windows&&available===false?<>Shortcut <kbd>{shortcut}</kbd> is unavailable. Choose another in Settings → Shortcuts.</>:
+          <>{windows?'Nova shortcut':'Start or finish with'} <kbd>{shortcut}</kbd></>}
+      </p>}
     </div>
     {command&&<div className="diveExamples">
       <h3>Try signing</h3>
@@ -66,9 +72,9 @@ export function FlowDive({app,pending,settingsOpen,close}:{app:Platform,pending:
       <p>“Circle the Close button in this window.”</p>
       <p>“Draw what an engine looks like.”</p>
     </div>}
-    {app.name==='Windows'?<p>Click Pip to start or finish. Press <kbd>Esc</kbd> to cancel.</p>:<details>
-      <summary>Using Pip and the Flowbar</summary>
-      <p>Click Pip to start a command or finish signing. Drag Pip to move or right-click to hide.</p>
+    {app.name==='Windows'?<p>Click Nova or use the shortcut to start or finish. Press <kbd>Esc</kbd> to cancel.</p>:<details>
+      <summary>Using Nova and the Flowbar</summary>
+      <p>Click Nova to start a command or finish signing. Drag Nova to move or right-click to hide.</p>
       <p>On the Flowbar, choose <Check aria-label="the check mark"/> to finish or press <kbd>Esc</kbd> to cancel.</p>
     </details>}
     <small>Sign-Speak receives video. OpenAI receives your request and recent destination through Cloudflare. Your screen stays private.</small>

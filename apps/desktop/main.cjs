@@ -244,7 +244,8 @@ function disposeBar(item,editor=false) {
   item.planning?.abort()
   disarm(item)
   bar=undefined
-  if(item.dive)mascot?.settle(!item.diveRan&&!item.reply&&!item.diveComplete,item.dismissSeconds)
+  if(item.dive&&!mac&&!mascotEnabled())mascot?.hide()
+  else if(item.dive)mascot?.settle(!item.diveRan&&!item.reply&&!item.diveComplete,item.dismissSeconds)
   releaseEscape()
   clearTimeout(item.timeout)
   if (!editor||item.recovery) reset()
@@ -316,7 +317,9 @@ function initMascot(){
   // Only local assets. No service proxy, microphone, camera or field access.
   configureSession(ses,()=>undefined,()=>false,false)
   mascot=require('./mascot.cjs').createMascot({
-    panel,page,enabled:mascotEnabled,
+    panel,page,cancel:()=>cancelBar(),
+    // A signed command summons Nova even when the idle mascot is hidden.
+    enabled:value=>value===undefined&&!mac&&bar?.dive&&!bar.typed?true:mascotEnabled(value),
     preferences:()=>({...preferences(ses),additionalArguments:['--signflow-mascot']}),
     active:()=>!!bar?.dive&&!bar.diveComplete,
     start:()=>{
@@ -396,7 +399,10 @@ function startDive(mode='command',typed=false) {
   reset()
   watchEscape()
   const opened=!!openBar(undefined,mode,typed)
-  if(opened&&!typed)mascot?.say('Getting the camera ready…','waiting')
+  if(opened&&!typed){
+    if(!mac)mascot?.show()
+    mascot?.say('Getting the camera ready…','waiting')
+  }
   return opened
 }
 function commandReady(item){

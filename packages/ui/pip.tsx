@@ -1,7 +1,7 @@
 import type {MascotStatus} from './platform'
 
 // Keep the face and the hit target still while the two wings fold together.
-export function Pip({state='idle'}:{state?:MascotStatus['stage']}){
+export function Nova({state='idle'}:{state?:MascotStatus['stage']}){
   const looking=state==='working'||state==='waiting'||state==='thinking'
   const asking=state==='proposal'||state==='confirmation'||state==='review'
   const ink='var(--sf-night,#242456)',mint='var(--sf-mint,#94f2cb)',peach='var(--sf-peach,#ffad86)'
