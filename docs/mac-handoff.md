@@ -23,3 +23,7 @@ The private `cloud/signflow-windows-preview` branch carries a Windows testing ki
 ## One-click local Windows installer build
 
 `Build SignFlow.cmd` downloads the Windows branch into a fresh checkout on the user's x64 Windows PC. `scripts/build-windows-local.ps1` checks dependencies, offers WinGet setup, runs the existing Windows packager and checks the resulting installer digest. Builds and their commit IDs stay in separate local folders. This is Windows developer tooling only. No renderer, saved preference, macOS packaging or installer behavior changed. See [Windows build instructions](windows-local-build.md).
+
+## Windows setup without WinGet
+
+The existing launcher now fetches a PowerShell setup step that offers direct downloads when WinGet is unavailable after checkout. It verifies the selected NSIS, .NET Framework Developer Pack, Windows SDK and Node.js installers against `scripts/windows-build-tools.json`, asks for approval and checks the installed tools again. The desktop renderer, Mac build, installed app and saved settings are unchanged.

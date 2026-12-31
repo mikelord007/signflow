@@ -35,19 +35,67 @@ function Find-SignFlowBuildTools {
     if (!$contracts) { 'Microsoft.WindowsSDK.10.0.22621' }
 }
 
+function Install-SignFlowBuildTool($Tool) {
+    # Pin the same installers as microsoft/winget-pkgs. Never run a mirror's
+    # error page or a changed binary, even after a successful HTTP response.
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ('SignFlow-' + [guid]::NewGuid())
+    $null = New-Item -ItemType Directory -Path $dir
+    try {
+        $file = Join-Path $dir $Tool.file
+        Write-Host "Downloading $($Tool.label) from $(([uri]$Tool.url).Host)..."
+        # SourceForge serves an HTML landing page to Invoke-WebRequest.
+        # Use Windows curl just as desktop-node.ps1 does for runtime downloads.
+        & curl.exe --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' `
+            --retry 2 --max-time 900 --output $file $Tool.url
+        if ($LASTEXITCODE -ne 0) { throw "Could not download $($Tool.label). Check your connection and try again." }
+        if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $Tool.sha256) {
+            throw "Checksum mismatch for $($Tool.label). Setup stopped before running it."
+        }
+        $program = $file
+        $arguments = $Tool.arguments
+        if ($file.EndsWith('.msi')) {
+            $program = Join-Path $env:WINDIR 'System32\msiexec.exe'
+            $arguments = '/i "' + $file + '" ' + $arguments
+        }
+        Write-Host "Installing $($Tool.label). This can take several minutes."
+        $process = Start-Process -FilePath $program -ArgumentList $arguments -WorkingDirectory $dir -Verb RunAs -Wait -PassThru
+        if ($process.ExitCode -in 3010,1641) {
+            throw "$($Tool.label) requires a restart. Restart Windows, then run Build SignFlow.cmd again."
+        }
+        if ($process.ExitCode -ne 0) {
+            throw "$($Tool.label) setup returned $($process.ExitCode). Check administrator approval and available disk space."
+        }
+    } finally {
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Initialize-SignFlowBuildTools {
     $missing = @(Find-SignFlowBuildTools)
     if (!$missing.Count) { return }
+    $tools = Get-Content -LiteralPath "$PSScriptRoot/windows-build-tools.json" -Raw | ConvertFrom-Json -AsHashtable
+    $useWinGet = $null -ne (Get-Command winget.exe -ErrorAction SilentlyContinue)
     Write-Host 'These build tools are missing or outdated:'
-    foreach ($name in $missing) { Write-Host "  $name" }
-    if (!(Get-Command winget.exe -ErrorAction SilentlyContinue)) {
-        throw 'Install the listed tools or Microsoft App Installer (WinGet), then run the builder again.'
+    foreach ($name in $missing) {
+        if (!$tools.ContainsKey($name)) { throw "Unknown build tool: $name" }
+        if ($useWinGet) { Write-Host "  $name" }
+        else { Write-Host "  $($tools[$name].label)" }
     }
     Write-Host 'Setup can download several GB and may prompt for administrator approval.'
-    if ((Read-Host 'Install these tools using WinGet? [y/N]') -notin 'y','yes') {
+    if ($useWinGet) {
+        $prompt = 'Install these tools using WinGet? [y/N]'
+    } else {
+        Write-Host 'WinGet is unavailable. SignFlow can download the installers directly and verify their SHA-256 checksums.'
+        $prompt = 'Download and install these tools directly? [y/N]'
+    }
+    if ((Read-Host $prompt) -notin 'y','yes') {
         throw 'Install the missing tools and run the builder again.'
     }
     foreach ($name in $missing) {
+        if (!$useWinGet) {
+            Install-SignFlowBuildTool $tools[$name]
+            continue
+        }
         $options = @('install','--id',$name,'--exact','--source','winget')
         if ($name -eq 'Microsoft.DotNet.Framework.DeveloperPack_4') { $options += '--version','4.8' }
         & winget.exe @options

@@ -1,0 +1,30 @@
+{
+  "NSIS.NSIS": {
+    "label": "NSIS 3.12",
+    "file": "nsis-3.12-setup.exe",
+    "url": "https://downloads.sourceforge.net/project/nsis/NSIS%203/3.12/nsis-3.12-setup.exe",
+    "sha256": "3bc2b06253a7e4957111be152ac6a536e0c7478a706e19da814038db5d706495",
+    "arguments": "/S"
+  },
+  "Microsoft.DotNet.Framework.DeveloperPack_4": {
+    "label": ".NET Framework 4.8 Developer Pack",
+    "file": "ndp48-devpack-enu.exe",
+    "url": "https://download.visualstudio.microsoft.com/download/pr/714a99a2-db28-432e-9a39-4345ba11e73f/5108686aec021898cec3de2cc4d9fd3c/ndp48-devpack-enu.exe",
+    "sha256": "3b375fd01759808843d9d48cb1f2dd50711a14638c03387155471b10d98b6b30",
+    "arguments": "/install /passive /norestart"
+  },
+  "Microsoft.WindowsSDK.10.0.22621": {
+    "label": "Windows SDK 10.0.22621.2428",
+    "file": "winsdksetup.exe",
+    "url": "https://download.microsoft.com/download/3/b/d/3bd97f81-3f5b-4922-b86d-dc5145cd6bfe/windowssdk/winsdksetup.exe",
+    "sha256": "3f73f59566b0cf3eddddaf61ad72bb0c6e4588a5d9e004abf68115b752ebbbd8",
+    "arguments": "/q /norestart"
+  },
+  "OpenJS.NodeJS.24": {
+    "label": "Node.js 24.22.3 x64",
+    "file": "node-v24.22.3-x64.msi",
+    "url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-x64.msi",
+    "sha256": "4a1ab5bdec5434bae58efae6c3e5077a011f6f1e76d2b47b7b10af043f7db545",
+    "arguments": "/passive /norestart"
+  }
+}
