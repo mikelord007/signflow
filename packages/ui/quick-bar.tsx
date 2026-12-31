@@ -288,10 +288,11 @@ export function QuickBar(){
     return ()=>{active=false}
   },[phase,recovery,hasText,details,blocked])
 
-  // Hide only an ordinary no-destination prompt. A warning, an early
-  // final or an unverified write always needs explicit review.
-  const parkable=!contextual&&!reviewLock.current&&!dive&&phase==='review'&&dismissSeconds>0&&!target&&!message&&hasText&&
+  // Never time out the only copy of a translation. After explicit Copy,
+  // an ordinary no-field prompt can hide and retain its recovery shortcut.
+  const noField=!contextual&&!reviewLock.current&&!dive&&phase==='review'&&dismissSeconds>0&&!target&&!message&&hasText&&
     hotkey==='ready'&&!recovery.checking&&confirmed.current&&commit.current==='ready'
+  const parkable=noField&&copied
   const replyOnly=!!dive&&phase==='review'&&reply&&!planning&&!plan
   const autoDismiss=dismissSeconds>0&&!copying&&(replyOnly||phase==='error'||phase==='done'||parkable)
   useEffect(()=>{
@@ -639,7 +640,7 @@ export function QuickBar(){
   async function copy(){
     idle.current?.()
     setCopying(true)
-    try{await navigator.clipboard.writeText(text);setCopied(true)}
+    try{await navigator.clipboard.writeText(text);setCopied(latest.current===text)}
     catch{setMessage('Select your translation and press '+(bar.name==='macOS'?'Command+C':'Ctrl+C')+' to copy.')}
     finally{setCopying(false)}
   }
@@ -764,6 +765,7 @@ export function QuickBar(){
               Click a text box, then press <b className="recoveryKeys">{recoverKeys}</b> to insert your text.
             </>}
         </p>}
+        {noField&&!copied&&<p>Your draft stays here until you insert, copy or cancel.</p>}
         {parkable&&<p>After this prompt hides, you have up to 2 minutes to insert your text. A new take clears it.</p>}
         <div className="quickActions">
           <button disabled={!hasText||recovery.checking||copying} onClick={copy}>{copied?<Check/>:<Copy/>}{copied?'Copied':'Copy text'}</button>

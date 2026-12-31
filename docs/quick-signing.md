@@ -45,9 +45,9 @@ A small mirrored preview with rounded corners appears just above the bar on ever
 
 ### Hiding idle prompts
 
-In **Settings & privacy → Quick signing**, set **Hide idle prompts and errors after** to 3, 5, 10, 15, 30 or 60 seconds, or **Never**. The default is five seconds. A white outline shows the time left on messages that dismiss automatically. Choosing **Never** removes this countdown. Idle errors and ordinary missing-field prompts disappear automatically. Signing, setup, processing, uncertain edits and translations needing review stay open.
+In **Settings & privacy → Quick signing**, set **Hide idle prompts and errors after** to 3, 5, 10, 15, 30 or 60 seconds, or **Never**. The default is five seconds. A white outline shows the time left on messages that dismiss automatically. Choosing **Never** removes this countdown. In 0.7.0, idle errors disappear automatically. A missing-field prompt stays open until you insert, copy or cancel. Editing after Copy keeps it open again. Signing, setup, processing, uncertain edits and translations needing review stay open.
 
-After a missing-field prompt hides, click a text box and press **Alt+Shift+Z** within two minutes. The draft stays in memory until then. Starting another take or opening the editor discards it. SignFlow only inserts when you explicitly press the recovery shortcut. If the shortcut is unavailable the prompt stays visible for Copy.
+After you copy the draft and the missing-field prompt hides, click a text box and press **Alt+Shift+Z** within two minutes. The draft stays in memory until then. Starting another take or opening the editor discards it. SignFlow only inserts when you explicitly press the recovery shortcut. If the shortcut is unavailable the prompt stays visible for Copy.
 
 ## Where insertion works
 

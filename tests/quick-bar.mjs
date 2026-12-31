@@ -701,7 +701,11 @@ try{
   await idle(139)
   await idle(1,0,1)
 
+  const copyDraft=()=>button('Copy text').evaluate(b=>b.click())
+  const unsaved=()=>page.getByText(/Your draft stays here/).waitFor()
   await reviewPrompt({motion:true,dismissSeconds:3})
+  await unsaved()
+  await copyDraft()
   await page.getByText(/up to 2 minutes/).waitFor()
   await border(0)
   await idle(750)
@@ -727,34 +731,53 @@ try{
     }
   }
 
-  // A pointer resting on the clicked checkmark is not a request to keep
-  // the expanded card open, even if the card grows under that pointer.
+  // Finishing without a destination leaves the only copy on screen,
+  // including after the old five-second prompt and two-minute expiry.
   await open({clock:true,label:''})
   await page.getByText('Sign now').waitFor()
   const check=await button(finish).boundingBox()
   await page.mouse.click(check.x+check.width/2,check.y+check.height/2)
   await final()
-  await page.getByText(/up to 2 minutes/).waitFor()
-  await idle(5000,1)
+  await unsaved()
+  await border(null)
+  await idle(130000)
+  assert.equal(await translation().inputValue(),text)
+  assert.deepEqual((await calls()).copy,[])
+  await page.evaluate(()=>window.retarget())
+  assert.deepEqual((await calls()).recover,[text])
 
-  // Start the timer only after hotkey registration. A hidden draft remains
-  // recoverable once, without an automatic write or a clipboard change.
+  // Explicit Copy leaves the shortcut available after the prompt hides.
   await reviewPrompt({holdPending:true})
   await page.getByText('Preparing shortcut…').waitFor()
+  await copyDraft()
+  await button('Copied').waitFor()
   await border(null)
   await idle(6000)
   await page.evaluate(()=>window.allowPending())
   await page.getByText(/up to 2 minutes/).waitFor()
   await idle(4999)
   await idle(1,1)
-  assert.deepEqual((await calls()).copy,[])
+  assert.deepEqual((await calls()).copy,[text])
   assert.deepEqual((await calls()).pending,[true])
   await page.evaluate(()=>window.retarget())
   assert.deepEqual((await calls()).recover,[text])
   await idle(5000,1,1)
 
   await reviewPrompt({dismissSeconds:3,holdCopy:true})
-  await page.getByText(/up to 2 minutes/).waitFor()
+  await unsaved()
+  await copyDraft()
+  await idle(4000)
+  await border(null)
+  await translation().fill('New text during Copy.')
+  await page.evaluate(()=>window.finishCopy())
+  await page.waitForFunction(()=>!document.querySelector('.quickActions button').disabled)
+  await translation().blur()
+  await idle(6000)
+  await border(null)
+  assert.equal(await translation().inputValue(),'New text during Copy.')
+  await copyDraft()
+  await page.evaluate(()=>window.finishCopy())
+  await button('Copied').waitFor()
   await page.mouse.move(0,0)
   await page.mouse.move(70,25)
   await idle(4000)
@@ -763,13 +786,13 @@ try{
   await idle(2000)
   await border(2/3)
   await translation().focus()
-  await translation().fill('Edited reply.')
   await idle(4000)
   await border(0)
+  await translation().fill('Edited reply.')
   await translation().blur()
-  await button('Copy text').evaluate(b=>b.click())
   await idle(4000)
   await border(null)
+  await copyDraft()
   await page.evaluate(()=>window.finishCopy())
   await button('Copied').waitFor()
   await border(0)
@@ -779,12 +802,14 @@ try{
   assert.deepEqual((await calls()).recover,['Edited reply.'])
 
   await reviewPrompt({park:false})
+  await unsaved()
+  await copyDraft()
   await page.getByText(/up to 2 minutes/).waitFor()
   await idle(5000,1)
   await page.getByText(/up to 2 minutes/).waitFor({state:'detached'})
   await idle(10000,1)
   assert.equal(await translation().inputValue(),text)
-  assert(await button('Copy text').isEnabled())
+  assert(await button('Copied').isEnabled())
 
   for(const options of [{dismissSeconds:0},{unavailable:true},{label:'Sample - text field',accepted:false}]){
     await reviewPrompt(options)
@@ -795,7 +820,7 @@ try{
   }
 
   await reviewPrompt({holdRecover:true,recovered:false})
-  await page.getByText(/up to 2 minutes/).waitFor()
+  await unsaved()
   await idle(4000)
   await page.evaluate(()=>window.retarget())
   await idle(6000)
