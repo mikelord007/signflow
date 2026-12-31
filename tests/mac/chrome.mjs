@@ -44,8 +44,9 @@ try{
   await page.goto('https://example.invalid/')
   await page.bringToFront()
 
-  async function attempt(field,{before,blocked=false,address=false,production=false}={}){
+  async function attempt(field,{select,before,blocked=false,address=false,production=false}={}){
     if(!address)await field.click()
+    if(select)await field.evaluate((e,range)=>e.setSelectionRange(...range),select)
     await delay(400)
     if(!address)assert(await field.evaluate(e=>e===document.activeElement))
     const child=spawn(production?helper:trace,[String(process.pid),'--context'],{
@@ -110,6 +111,25 @@ try{
     assert(code!==0&&value==='Hello Mac')
     console.log(offered?'PASS Chrome focus change canceled an offered edit':'PASS Chrome refused nonempty editor')
   }
+  const simple=page.locator('#simple')
+  for(const [initial,select,expected] of [
+    ['left chosen item right',[5,16],'left Hello Mac right'],
+    ['existing ',[9,9],'existing Hello Mac']
+  ]){
+    await simple.fill(initial)
+    const result=await attempt(simple,{select})
+    if(result.code===0){
+      assert.equal(result.value,expected)
+      console.log('PASS Chrome nonempty input',select[0]===select[1]?'append':'selection')
+    }else{
+      assert.equal(result.value,initial)
+      console.log('UNSUPPORTED Chrome nonempty input refused safely')
+    }
+  }
+  await simple.fill('keep suffix')
+  const growing=await attempt(simple,{select:[0,1],production:true})
+  assert(growing.code!==0&&growing.value==='keep suffix')
+  console.log('PASS Chrome suffix clipping protected')
   // The browser may consume Meta+L or leave it in the page. Send a test
   // edit only when the native helper identifies Chrome's actual address bar.
   const url=page.url()
@@ -133,6 +153,7 @@ try{
     diagnose()
     console.log('UNSUPPORTED Chrome address bar remained on the original page')
   }
+  assert.deepEqual(writable,["#simple","textarea","div"],"Expected successful edits in the Chrome fixture")
 }finally{
   rmSync(temp,{recursive:true,force:true})
   await browser.close()

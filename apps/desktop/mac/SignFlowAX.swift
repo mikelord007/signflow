@@ -373,21 +373,28 @@ private func capture(_ own: pid_t, required: pid_t?) throws -> Destination<Bindi
 }
 
 // Chromium reports AXSelectedText as writable but silently ignores it.
-// Choose the setter before attempting any write. AXValue is only safe on
-// an empty plain edit or a fully selected native address. No child content.
+// Decide once. Never replace a nonempty editor that could contain rich text.
+// For a plain single-line field require character-count and range parity.
 private func setter(_ target: Destination<Binding>) throws -> String {
     let binding = target.identity
     guard binding.window.chromium else { return "AXSelectedText" }
     let field = binding.field
     var writable = DarwinBoolean(false)
     var count: CFIndex = 0
-    guard target.state.value.isEmpty || binding.address,
-          target.state.range == NSRange(location: 0, length: target.state.value.utf16.count),
-          let role = try string(field, "AXRole"), ["AXTextField","AXTextArea"].contains(role),
+    guard let role = try string(field, "AXRole"), ["AXTextField","AXTextArea"].contains(role),
           AXUIElementIsAttributeSettable(field, "AXValue" as CFString, &writable) == .success,
           writable.boolValue else { throw refuse() }
     let result = AXUIElementGetAttributeValueCount(field, "AXChildren" as CFString, &count)
     guard (result == .success && count == 0) || result == .attributeUnsupported else { throw refuse() }
+    let size = target.state.value.utf16.count
+    if binding.address {
+        guard target.state.range == NSRange(location: 0, length: size) else { throw refuse() }
+    } else if size > 0 {
+        guard role == "AXTextField", result == .success,
+              target.state.value.rangeOfCharacter(from: .newlines) == nil,
+              let characters = try attribute(field, "AXNumberOfCharacters") as? Int,
+              characters == size else { throw refuse() }
+    }
     return "AXValue"
 }
 
@@ -455,7 +462,16 @@ func runTarget(_ own: pid_t, required: pid_t? = nil) throws {
         guard AXIsProcessTrusted(), try setter(saved) == attributeName,
               try string(e, "AXValue")?.utf16.elementsEqual(saved.state.value.utf16) == true,
               try selection(e) == saved.state.range else { throw refuse() }
-        let status = AXUIElementSetAttributeValue(e, attributeName as CFString, insert as CFString)
+        var payload = insert
+        if attributeName == "AXValue" {
+            let range = saved.state.range
+            // Chromium does not reliably expose maxlength. Never risk
+            // clipping an existing suffix with a length-growing splice.
+            guard NSMaxRange(range) == saved.state.value.utf16.count ||
+                    insert.utf16.count <= range.length else { throw refuse() }
+            payload = try saved.state.replacement(insert, multiline: saved.multiline)
+        }
+        let status = AXUIElementSetAttributeValue(e, attributeName as CFString, payload as CFString)
         #if AX_TRACE
         FileHandle.standardError.write(Data("\(attributeName) write result=\(status.rawValue)\n".utf8))
         #endif
@@ -491,12 +507,12 @@ private struct Preview: Encodable {
 private func dockExclusions(_ box: CGRect, owner: Int, layer: Int) -> [CGRect]? {
     guard layer == 20, let id = pid_t(exactly: owner) else { return nil }
     let bundle = NSRunningApplication(processIdentifier: id)?.bundleIdentifier
-    let dock = bundle == "com.apple.dock", manager = bundle == "com.apple.WindowManager"
+    let dock = bundle == "com.apple.dock"
     #if AX_TRACE || AX_TEST
-    let server = bundle == "com.apple.WindowServer"
+    let manager = bundle == "com.apple.WindowManager", server = bundle == "com.apple.WindowServer"
     FileHandle.standardError.write(Data("AX fixture isDock=\(dock) isWindowManager=\(manager) isWindowServer=\(server)\n".utf8))
     #endif
-    guard dock || manager else { return nil }
+    guard dock else { return nil }
     let height = CGDisplayBounds(CGMainDisplayID()).height
     func global(_ frame: CGRect) -> CGRect {
         CGRect(x: frame.minX, y: height - frame.maxY, width: frame.width, height: frame.height)
@@ -597,6 +613,8 @@ private func selectedLine(_ window: Window, _ area: VisibleArea) throws -> Line 
 
 private func staticLines(_ window: Window, _ area: VisibleArea) throws -> [Line] {
     var remaining = 500
+    let title = try string(window.window, "AXTitle")
+    let titleElement = try attribute(window.window, "AXTitleUIElement")
     var lines = [Line]()
     func visit(_ parent: AXUIElement, _ clip: CGRect, web: Bool, depth: Int) throws {
         guard depth <= 30 else { throw refuse() }
@@ -610,8 +628,14 @@ private func staticLines(_ window: Window, _ area: VisibleArea) throws -> [Line]
             let r = try bounds(e)
             if !clip.intersects(r) { continue }
             if role == "AXStaticText" {
+                if let titleElement = titleElement, CFEqual(titleElement, e) { continue }
+                let text = try string(e, "AXValue")
+                #if AX_TEST
+                let line = "AX label test visible=\(area.contains(r)) clipped=\(!clip.contains(r)) expected=\(text == "Thursday afternoon") title=\(text == title)\n"
+                FileHandle.standardError.write(Data(line.utf8))
+                #endif
                 guard clip.contains(r), area.contains(r),
-                      let s = try string(e, "AXValue"), FieldPolicy.source(s) else { continue }
+                      let s = text, s != title, FieldPolicy.source(s) else { continue }
                 lines.append(Line(s, r))
                 guard lines.count <= 160 else { throw refuse() }
             } else {
@@ -775,6 +799,11 @@ private func masks(_ window: Window, own: pid_t, previous: String, screen: CGRec
     let area = try VisibleArea(window, crop: "0,0,1,1")
     guard previous == "-" || previous == area.identity else { throw refuse() }
     var blocked = area.covered.map(MaskBox.init), remaining = 700
+    let title = try string(window.window, "AXTitle")
+    if title?.isEmpty == false {
+        blocked.append(MaskBox(CGRect(x: window.frame.minX, y: window.frame.minY,
+                                      width: window.frame.width, height: 32)))
+    }
     func visit(_ parent: AXUIElement, web: Bool, depth: Int) throws {
         guard depth < 32 else { throw refuse() }
         let list = try children(parent, budget: &remaining)
@@ -796,7 +825,7 @@ private func masks(_ window: Window, own: pid_t, previous: String, screen: CGRec
             } else if try !children(e, budget: &remaining).isEmpty {
                 blocked.append(MaskBox(box))
             } else if role == "AXStaticText" {
-                guard let value = try string(e, "AXValue"), FieldPolicy.source(value) else {
+                guard let value = try string(e, "AXValue"), value != title, FieldPolicy.source(value) else {
                     blocked.append(MaskBox(box))
                     continue
                 }
