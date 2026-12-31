@@ -311,8 +311,9 @@ function bufferedTake(t,options={}){
   const output={getVideoTracks:()=>[outputTrack]}
   const playback=Promise.withResolvers()
   const events=[]
-  let ready,fail,source
-  const f=mockTake(t,{origin:local,parallelSession:true,...options,capture:(input,onReady,onFail)=>{
+  let ready,fail,source,boundary
+  const f=mockTake(t,{origin:local,parallelSession:true,...options,capture:(input,onReady,onFail,crop,split)=>{
+    boundary=split
     source=input
     ready=onReady
     fail=onFail
@@ -323,7 +324,7 @@ function bufferedTake(t,options={}){
       cancel(){events.push(['cancel']);playback.resolve()}
     }
   }})
-  return {...f,events,source:()=>source,output,outputTrack,ready:()=>ready(),fail:()=>fail(),drained:playback.resolve}
+  return {...f,events,boundary:resume=>boundary(2800,resume),source:()=>source,output,outputTrack,ready:()=>ready(),fail:()=>fail(),drained:playback.resolve}
 }
 
 test('a short take can finish locally before the credential arrives and sends only buffered video after admission',async t=>{
@@ -933,3 +934,43 @@ test('automatic take limit and finalization timeout stop capture, then abandon t
   assert.deepEqual(f.finals,[])
   assert.equal(f.peers[0].closed,true)
 })
+
+for(const order of ['ack-first','final-first','cancel','empty-prefix','empty-tail']){
+  test('experimental boundary requires both responses, never splices interim text or inserts automatically · '+order,async t=>{
+    const f=bufferedTake(t)
+
+    await f.start()
+    f.ready()
+    f.channel.open()
+    f.channel.emit('session.admitted')
+    let resumed=0
+    f.boundary(()=>resumed++)
+    assert.deepEqual(f.sent.map(r=>r.type),['slr.start','slr.stop'])
+    f.channel.emit('slr.transcript.delta',{item_id:'A',text:'wrong'})
+    f.channel.emit('slr.stopped',{client_event_id:'unrelated'})
+    const ack=()=>f.channel.emit('slr.stopped',{client_event_id:f.sent[1].event_id})
+    const answer=()=>f.channel.emit('slr.transcript.done',{item_id:'A',text:order==='empty-prefix'?'':'First.'})
+    if(order==='final-first')answer()
+    else ack()
+    assert.equal(resumed,0)
+    if(order==='cancel')f.take.cancel()
+    if(order==='final-first')ack()
+    else answer()
+    assert.deepEqual(f.finals,[])
+    if(order==='cancel'){
+      assert.equal(resumed,0)
+      assert.equal(f.sent.length,2)
+      return
+    }
+    assert.equal(resumed,1)
+    f.take.stop()
+    f.drained()
+    await flush()
+    assert.deepEqual(f.sent.map(r=>r.type),['slr.start','slr.stop','slr.start','slr.stop'])
+    answer()
+    f.channel.emit('slr.transcript.done',{item_id:'B',text:order==='empty-tail'?'':'Second.'})
+    assert.deepEqual(f.finals,[order==='empty-prefix'?'Second.':order==='empty-tail'?'First.':'First. Second.'])
+    assert.match(f.turnDetails[0].notice,/Review/)
+    assert.equal(f.track.stops,1)
+  })
+}

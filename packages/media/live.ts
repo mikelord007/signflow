@@ -79,6 +79,25 @@ export class Live {
   private captureTimer?:ReturnType<typeof setTimeout>
   private pc?:RTCPeerConnection
   private channel?:RTCDataChannel
+  private boundary?:{event:string,ack:boolean,resume:()=>void,done?:Turn}
+  private prefix?:Turn
+  private split=(at:number,resume:()=>void)=>{
+    if(this.closed()||this.state!=='signing'||this.boundary||this.prefix)return
+    window.dispatchEvent(new CustomEvent('test-boundary',{detail:at}))
+    try{this.boundary={event:this.send('slr.stop'),ack:false,resume}}
+    catch{return this.connectionLost()}
+    this.timeout(18000,this.connectionLost)
+  }
+  private resumeBoundary(){
+    const b=this.boundary
+    if(!b?.ack||!b.done)return
+    this.prefix=b.done
+    this.item=''
+    this.boundary=undefined
+    this.timeout(60000,this.captureFailed)
+    this.send('slr.start')
+    b.resume()
+  }
   private location=''
   private secret=''
   private origin=''
@@ -140,6 +159,8 @@ export class Live {
     clearTimeout(this.captureTimer)
     clearTimeout(this.transportTimer)
     clearTimeout(this.continuationTimer)
+    this.boundary=undefined
+    this.prefix=undefined
     this.capture?.cancel()
     this.capture=undefined
     this.release()
@@ -299,6 +320,11 @@ export class Live {
         this.queued=true
       }
       if(initial==='active'||m.type==='session.admitted'){this.admitted=true;this.queued=false;this.begin()}
+      if(this.boundary&&m.type==='slr.stopped'&&
+        (m.client_event_id==null||m.client_event_id===this.boundary.event)){
+        this.boundary.ack=true
+        return this.resumeBoundary()
+      }
       if(m.type==='slr.stopped'&&this.state==='finishing'&&!this.attempted&&this.stopEvent&&
          (m.client_event_id==null||m.client_event_id===this.stopEvent)){
         this.acknowledged=true
@@ -306,6 +332,7 @@ export class Live {
         return
       }
       if(this.state==='setup'||typeof m.item_id!=='string'||!m.item_id||!['slr.transcript.delta','slr.transcript.done'].includes(m.type))return
+      if(this.prefix?.itemId===m.item_id)return
       const prior=this.first?.itemId===m.item_id
       if(prior){
         if(this.first!.final||m.type!=='slr.transcript.done')return
@@ -320,6 +347,16 @@ export class Live {
         this.offerContinuation()
       }
       else{
+        if(this.boundary){
+          this.boundary.done??={text,itemId:m.item_id}
+          return this.resumeBoundary()
+        }
+        if(this.prefix){
+          if(!this.stopEvent)return this.fail('Early final during phrase test')
+          const joined=[this.prefix.text,text].map(t=>t.trim()).filter(Boolean).join(' ')
+          if(!joined)return this.fail('No translation received.')
+          return this.complete([{text:joined,itemId:this.prefix.itemId}],'Experimental split. Review both parts.')
+        }
         if(!text.trim())return this.fail('No translation received. Keep your hands and face in view and try again.')
         const result={text,itemId:m.item_id,segments:Array.isArray(m.segments)?m.segments:undefined}
         // A provider may finish before the last buffered frame arrives,
@@ -411,7 +448,7 @@ export class Live {
       if(this.closed()){stream.getTracks().forEach(t=>t.stop());return}
       const track=this.attach(stream)
       if(earlyPeer&&!this.closed()){
-        this.capture=this.createCapture(stream,this.captureReady,this.captureFailed,frame?this.hooks.framing:undefined)
+        this.capture=this.createCapture(stream,this.captureReady,this.captureFailed,frame?this.hooks.framing:undefined,this.split)
         if(this.closed()){this.capture?.cancel();return}
       }
       stage='session'

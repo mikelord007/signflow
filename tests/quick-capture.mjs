@@ -32,6 +32,8 @@ try {
       video.pause()
     }
     const pause=ms=>new Promise(done=>setTimeout(done,ms))
+    let cut,readyFrame=0,index=0
+    addEventListener('test-boundary',e=>cut=e.detail)
     const log=[],status=[],sent=[]
     const peer=new RTCPeerConnection({iceServers:[]})
     let frames=0,patches=0,stream,peak=1
@@ -47,9 +49,9 @@ try {
       }else{
         // Read a frame number from the position of the one bright column.
         // Video can be downscaled in transit, so use normalized coordinates.
-        pixels.drawImage(sink,0,0,64,1)
-        const row=pixels.getImageData(0,0,64,1).data
-        for(let i=0;i<64;i++)if(row[4*i]>160){list.push(i);break}
+        pixels.drawImage(sink,0,0,sink.displayWidth,40,0,0,160,1)
+        const row=pixels.getImageData(0,0,160,1).data
+        for(let i=0;i<160;i++)if(row[4*i]>160){list.push(i);break}
       }
     }
     let stopped,finish,reject
@@ -86,7 +88,11 @@ try {
       channel.onmessage=e=>{
         const {type}=JSON.parse(e.data)
         sent.push(type);log.push(type)
-        if(type==='slr.stop')send('slr.transcript.done',{item_id:'one',text:'fixture'})
+        if(type==='slr.stop'){
+          const n=sent.length/2
+          send('slr.stopped',{client_event_id:JSON.parse(e.data).event_id})
+          setTimeout(()=>send('slr.transcript.done',{item_id:String(n),text:'Part '+n}),100)
+        }
       }
     }
     const append=document.head.append.bind(document.head)
@@ -100,17 +106,19 @@ try {
       canvas.width=640;canvas.height=480
       const ctx=canvas.getContext('2d')
       stream=canvas.captureStream(bytes?24:0)
-      let index=0
+
       const timer=setInterval(()=>{
         if(!stream.active)return clearInterval(timer)
         if(!bytes){
-          if(index===48)return stop()
+          if(index===148)return stop()
           ctx.fillStyle='black'
           ctx.fillRect(0,0,640,480)
           ctx.fillStyle='white'
           // Advance on every draw including the very first frame. Holding
           // marker zero through setup would conceal an initial frame drop.
-          ctx.fillRect(index++*10,0,10,480)
+          ctx.fillRect(index*4,0,4,40)
+          if((index<73||index>=85)&&index%2)ctx.fillRect(100,120,120,70)
+          index++
           stream.getVideoTracks()[0].requestFrame()
           return
         }
@@ -161,6 +169,7 @@ try {
       status.push(m)
       if(m.startsWith('Signing')){
         log.push('ready')
+        readyFrame=index
         if(bytes){
           video.currentTime=0
           video.onended=stop
@@ -170,17 +179,22 @@ try {
     },final:finish,failed:m=>reject(Error(m)),delta(){}})
     const timeout=setTimeout(()=>reject(Error(JSON.stringify({log,status,sent,frames,patches,state:peer.connectionState}))),35000)
     await live.start('app://signflow','local',undefined,true,!!bytes)
-    await ready
+    const text=await ready
     clearTimeout(timeout)
     peer.close()
     if(bytes){video.pause();URL.revokeObjectURL(video.src)}
-    return {peak,log,status,sent,frames,patches,markers,outgoing,camera:stream.active}
+    return {text,readyFrame,cut,peak,log,status,sent,frames,patches,markers,outgoing,camera:stream.active}
   },aslSample)
+  console.log(result.cut?'Split at '+Math.round(result.cut)+' ms':'No eligible boundary')
+  if(!aslSample)console.log('Ready on input marker',result.readyFrame)
+  assert.equal(result.text,result.cut?'Part 1 Part 2':'Part 1')
+  if(!aslSample)assert(result.readyFrame<10)
+  if(!aslSample)assert(result.cut>2300&&result.cut<3100)
   assert.deepEqual(unexpected,[])
   // Gathering ICE candidates can outlast a short take. Still require one
   // offer, readiness before it, and admission after capture has stopped.
   const {log}=result
-  assert.deepEqual(log.filter(m=>m!=='offer'),['camera requested','mint','hint','camera opened','ready','stopped','admit','slr.start','slr.stop','delete','release'])
+  assert.deepEqual(log.filter(m=>m!=='offer'),['camera requested','mint','hint','camera opened','ready','stopped','admit','slr.start','slr.stop',...(result.cut?['slr.start','slr.stop']:[]),'delete','release'])
   assert.equal(log.filter(m=>m==='offer').length,1)
   assert(log.indexOf('ready')<log.indexOf('offer')&&log.indexOf('offer')<log.indexOf('admit'))
   assert.equal(result.status.filter(s=>s.startsWith('Signing')).length,1)
@@ -197,10 +211,10 @@ try {
     // RTP is lossy. Allow a few frames of jitter, but reject a missing
     // opening phrase, more than five consecutive skips or a truncated tail.
     for(const list of [outgoing,markers]){
-      assert(list[0]<=4&&list.at(-1)>=43,detail)
+      assert(list[0]<=4&&list.at(-1)>=143,detail)
       assert(list.every((m,i)=>!i||m>=list[i-1]&&m-list[i-1]<=6),detail)
     }
     console.log('Delayed admission · first outgoing marker '+outgoing[0]+', first received '+markers[0]+
-      ', last received '+markers.at(-1)+' of 47 · '+new Set(markers).size+' distinct frames received')
+      ', last received '+markers.at(-1)+' of 147 · '+new Set(markers).size+' distinct frames received')
   }
 }finally{await browser.close()}

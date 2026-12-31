@@ -1,3 +1,4 @@
+import {CameraPause} from '../../experiments/phrase-split/pause.ts'
 import {startFraming,full,type Crop} from './framing.ts'
 
 // The caller owns the camera. This borrows only its video track and keeps
@@ -18,13 +19,15 @@ const maxBytes=32*1024*1024
 const fps=30
 const seconds=45
 
-export function quickCapture(stream:MediaStream,ready:()=>void,fail:()=>void,showCrop?:(crop:Crop)=>void):QuickCapture|undefined {
+export function quickCapture(stream:MediaStream,ready:()=>void,fail:()=>void,showCrop?:(crop:Crop)=>void,boundary?:(at:number,resume:()=>void)=>void):QuickCapture|undefined {
   const Processor=(globalThis as {MediaStreamTrackProcessor?:Processor}).MediaStreamTrackProcessor
   if(!Processor||typeof VideoEncoder==='undefined'||typeof VideoDecoder==='undefined'||
     typeof document==='undefined')return
   const [camera]=stream.getVideoTracks()
   if(!camera||camera.readyState!=='live')return
 
+  const detector=boundary?new CameraPause():undefined
+  let split=false
   let reader:ReadableStreamDefaultReader<VideoFrame>|undefined
   let encoder:VideoEncoder|undefined,decoder:VideoDecoder|undefined
   let output:CanvasCaptureMediaStreamTrack|undefined
@@ -44,6 +47,7 @@ export function quickCapture(stream:MediaStream,ready:()=>void,fail:()=>void,sho
 
   function stopInput(){
     clearTimeout(inputTimer)
+    detector?.close()
     framing?.close()
     framing=undefined
     if(scaled)scaled.canvas.width=0
@@ -93,6 +97,23 @@ export function quickCapture(stream:MediaStream,ready:()=>void,fail:()=>void,sho
   function pump(){
     if(stopped||!playing||busy)return
     if(chunks.length){
+      const at=(chunks[0].timestamp-first)/1000
+      if(!split&&boundary&&detector?.cut!==undefined&&at>=detector.cut){
+        split=busy=true
+        const pause=performance.now()
+        // Allow the outgoing tail to leave, then hold playback only.
+        paintTimer=window.setTimeout(()=>{
+          if(stopped)return
+          boundary(at,()=>{
+            if(stopped)return
+            start!+=performance.now()-pause
+            busy=false
+            pump()
+          })
+        },150)
+        return
+      }
+      detector?.consume(at)
       busy=true
       decodeTimer=window.setTimeout(failed,4000)
       try{decoder!.decode(chunks[0])}catch{failed()}
@@ -175,6 +196,8 @@ export function quickCapture(stream:MediaStream,ready:()=>void,fail:()=>void,sho
         if(pending.length>=12)return failed()
         pending.push(value.timestamp)
         encode(value)
+        // Never sample before the bar can turn green.
+        if(frames&&!split)detector?.observe(value,elapsed/1000)
         frames++
         clearTimeout(inputTimer)
         inputTimer=window.setTimeout(failed,8000)

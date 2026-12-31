@@ -1,0 +1,55 @@
+[
+  {
+    "id": "dev_213_0",
+    "url": "https://huggingface.co/datasets/facebook/2M-Flores-ASL/resolve/b450c1a427738e78f06362fc4619674f5d74f774/data/dev/dev_213_0.mov",
+    "sha256": "654a4a8e019aeb9d775a26634d4cca07fef38416e7b968c1c037e545e2bd1abc",
+    "bytes": 25835674,
+    "seconds": 5.601667,
+    "reference": "No one was inside the apartment.",
+    "signer": "A"
+  },
+  {
+    "id": "devtest_263_0",
+    "url": "https://huggingface.co/datasets/facebook/2M-Flores-ASL/resolve/b450c1a427738e78f06362fc4619674f5d74f774/data/devtest/devtest_263_0.mov",
+    "sha256": "6181f3a46a1fb77183e26054250cf8b799696526f26a172edd8b0c7911857073",
+    "bytes": 16597249,
+    "seconds": 5.901667,
+    "reference": "That didn't seem to make sense to me; it certainly wasn't fair.",
+    "signer": "B"
+  },
+  {
+    "id": "dev_997_0",
+    "url": "https://huggingface.co/datasets/facebook/2M-Flores-ASL/resolve/b450c1a427738e78f06362fc4619674f5d74f774/data/dev/dev_997_0.MOV",
+    "sha256": "7b9f45e737ed72953a4dd0f4884779464a3a851f622dc9f3c406f1e83f93d391",
+    "bytes": 76627371,
+    "seconds": 6.358345,
+    "reference": "In all cases, you must book by phone directly with the airline.",
+    "signer": "C"
+  },
+  {
+    "id": "dev_246_0",
+    "url": "https://huggingface.co/datasets/facebook/2M-Flores-ASL/resolve/b450c1a427738e78f06362fc4619674f5d74f774/data/dev/dev_246_0.MOV",
+    "sha256": "2721fc08e249b659dc8e70ca1f76d48c4d6f60f3d4b69e8b01b70d39e48bae27",
+    "bytes": 82962351,
+    "seconds": 12.366667,
+    "reference": "I am happy that there are people willing to support me.",
+    "signer": "D"
+  },
+  {
+    "id": "devtest_264_0",
+    "url": "https://huggingface.co/datasets/facebook/2M-Flores-ASL/resolve/b450c1a427738e78f06362fc4619674f5d74f774/data/devtest/devtest_264_0.mov",
+    "sha256": "4e04df17359be27c553b3ae9911336240794bf2f28ef55ba08b8c510d36168fb",
+    "bytes": 25149881,
+    "seconds": 8.786667,
+    "reference": "All I say to people is you treat us the way we treat you.",
+    "signer": "B"
+  },
+  {
+    "id": "dev_903_0",
+    "url": "https://huggingface.co/datasets/facebook/2M-Flores-ASL/resolve/b450c1a427738e78f06362fc4619674f5d74f774/data/dev/dev_903_0.mov",
+    "seconds": 5.87,
+    "bytes": 16979901,
+    "sha256": "a143f6010c78970bd1faeace1328eff783a9219d59c600539ac45bbbd5757cb9",
+    "reference": "A tornado is a spinning column of very low-pressure air, which sucks the surrounding air inward and upward."
+  }
+]

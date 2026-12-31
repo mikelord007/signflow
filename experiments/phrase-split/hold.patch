@@ -1,0 +1,34 @@
+diff --git a/packages/media/quick-capture.ts b/packages/media/quick-capture.ts
+index 6f27509..2af87bc 100644
+--- a/packages/media/quick-capture.ts
++++ b/packages/media/quick-capture.ts
+@@ -102,7 +102,17 @@ export function quickCapture(stream:MediaStream,ready:()=>void,fail:()=>void,sho
+         split=busy=true
+         const pause=performance.now()
+         // Allow the outgoing tail to leave, then hold playback only.
+-        paintTimer=window.setTimeout(()=>{
++        // End the first utterance with 450 ms of the stationary last frame.
++        // The intake and queued frames keep their original timing and order.
++        let pads=13
++        const pad=()=>{
++          if(stopped)return
++          if(pads-->0){
++            try{ctx.drawImage(canvas,0,0);output!.requestFrame()}catch{return failed()}
++            paintTimer=window.setTimeout(pad,34)
++            return
++          }
++          paintTimer=window.setTimeout(()=>{
+           if(stopped)return
+           boundary(at,()=>{
+             if(stopped)return
+@@ -110,7 +120,9 @@ export function quickCapture(stream:MediaStream,ready:()=>void,fail:()=>void,sho
+             busy=false
+             pump()
+           })
+-        },150)
++          },150)
++        }
++        paintTimer=window.setTimeout(pad,34)
+         return
+       }
+       detector?.consume(at)
