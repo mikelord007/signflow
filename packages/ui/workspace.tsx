@@ -1,10 +1,10 @@
 import {ScreenSettings,ContextReview,type SourceReview} from './screen-context'
 import {useTakeReport} from './take-report'
 import {useState,useRef,useEffect} from 'react'
-import {Undo2,Redo2,RotateCcw,ArrowRight,Mail,MessagesSquare,Check,Copy,Link2,Pin,Reply,ArrowDownLeft,ScanText,ChevronDown,Pencil,Hand,Trash2,Eye,Video,RefreshCw,Monitor,Settings2,Keyboard,X,BookOpen} from 'lucide-react'
+import {Undo2,Redo2,RotateCcw,ArrowRight,Mail,MessagesSquare,Check,Copy,Link2,Pin,Reply,ArrowDownLeft,ScanText,ChevronDown,Pencil,Hand,Trash2,Eye,Video,RefreshCw,Settings2,Keyboard,X,BookOpen} from 'lucide-react'
 import {compose,direct,History,times,pin,replace,changes,removedLocks,comparison,invitation,correction,type Draft,type Evidence} from '../core/draft'
 import {LockDecision} from './lock-decision'
-import {question,differs,opening,updateText,edited,rebind,type Question,type Origin} from '../core/conversation'
+import {question,differs,opening,updateText,edited,rebind,type Question} from '../core/conversation'
 import {Quote,QuestionChange,WrittenAlternative} from './conversation'
 import {policy} from '../core/find'
 import {Find} from './find'
@@ -277,50 +277,6 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
     </dialog>
 }
 
-function Snapshot({choose}:{choose:(quote:string)=>void}){
-  const [photo,setPhoto]=useState('')
-  const [notice,setNotice]=useState('')
-  const [value,setValue]=useState('')
-  const canvas=useRef<HTMLCanvasElement>(null)
-  const start=useRef<[number,number]>()
-  async function capture(){
-    let media:MediaStream|undefined
-    try{
-      media=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false})
-      const video=document.createElement('video')
-      video.srcObject=media
-      video.muted=true
-      await video.play()
-      const frame=document.createElement('canvas')
-      frame.width=video.videoWidth
-      frame.height=video.videoHeight
-      frame.getContext('2d')!.drawImage(video,0,0)
-      setPhoto(frame.toDataURL())
-      setNotice('')
-    }catch{setNotice('No snapshot taken. You can still write or sign.')}
-    finally{media?.getTracks().forEach(track=>track.stop())}
-  }
-  useEffect(()=>{
-    if(!photo)return
-    const img=new Image()
-    img.onload=()=>{if(canvas.current){canvas.current.width=img.width;canvas.current.height=img.height;canvas.current.getContext('2d')!.drawImage(img,0,0)}}
-    img.src=photo
-  },[photo])
-  return <>{!photo?<button onClick={capture}><Monitor/>Local snapshot</button>:<div>
-    <p>Drag to cover private details. Only text you enter below can become context. The image stays here.</p>
-    <canvas ref={canvas} aria-label="Local reference image" onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);start.current=[e.nativeEvent.offsetX,e.nativeEvent.offsetY]}}
-      onPointerUp={e=>{
-        if(!start.current)return
-        const el=e.currentTarget,[x,y]=start.current,s=el.width/el.clientWidth
-        el.getContext('2d')!.fillRect(x*s,y*s,(e.nativeEvent.offsetX-x)*s,(e.nativeEvent.offsetY-y)*s)
-        start.current=undefined
-      }}/>
-    <textarea aria-label="Exact details" value={value} onChange={e=>setValue(e.target.value)} placeholder="Type the details to keep"/>
-    <button disabled={!value.trim()} onClick={()=>{choose(value);setPhoto('');setValue('')}}>Use these details</button>
-    <button onClick={()=>{setPhoto('');setValue('')}}>Discard</button>
-  </div>}<small role="status">{notice}</small></>
-}
-
 const webScope=location.protocol==='file:'?'SignFlow practice':location.origin
 function FormSession({app,live}:{app?:Platform,live:boolean}){
   const review=useReview()
@@ -429,13 +385,10 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   const [proposal,setProposal]=useState<{revision:number,next:Draft,before:string[],diff?:string[],source?:string}>()
   const [diff,setDiff]=useState<string[]>()
   const [manual,setManual]=useState('')
-  const [passage,setPassage]=useState<Origin & {verify?:()=>Promise<boolean>}>({})
   const [approved,approveSource]=useState<Question>()
-  const threadBound=useRef(false)
   const [incoming,share]=useState('')
   const [searching,search]=useState(false)
   const [prompt,askAbout]=useState('')
-  const [incomingSource,setIncomingSource]=useState<Origin>()
   const [arrived,arrive]=useState(false)
   const [latest,ask]=useState<Question>()
   const [binding,bind]=useState<'original'|'updated'|'copy'>()
@@ -450,11 +403,8 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   function forgetQuestion(keepCopyOnly=false){
     generation.current++
     capture.current=undefined
-    // Keep the safeguard across repeated tab changes until the draft is
-    // cleared or deliberately replaced. Dropping the source is not approval.
-    threadBound.current=keepCopyOnly
     wait(false);approveSource(undefined);ask(undefined);bind(keepCopyOnly?'copy':undefined);approve(-1)
-    share('');setPassage({});search(false);askAbout('');setIncomingSource(undefined)
+    share('');search(false);askAbout('')
   }
   useEffect(()=>()=>{generation.current++},[])
   function signReply(){
@@ -556,7 +506,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
     if(updated&&!switched)return
     report.choose(updated)
     history.reset(switched&&updated?switched:draft)
-    approveSource(chosen);setContext(chosen.options);share(chosen.body);setIncomingSource(undefined);search(false);askAbout('')
+    approveSource(chosen);setContext(chosen.options);share(chosen.body);search(false);askAbout('')
     ask(undefined);approve(-1);redraw();setTyping(!history.current.spans.length)
     if(app){setDestination('');app.reset()}
     bind(app&&!updated&&!chosen.verifySource?'copy':updated?'updated':'original')
@@ -591,11 +541,10 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
     setTyping(!d.spans.length)
   }
   function useContext(items:Evidence[],chosen?:string,q?:Question){
-    search(false);askAbout('');setIncomingSource(undefined)
-    if(!sample)hold(!!items.length&&!app&&!!text)
+    search(false);askAbout('')
+    if(!sample){hold(!!items.length&&!app&&!!text);previewSource(undefined);remount(n=>n+1)}
     if(!items.length)forgetQuestion(binding==='copy'&&!!text.trim())
     else{
-      threadBound.current=!!q
       approveSource(q);share(q?.body||'');ask(undefined);bind(undefined);approve(-1)
     }
     const preserve=!items.length&&!!approved&&text!==practice(original,approved.options).text
@@ -654,7 +603,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
     setWriting(true)
     try{
       if(app){
-        const proofs=[approved?.verifySource,incomingSource?.verifySource].filter(Boolean)
+        const proofs=[approved?.verifySource].filter(Boolean)
         if(proofs.length&&!(await Promise.all(proofs.map(verify=>verify!().catch(()=>false)))).every(Boolean)){
           bind('copy');setDestination('');app.reset();return
         }
@@ -678,13 +627,6 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   function setPin(id:string,source:string,quote:string){
     useContext([...context.filter(x=>x.id!==id&&['A','B'].includes(x.id)),pin(id,source,quote)])
     setManual('')
-  }
-  async function selected(){
-    try{
-      const {source,quote,verify,identity,verifySource}=await app!.selection!()
-      if(!quote)throw Error()
-      setPassage({verify,identity,verifySource});setManual(quote);setReference(source);notify('Check the selection before using it.')
-    }catch{notify('Select accessible text before invoking the Windows shortcut, or paste details here.')}
   }
   function findIn(body:string){
     share(body);search(true);askAbout('')
@@ -768,19 +710,16 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
         {app.context&&<ScreenSettings app={app} clear={()=>{
           previewSource(undefined);remount(n=>n+1);setContext([]);setManual('');forgetQuestion()
         }}/>}
-        <details><summary>Context {used?'· '+context.length+' selected':''}</summary>
+        <details><summary>Reading and spelling {used?'· '+context.length+' selected':''}</summary>
           <fieldset disabled={done||writing||held||!!piece||review.blocked||!!proposal||(busy&&!approved)}>
-          <p>{approved?'Share a changed invitation here to compare it.':'Paste a message or reference to use in this draft.'}</p>
-          <div className="row">{app.selection&&<button onClick={selected}><ScanText/>Preview selection</button>}
-          {app.selection&&typeof navigator.mediaDevices?.getDisplayMedia==='function'&&<Snapshot key={epoch} choose={q=>{setPassage({});setManual(q);setReference('Local reference')}}/>}</div>
-          <textarea rows={3} value={manual} onChange={e=>{setPassage({});setManual(e.target.value);setReference('Pasted text')}} aria-label="Context" placeholder="Paste a product or two times like Friday at 3 PM"/>
-          {live&&<AvatarReader text={manual} verify={passage.verify} onReply={signReply}/>}
+          <p>Paste a passage to read, search or check spelling.</p>
+          <textarea rows={3} value={manual} onChange={e=>{setManual(e.target.value);setReference('Pasted text')}} aria-label="Context" placeholder="Paste a message or name"/>
+          {live&&<AvatarReader text={manual} onReply={signReply}/>}
           <div className="row">
           {!busy&&<button disabled={!manual.trim()} onClick={()=>{
-            share(manual);setIncomingSource(passage);threadBound.current=true;askAbout('');setManual('')
+            share(manual);askAbout('');setManual('')
             setContext([...context.filter(e=>e.id!=='incoming'),pin('incoming',reference,manual)])
           }}>Use incoming text</button>}
-          {['A','B'].map(id=><button key={id} disabled={busy||!manual.trim()} onClick={()=>setPin(id,reference,manual.trim())}>Pin {id}</button>)}
           <button disabled={busy||!manual.trim()} onClick={()=>{setContext([...context.filter(c=>c.id!=='vocab'),pin('vocab',reference,manual.trim())]);setManual('')}}>Use spelling source</button>
           <button disabled={busy} onClick={()=>{setManual('');setReference('Pasted text');useContext([]);setEpoch(n=>n+1)}}>Off</button></div>
           {context.map(e=><p key={e.id}>{e.id} · {e.source} · {e.lock}</p>)}

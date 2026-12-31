@@ -29,8 +29,6 @@ export type Platform=ScreenBridge & {
     Promise<'practice'|'shared'|'shared-disabled'|'legacy'|'legacy-disabled'|'configured'|'unavailable'|'saved'|'failed'>,
   restart?:()=>Promise<void>,
   name:'Windows', version:string, target:()=>Promise<string>,insert:(text:string)=>Promise<boolean>,
-  selection?:()=>Promise<{source:string,quote:string,identity?:string,
-    verify?:()=>Promise<boolean>,verifySource?:()=>Promise<boolean>}>,
   reset:()=>void,
   shortcut?:(keys:string)=>Promise<boolean>,currentShortcut?:()=>Promise<string>,onTarget?:(cb:()=>void)=>void
 }

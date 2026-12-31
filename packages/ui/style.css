@@ -367,3 +367,10 @@ input[type=checkbox]{accent-color:var(--green);height:18px;width:18px}
 .quickDetail .contextReview small{color:#d1d8d6}
 .quickDetail .contextReview textarea{min-height:88px}
 .quickDetail .sourceChange{border-left:3px solid #62d9ae;padding-left:10px}
+.screenOptions select{background:white;color:inherit;border:1px solid var(--line);border-radius:9px;padding:9px}
+.screenOptions small{display:block;margin:6px 0 12px}
+.screenOptions label:has([type=checkbox]){display:flex;align-items:center;gap:6px}
+.quickDetail details{padding:6px 0;border-color:#353a39}
+.quickDetail summary{color:#d3f4e9;cursor:pointer}
+.quickDetail mark{background:#baefd8;color:#11312d;border-radius:3px;padding:2px}
+.quickDetail details p{white-space:pre-wrap;user-select:text}

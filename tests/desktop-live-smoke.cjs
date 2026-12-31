@@ -132,7 +132,10 @@ app.whenReady().then(async()=>{
     assert(await wc.executeJavaScript('('+installPeer+')('+deliver+')'))
     await wait(180)
     assert.equal(await wc.executeJavaScript('fixture.tracks.length+fixture.calls'),0)
-    assert.equal(requests.length,3*i)
+    // Loading the real editor also performs local readiness checks.
+    // No window may mint a session before the activation gesture.
+    if(contextual)assert(requests.every(path=>path==='/api/local/status'),'Unexpected startup call')
+    else assert.equal(requests.length,3*i)
     stage='activation '+(i+1)
     const shown=once(bar,'show')
     const started=Date.now()
@@ -250,9 +253,11 @@ app.whenReady().then(async()=>{
           await press('Undo')
           stage='undo preserves time'
           await until("document.querySelector('[aria-label=Translation]')?.value==='I can do Thursday at 3 PM. Could we meet online?'")
+          assert.equal(requests.filter(x=>x==='/api/session').length,2)
+          const closed=once(bar,'closed')
           await press('Insert text')
-          for(let n=0;n<100&&bar.isVisible();n++)await wait(60)
-          assert(!bar.isVisible(),'Did not verify insertion')
+          await Promise.race([closed,wait(6000)])
+          assert(bar.isDestroyed(),'Did not verify insertion')
           assert.equal(resolutions,1);assert.equal(external,0)
           return finish(0,mode+' · double Caps, approved excerpt, scripted model, re-sign, Undo and Insert')
         }

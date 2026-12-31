@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {captureSource,displayGeometry} from '../apps/desktop/context-source.cjs'
+import {createContext} from '../apps/desktop/screen-context.cjs'
+import {resolveContext} from '../packages/core/resolver.ts'
 
 const lines=[
   {text:'Friday at 11 AM',x:-1670,y:-50,width:232,height:31},
@@ -70,4 +72,61 @@ test('empty, malformed or excessive OCR and inaccessible selections require manu
     const run=(_exe,_args,_options,done)=>done(null,JSON.stringify({...fixture,...overrides}))
     assert.equal(await captureSource({scope:'selection'},undefined,undefined,run),null)
   }
+})
+
+test('window context only reads at invocation and Finish, preserving both revisions and hiding native identity',async()=>{
+  const calls=[]
+  const context=createContext({displays:()=>[{id:31}],read:async(settings,signal,previous)=>{
+    calls.push({settings,signal,previous})
+    return {...fixture,quote:previous?'New options':'Original options',id:previous?'b':'a'}
+  }})
+  const take=async()=>{
+    const item={}
+    context.begin(item)
+    context.finish(item)
+    context.finish(item)
+    return context.inspect(item)
+  }
+  assert.equal(await take(),undefined)
+  context.configure({scope:'pins'})
+  context.pin(context.panel,{quote:'Saved line'})
+  assert.deepEqual((await take()).pins,[{quote:'Saved line',source:'Pin 1'}])
+  assert.throws(()=>context.configure({scope:'display',display:91}))
+  context.configure({scope:'window',once:true})
+  assert.equal(calls.length,0)
+  const preview=await take()
+  assert.equal(calls.length,2)
+  assert.equal(calls[1].previous.identity,fixture.identity)
+  assert.equal(preview.original.quote,'Original options')
+  assert.equal(preview.changed.quote,'New options')
+  assert(!JSON.stringify(preview).includes(fixture.identity))
+  assert.equal((await take()).scope,'pins')
+  assert.equal(calls.length,2)
+  context.configure({scope:'selection',once:true})
+  assert.equal((await take()).scope,'selection')
+  assert.equal(calls.length,3)
+  assert.deepEqual(context.configure('clear').pins,[])
+  assert.equal(await take(),undefined)
+})
+
+test('ambiguous OCR cannot be silently corrected by a model using an invented time',async()=>{
+  const raw='Wednesday at l1 AM'
+  const run=(_exe,_args,_options,done)=>done(null,JSON.stringify({...fixture,method:'ocr',lines:[lines[0],{...lines[1],text:raw}]}))
+  const snapshot=await captureSource({scope:'window',ocr:true},undefined,undefined,run)
+  assert.equal(snapshot.method,'ocr')
+  const text='The second one works for me.'
+  let sent
+  const result=await resolveContext({text,takeId:'take',revision:1,enabled:true,consent:true,
+    signal:new AbortController().signal,evidence:[{...snapshot,lock:snapshot.quote,start:0,order:1}],
+    request:async input=>{
+      sent=input
+      return {decision:'resolved',intent:'refer',fragments:[{replace:'The second one',ids:['q2']}],
+        candidates:[{source:'s1',id:'q1',quote:lines[0].text,occurrence:0},
+          {source:'s1',id:'q2',quote:'Wednesday at 11 AM',occurrence:0}]}
+    }})
+  assert.equal(sent.sources[0].quote,lines[0].text+'\n'+raw)
+  assert(!JSON.stringify(sent).includes(snapshot.identity))
+  assert.notEqual(result.decision,'resolved')
+  assert.equal(result.draft.text,text)
+  assert.deepEqual(result.draft.spans,[])
 })

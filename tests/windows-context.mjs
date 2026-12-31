@@ -13,22 +13,31 @@ const compile=(name,...args)=>{
 }
 const keys=compile('windows-caps')
 const press=pid=>()=>execFileSync(keys,[String(pid)],{windowsHide:true,timeout:5000})
-const editor=spawn(compile('windows-context','/r:System.Windows.Forms.dll'),[],{windowsHide:true})
-let events=''
-editor.stdout.on('data',d=>{events+=d})
-try{
-  for(let i=0;i<100&&!events;i++)await wait(70)
-  assert.match(events,/ready/)
-  await runBar({context:'native-context',doubleCaps:press(editor.pid),move:()=>wait(350)})
-  await wait(300)
-  assert.deepEqual(events.trim().split(/\s+/),['ready','exact'])
-}finally{editor.kill()}
-const browser=await chromium.launch({channel:'chrome',headless:false,args:['--disable-extensions','--disable-background-networking','--force-renderer-accessibility','--host-resolver-rules=MAP * ~NOTFOUND']})
-try{
+// Keep each fixture independent. Report every failure while still exercising
+// the other destinations on this disposable runner. Never share a profile.
+async function nativeEditor(){
+  const editor=spawn(compile('windows-context','/r:System.Windows.Forms.dll'),[],{windowsHide:true})
+  let events=''
+  editor.stdout.on('data',d=>{events+=d})
+  try{
+    for(let i=0;i<100&&!events;i++)await wait(70)
+    assert.match(events,/ready/)
+    await runBar({context:'native-context',doubleCaps:press(editor.pid),move:()=>wait(350)})
+    await wait(300)
+    assert.deepEqual(events.trim().split(/\s+/),['ready','exact'])
+  }finally{editor.kill()}
+}
+async function chrome(run){
+  const browser=await chromium.launch({channel:'chrome',headless:false,args:['--disable-extensions','--disable-background-networking','--force-renderer-accessibility','--host-resolver-rules=MAP * ~NOTFOUND']})
+  try{
+    const page=await browser.newPage({offline:true,serviceWorkers:'block'})
+    await run(page,browser)
+  }finally{await browser.close()}
+}
+async function chromeEditor(page,browser){
   const cdp=await browser.newBrowserCDPSession()
   const {processInfo}=await cdp.send('SystemInfo.getProcessInfo')
   const pid=processInfo.find(p=>p.type==='browser').id
-  const page=await browser.newPage({offline:true,serviceWorkers:'block'})
   await page.setContent(`<title>SignFlow Composer Fixture</title>
     <p id="invitation">Tuesday at 10 AM or Thursday at 3 PM</p>
     <form><textarea aria-label="Reply"></textarea><button>Send</button></form>
@@ -41,5 +50,17 @@ try{
   assert.equal(await page.locator('textarea').inputValue(),'I can do Thursday at 3 PM. Could we meet online?')
   assert.deepEqual(await page.evaluate(()=>[edits,sends]),[1,0])
   console.log('Clean Chrome · one edit and zero submits')
-  await (await import('./windows-source.mjs')).checkSource(page)
-}finally{await browser.close()}
+}
+
+const failures=[]
+async function exercise(name,run){
+  try{await run()}
+  catch(error){
+    console.error(name,error)
+    failures.push(error)
+  }
+}
+await exercise('Windows source',async()=>chrome((await import('./windows-source.mjs')).checkSource))
+await exercise('Native editor',nativeEditor)
+await exercise('Chrome editor',()=>chrome(chromeEditor))
+if(failures.length)throw new AggregateError(failures,'Windows context checks failed')

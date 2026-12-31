@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import type {Draft,Evidence} from '../core/draft'
+import type {Evidence} from '../core/draft'
 import {resolveContext} from '../core/resolver'
 import type {Platform} from './platform'
 
@@ -66,6 +66,7 @@ export function ContextReview({bridge,snapshot,text,revision,apply,original,acce
   const [excerpt,edit]=useState(snapshot?.original?.quote||'')
   const [updated,switchTo]=useState(false)
   const [pins,select]=useState<number[]>([])
+  const excerptBox=useRef<HTMLTextAreaElement>(null)
   const [message,say]=useState('')
   const [working,busy]=useState(false)
   const [choices,ask]=useState<Evidence[]>([])
@@ -101,7 +102,7 @@ export function ContextReview({bridge,snapshot,text,revision,apply,original,acce
         request:bridge?input=>bridge.resolve!(input):undefined})
       if(!current())return
       say(result.message)
-      if(result.decision==='resolved')apply(result)
+      if(result.decision==='resolved'){task.current=undefined;pending?.(false);busy(false);apply(result)}
       else ask(result.draft.choices)
     }catch{if(current())say('Couldn’t check the source. Keep your original or edit it.')}
     finally{if(current()){task.current=undefined;busy(false);pending?.(false)}}
@@ -118,9 +119,14 @@ export function ContextReview({bridge,snapshot,text,revision,apply,original,acce
     {source?.method==='ocr'&&<p>OCR may misread words or order. Check each detail.</p>}
     {snapshot?.pins.map((p,i)=><label key={i}><input type="checkbox" checked={pins.includes(i)} disabled={working} onChange={e=>select(e.target.checked?[...pins,i]:pins.filter(n=>n!==i))}/>{p.source} · {p.quote}</label>)}
     <label>Excerpt to share
-      <textarea aria-label="Excerpt to share" rows={4} disabled={working} placeholder="Paste a message or details" value={excerpt}
+      <textarea ref={excerptBox} aria-label="Excerpt to share" rows={4} disabled={working} placeholder="Paste a message or details" value={excerpt}
         onChange={e=>{edit(e.target.value);ask([]);say('')}}/>
     </label>
+    {excerpt.includes('\n')&&<button disabled={working} onClick={()=>{
+      const box=excerptBox.current!
+      if(box.selectionStart===box.selectionEnd){box.focus();say('Select the lines to keep first.');return}
+      edit(excerpt.slice(box.selectionStart,box.selectionEnd));ask([]);say('')
+    }}>Keep selected lines only</button>}
     <small>Remove unrelated lines and private details. Only your draft and approved excerpts go to OpenAI. No images.</small>
     {!!lines.length&&!ok&&<p>Trim each excerpt to 1,200 characters and the total to 2,400.</p>}
     <div className="contextButtons">

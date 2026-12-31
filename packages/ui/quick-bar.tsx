@@ -569,8 +569,8 @@ export function QuickBar(){
   function finish(){
     if(current.current!=='signing'||confirmed.current||closed.current||!take.current)return
     confirmed.current=true
-    // Snapshot the field on the finish gesture, before stopping the camera.
-    // Never fall back to the opening field if the new lookup fails.
+    // Ordinary dictation snapshots at Finish. Context takes instead retain
+    // the original destination helper and recheck the frozen source.
     destination.current=bar.destination('finish').catch(()=>'')
     setPhase('finishing')
     take.current.stop()
@@ -731,6 +731,9 @@ export function QuickBar(){
             if(text!==accepted)remember(text)
             setText(accepted);result({draft:direct(accepted),evidence:[]});openSource(false);setMessage('')
           }}/>:<p role="status">Reading local text…</p>)}
+        {contextual&&editingSource&&text!==accepted&&!checking&&<button onClick={()=>{
+          result({draft:direct(text),evidence:[]});openSource(false);setMessage('')
+        }}>Keep my edit</button>}
         {contextual&&!blocked&&<>
           {resolved?.draft.spans.map((s,i)=>{
             const evidence=resolved.evidence.find(e=>e.id===s.id)

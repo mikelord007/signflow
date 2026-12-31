@@ -156,14 +156,6 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
     return ()=>{guard.current++;if(typeof dispose==='function')dispose();app?.reset()}
   },[app])
 
-  async function previewSelection(){
-    const run=guard.current
-    try{
-      const data=await app!.selection!()
-      if(!data.quote)throw Error()
-      if(run===guard.current){setLine(data.quote);notify('Check the selected line before pinning.')}
-    }catch{if(run===guard.current)notify('Select plain text on the page or paste an order line.')}
-  }
   function applyPreference(next:string){
     setPreference(next)
     setRows(list=>list.map(r=>r.field.kind==='contact'&&!r.written?{...r,choice:undefined,approved:undefined}:r))
@@ -245,7 +237,6 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
       <div className="formPin">
         <label>Order line<input type="text" placeholder="Paste an order line" value={line} disabled={disabled} maxLength={1000} onChange={e=>setLine(e.target.value)}/></label>
         <div className="row">
-          {app?.selection&&<button className="link" disabled={disabled} onClick={previewSelection}>Preview selection</button>}
           {line.trim()!==pin&&<button className="link" disabled={disabled||!line.trim()} onClick={()=>choosePin(line.trim())}><Pin/>{pin?'Replace pin':'Pin order line'}</button>}
           {pin&&<button className="link" disabled={disabled} onClick={()=>choosePin('')}>Remove pin</button>}
         </div>
