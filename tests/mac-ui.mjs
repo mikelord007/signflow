@@ -6,7 +6,7 @@ import {bundle} from '../scripts/bundle.mjs'
 
 const origin='https://mac-ui.invalid'
 const code=Buffer.from(await bundle(false,origin))
-const css=['style','form','review','tour','lessons','quick-bar'].map(name=>
+const css=['style','form','review','tour','lessons','quick-bar','mascot'].map(name=>
   readFileSync('packages/ui/'+name+'.css','utf8')).join('\n')
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||chromium.executablePath()})
 try{
@@ -16,7 +16,7 @@ try{
   page.on('pageerror',err=>errors.push(err.message))
   await page.route('**/*',route=>{
     const url=route.request().url()
-    if(url===origin+'/')return route.fulfill({contentType:'text/html',body:
+    if(new URL(url).pathname==='/')return route.fulfill({contentType:'text/html',body:
       '<meta charset="utf-8"><style>'+css+'</style><div id="root"></div><script src="/app.js"></script>'})
     if(url===origin+'/app.js')return route.fulfill({contentType:'text/javascript',body:code})
     if(url===origin+'/inter.woff2')return route.fulfill({path:'node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'})
@@ -32,9 +32,14 @@ try{
       calls.push(url)
       throw Error()
     }
+    const name=location.search.includes('windows')?'Windows':'macOS'
+    if(location.hash==='#mascot'){
+      window.mascot={ready:async()=>({state:'idle',text:'',side:'left'}),onUpdate:()=>()=>{}}
+      return
+    }
     if(location.hash==='#bar'){
       const listen=()=>()=>{}
-      window.quickBar={name:'macOS',localLive:true,onCancel:listen,onDestination:listen,onRepeat:listen,
+      window.quickBar={name,localLive:true,onCancel:listen,onDestination:listen,onRepeat:listen,
         ready:async()=>({autoStart:true,dive:'command',typed:true}),resize:async()=>{},sounds:async()=>false,
         divePlan:async()=>({id:'check',review:true,labels:['Click Close'],click:true,confirmKey:true}),
         diveRun:async()=>calls.push('unexpected click')}
@@ -44,7 +49,7 @@ try{
     let shortcut='Double Caps Lock',setting={scope:'off'}
     const flag=()=>{let saved=true;return async v=>saved=v??saved}
     const live=location.hash!=='#practice'
-    window.platform={name:'macOS',version:'fixture',localLive:live,liveSetup:async()=>live?'shared':'practice',
+    window.platform={name,version:'fixture',localLive:live,liveSetup:async()=>live?'shared':'practice',
       macPermissions:async action=>{
         if(window.fail)throw Error('private fixture error')
         if(action)calls.push(action)
@@ -62,6 +67,7 @@ try{
       onTarget:fn=>{window.aim=fn;return ()=>{delete window.aim}},
       target:async()=>'TextEdit - text field',reset:()=>{},insert:async s=>{calls.push(['insert',s]);return true}
     }
+    if(name==='Windows')delete window.platform.macPermissions
   })
   const button=name=>page.getByRole('button',{name,exact:true})
   const click=name=>button(name).click()
@@ -157,6 +163,35 @@ try{
   await page.getByText(/Control \+ Option \+ Enter/).waitFor()
   await desktopOnly()
   assert.deepEqual(await calls(),[])
+  // Render both preload contracts in one engine at identical screen sizes.
+  // Exclude OS chrome, the permissions tour, and platform-specific shortcuts.
+  for(const [name,hash,width,height,selector] of [
+    ['editor','',464,780,'.openDive'],
+    ['command bar','#bar',400,300,'.diveReview textarea'],
+    ['mascot','#mascot',56,56,'.mascotOrb']
+  ]){
+    await page.setViewportSize({width,height})
+    const render=async os=>{
+      await page.goto(origin+'/?'+os+hash)
+      await page.locator(selector).waitFor({state:'attached'})
+      if(!hash&&await page.locator('.tourExit').isVisible())await page.locator('.tourExit').click()
+      await page.locator(selector).waitFor()
+      if(!hash){
+        await page.locator('.quickHint kbd').filter({hasText:'Caps Lock'}).waitFor()
+        await button('Start signing').waitFor()
+      }
+      await page.evaluate(async()=>{
+        await document.fonts.ready
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+      })
+      await page.mouse.move(0,0)
+      return page.screenshot({path:'.work/parity-'+name+'-'+os+'.png',animations:'disabled',caret:'hide'})
+    }
+    const windows=await render('windows')
+    const mac=await render('mac')
+    assert(windows.equals(mac),name+' pixels differ across the two desktop bridges')
+    console.log('Matching Windows and Mac renderer pixels for '+name)
+  }
   assert.deepEqual(errors,[])
   console.log('macOS renderer permissions, onboarding, shortcut settings, context, editor and Flow Dive passed with a mocked bridge.')
 }finally{await browser.close()}

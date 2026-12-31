@@ -1,10 +1,14 @@
 # SignFlow
 
-**[Flow Dive](docs/flow-dive.md)** on Windows lets you sign commands to a floating mascot, locate controls and draw on screen. The owner connects OpenAI once through the shared service.
+**[Flow Dive](docs/flow-dive.md)** on Windows and macOS lets you sign commands to a floating mascot, locate controls and draw on screen. The owner connects OpenAI once through the shared service.
 
 **Sign in ASL. Write where you work.**
 
-Review an English draft, resolve a reference from context you choose, correct just one sentence and insert the result without sending it. This repository contains the shared React editor, a Windows overlay, a practice website and a Node session service.
+Review an English draft, resolve a reference from context you choose, correct just one sentence and insert the result without sending it. This repository contains the shared React editor, Windows and macOS overlays, a practice website and a Node session service.
+
+### Quick signing on macOS
+
+The [private Mac preview](docs/macos.md) uses the same editor, Flowbar and Flow Dive. Choose Apple silicon or Intel, move SignFlow to Applications and use the permission setup in the tour. Double-tap Caps Lock or use Command+Shift+Space. Command+Option+Z recovers a pending draft.
 
 ### Quick signing on Windows
 

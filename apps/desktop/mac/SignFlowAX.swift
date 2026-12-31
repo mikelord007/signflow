@@ -1,5 +1,5 @@
 // One invocation for one destination or one explicitly requested source.
-// The destination never leaves this process. No events, clipboard or AXValue writes.
+// The destination never leaves this process. No synthetic events or clipboard access.
 import AppKit
 import ApplicationServices
 import CryptoKit
@@ -108,6 +108,9 @@ func attribute(_ e: AXUIElement, _ name: String) throws -> CFTypeRef? {
     switch result {
     case .success: return value
     case .attributeUnsupported, .noValue: return nil
+    // Some AppKit controls return kAXErrorFailure for an unset identifier.
+    // Keep its absence in the binding, never treat timeout as a missing hint.
+    case .failure where name == "AXIdentifier": return nil
     default:
         #if AX_TEST || AX_TRACE
         FileHandle.standardError.write(Data("AX fixture read \(name) failed with code \(result.rawValue)\n".utf8))
@@ -196,6 +199,16 @@ private func foreground() throws -> AXUIElement {
     return app
 }
 
+// Command-line Cocoa apps can have no NSRunningApplication.launchDate.
+// Use the kernel's process start time, including microseconds, to bind PIDs.
+func processStart(_ id: pid_t) throws -> Int64 {
+    var info = proc_bsdinfo()
+    let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+    guard proc_pidinfo(id, Int32(PROC_PIDTBSDINFO), 0, &info, size) == size,
+          info.pbi_start_tvsec > 0 else { throw refuse() }
+    return Int64(info.pbi_start_tvsec) * 1000000 + Int64(info.pbi_start_tvusec)
+}
+
 struct Window {
     let app: AXUIElement
     let window: AXUIElement
@@ -204,6 +217,7 @@ struct Window {
     let frame: CGRect
     let info: [Data?]
     let browser: Bool
+    let chromium: Bool
 
     init(excluding own: pid_t, required: pid_t? = nil, displayApp: AXUIElement? = nil,
          displayWindow: AXUIElement? = nil) throws {
@@ -217,9 +231,11 @@ struct Window {
         let w = try displayWindow ?? element(front, "AXFocusedWindow")
         guard try pid(w) == id, try string(w, "AXRole") == "AXWindow",
               try flag(w, "AXMinimized") != true else { throw refuse() }
-        browser = ["com.apple.Safari", "com.google.Chrome", "com.microsoft.edgemac",
-                   "ai.perplexity.comet", "com.brave.Browser", "org.mozilla.firefox"]
-            .contains(running.bundleIdentifier ?? "")
+        let bundle = running.bundleIdentifier ?? ""
+        chromium = ["com.google.Chrome", "com.microsoft.edgemac", "ai.perplexity.comet",
+                    "com.brave.Browser"].contains(bundle)
+        browser = ["com.google.Chrome", "com.microsoft.edgemac", "ai.perplexity.comet",
+                   "com.brave.Browser", "com.apple.Safari", "org.mozilla.firefox"].contains(bundle)
         app = front
         owner = id
         window = w
@@ -294,8 +310,10 @@ private struct Binding: Equatable {
         }
         if toolbar {
             let hints = try ["AXDescription", "AXIdentifier", "AXTitle", "AXPlaceholderValue"]
-                .compactMap { try string(field, $0) }.joined(separator: " ")
-            guard matches(hints, "(?i)address|location|omnibox|url|smart search") else { throw refuse() }
+                .compactMap { try string(field, $0)?.lowercased() }
+            let addressLabels = ["address and search bar", "address bar", "search or enter web address",
+                                 "smart search field", "location bar", "omnibox"]
+            guard hints.contains(where: { addressLabels.contains($0) }) else { throw refuse() }
             info.append(try documentRoute(window))
         }
         guard (!window.browser || web || toolbar), !search || web else { throw refuse() }
@@ -351,6 +369,25 @@ private func capture(_ own: pid_t, required: pid_t?) throws -> Destination<Bindi
     return Destination(identity: binding, state: state, multiline: multiline)
 }
 
+// Chromium reports AXSelectedText as writable but silently ignores it.
+// Choose the setter before attempting any write. AXValue is only safe on
+// an empty plain edit or a fully selected native address. No child content.
+private func setter(_ target: Destination<Binding>) throws -> String {
+    let binding = target.identity
+    guard binding.window.chromium else { return "AXSelectedText" }
+    let field = binding.field
+    var writable = DarwinBoolean(false)
+    var count: CFIndex = 0
+    guard target.state.value.isEmpty || binding.address,
+          target.state.range == NSRange(location: 0, length: target.state.value.utf16.count),
+          let role = try string(field, "AXRole"), ["AXTextField","AXTextArea"].contains(role),
+          AXUIElementIsAttributeSettable(field, "AXValue" as CFString, &writable) == .success,
+          writable.boolValue else { throw refuse() }
+    let result = AXUIElementGetAttributeValueCount(field, "AXChildren" as CFString, &count)
+    guard (result == .success && count == 0) || result == .attributeUnsupported else { throw refuse() }
+    return "AXValue"
+}
+
 private func input(_ binding: Binding, own: pid_t) throws -> String {
     var buffer = Data()
     let deadline = ProcessInfo.processInfo.systemUptime + 300
@@ -380,6 +417,7 @@ private func input(_ binding: Binding, own: pid_t) throws -> String {
 func runTarget(_ own: pid_t, required: pid_t? = nil) throws {
     let saved = try capture(own, required: required)
     let binding = saved.identity
+    let attributeName = try setter(saved)
     let r = try bounds(binding.field).integral
     let count = saved.state.range.length
     let suffix = count == 0 ? "" : " - replace \(count) characters"
@@ -411,11 +449,12 @@ func runTarget(_ own: pid_t, required: pid_t? = nil) throws {
     try saved.insert(text, read: { try capture(own, required: binding.window.owner) }) { insert in
         let e = binding.field
         try binding.verifyFocus()
-        guard AXIsProcessTrusted(), try string(e, "AXValue")?.utf16.elementsEqual(saved.state.value.utf16) == true,
+        guard AXIsProcessTrusted(), try setter(saved) == attributeName,
+              try string(e, "AXValue")?.utf16.elementsEqual(saved.state.value.utf16) == true,
               try selection(e) == saved.state.range else { throw refuse() }
-        let status = AXUIElementSetAttributeValue(e, "AXSelectedText" as CFString, insert as CFString)
+        let status = AXUIElementSetAttributeValue(e, attributeName as CFString, insert as CFString)
         #if AX_TRACE
-        FileHandle.standardError.write(Data("AXSelectedText write result=\(status.rawValue)\n".utf8))
+        FileHandle.standardError.write(Data("\(attributeName) write result=\(status.rawValue)\n".utf8))
         #endif
         guard status == .success else { throw refuse() }
         // Chromium caches accessibility text in a separate renderer.
@@ -458,8 +497,8 @@ struct VisibleArea {
         guard parts.count == 4, c.count == 4, c.allSatisfy({ $0 >= 0 && $0 <= 1 }),
               c[2] > 0, c[3] > 0, c[0]+c[2] <= 1, c[1]+c[3] <= 1,
               let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-                                                     kCGNullWindowID) as? [[String: Any]],
-              let date = NSRunningApplication(processIdentifier: window.owner)?.launchDate else { throw refuse() }
+                                                     kCGNullWindowID) as? [[String: Any]] else { throw refuse() }
+        let start = try processStart(window.owner)
         let frame = window.frame
         region = CGRect(x: frame.minX + frame.width * CGFloat(c[0]), y: frame.minY + frame.height * CGFloat(c[1]),
                         width: frame.width * CGFloat(c[2]), height: frame.height * CGFloat(c[3]))
@@ -481,7 +520,7 @@ struct VisibleArea {
         windowID = number
         let fingerprint = try JSONEncoder().encode(window.info + [try documentRoute(window)])
         let hash = SHA256.hash(data: fingerprint).map { String(format: "%02X", $0) }.joined()
-        identity = "\(number),\(window.owner),\(Int64(date.timeIntervalSince1970 * 1000000)),\(hash)"
+        identity = "\(number),\(window.owner),\(start),\(hash)"
         covered = blocks
         var ids = [CGDirectDisplayID](repeating: 0, count: 32)
         var n: UInt32 = 0

@@ -17,15 +17,13 @@ private let allowed = ["help","settings","preferences","back","forward","next pa
 private func restoreFocus(_ args: [String]) throws {
     let front = NSWorkspace.shared.frontmostApplication
     if args[0] == "--foreground" {
-        guard let app = front, app.processIdentifier != pid_t(args[1]),
-              let date = app.launchDate else { throw refused() }
-        print("\(app.processIdentifier),\(Int64(date.timeIntervalSince1970 * 1000000))")
+        guard let app = front, app.processIdentifier != pid_t(args[1]) else { throw refused() }
+        print("\(app.processIdentifier),\(try processStart(app.processIdentifier))")
     } else {
         let pair = args[1].components(separatedBy: ",")
         guard pair.count == 2, let id = pid_t(pair[0]), id > 0,
               let app = NSRunningApplication(processIdentifier: id),
-              let date = app.launchDate, !app.isHidden,
-              Int64(date.timeIntervalSince1970 * 1000000) == Int64(pair[1]),
+              !app.isHidden, try processStart(id) == Int64(pair[1]),
               front?.processIdentifier == getppid() else { throw refused() }
         _ = app.activate(options: [])
     }
