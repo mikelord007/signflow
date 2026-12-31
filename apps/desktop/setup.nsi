@@ -40,14 +40,20 @@ Function .onInit
   ${If} ${AtLeastWin10}
     ${If} ${IsNativeAMD64}
       StrCpy $NativeArch "x64"
+!ifndef SF_X64_ONLY
     ${ElseIf} ${IsNativeARM64}
       StrCpy $NativeArch "arm64"
     ${ElseIf} ${IsNativeIA32}
       StrCpy $NativeArch "ia32"
+!endif
     ${EndIf}
   ${EndIf}
   ${If} $NativeArch == ""
+!ifdef SF_X64_ONLY
+    MessageBox MB_ICONSTOP|MB_OK "This SignFlow preview requires x64 Windows 10 or 11. No files were installed." /SD IDOK
+!else
     MessageBox MB_ICONSTOP|MB_OK "SignFlow requires Windows 10 or later on x64, ARM64 or x86. No files were installed." /SD IDOK
+!endif
     SetErrorLevel 1
     Abort
   ${EndIf}
@@ -80,10 +86,12 @@ Section "SignFlow"
   DetailPrint "Installing SignFlow for $NativeArch"
   ${If} $NativeArch == "x64"
     File /r "${STAGE}\*"
+!ifndef SF_X64_ONLY
   ${ElseIf} $NativeArch == "arm64"
     File /r "${STAGE_ARM64}\*"
   ${Else}
     File /r "${STAGE_IA32}\*"
+!endif
   ${EndIf}
   WriteUninstaller "${ROOT}\Uninstall.exe"
   ; The old launcher is retained for configuration metadata and rollback.

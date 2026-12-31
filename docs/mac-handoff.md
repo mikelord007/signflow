@@ -17,6 +17,10 @@
 
 The Windows packager now calls `node ./scripts/build.mjs` directly from the project root. This avoids a second npm launcher inside PowerShell that could stop packaging before any build output appeared. The local installer builder includes the locked optional esbuild binary, skips dependency install scripts and keeps a failed packaging log under `%LOCALAPPDATA%\SignFlow Builds`. Windows still downloads and verifies Electron separately. See `scripts/package.ps1`, `scripts/build-windows-local.ps1` and `tests/windows-local-build.ps1`. No Mac packaging or app changes are needed. PowerShell tests on Linux cover the failure and build handoff. Creating the installer still needs Windows.
 
+### Direct x64 preview installer
+
+`scripts/package-windows-x64.sh` builds a private, unsigned Windows installer on x64 Linux without GitHub Actions. It uses the production desktop renderer, signing origin and service. Roslyn compiles the five .NET Framework helpers using reference assemblies and embedded UI Automation types. `apps/desktop/setup.nsi` accepts an optional `SF_X64_ONLY` define for this build and rejects other CPU architectures in that mode. The usual Windows build keeps its three architectures. The preview runs the repository archive validation. Native focus, clipboard, camera, installation and upgrade tests still need Windows. Mac packaging and user preferences are unchanged. See [Windows build instructions](windows-local-build.md#direct-x64-preview-from-linux).
+
 ## Earlier Windows workspace changes
 
 The Windows branch `cloud/signflow-windows-workspace` starts at `01844f7` on `cloud/signflow-ui-redesign` (0.7.0). The Windows renderer uses the existing desktop bridge name and the `.panel.windows` class. Mac UI, permissions, shortcuts, packaging and tests remain with the Mac agent. No preference keys, IPC methods or native shortcut registrations changed.
