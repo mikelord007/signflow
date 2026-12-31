@@ -485,6 +485,33 @@ private struct Preview: Encodable {
     let lines: [Line]
 }
 
+// The Dock publishes a display-sized accessory window even when no panel
+// is visible. Replace only that verified system layer with the non-work-area
+// strips. Real Dock panels and all other foreground windows stay masked.
+private func dockExclusions(_ box: CGRect, owner: Int, layer: Int) -> [CGRect]? {
+    guard layer == 20, let id = pid_t(exactly: owner) else { return nil }
+    let bundle = NSRunningApplication(processIdentifier: id)?.bundleIdentifier
+    let dock = bundle == "com.apple.dock", manager = bundle == "com.apple.WindowManager"
+    #if AX_TRACE || AX_TEST
+    let server = bundle == "com.apple.WindowServer"
+    FileHandle.standardError.write(Data("AX fixture isDock=\(dock) isWindowManager=\(manager) isWindowServer=\(server)\n".utf8))
+    #endif
+    guard dock || manager else { return nil }
+    let height = CGDisplayBounds(CGMainDisplayID()).height
+    func global(_ frame: CGRect) -> CGRect {
+        CGRect(x: frame.minX, y: height - frame.maxY, width: frame.width, height: frame.height)
+    }
+    guard let screen = NSScreen.screens.first(where: { global($0.frame) == box }) else { return nil }
+    let safe = global(screen.visibleFrame).intersection(box).insetBy(dx: 2, dy: 2)
+    guard !safe.isEmpty else { return nil }
+    return [
+        CGRect(x: box.minX, y: box.minY, width: box.width, height: safe.minY - box.minY),
+        CGRect(x: box.minX, y: safe.maxY, width: box.width, height: box.maxY - safe.maxY),
+        CGRect(x: box.minX, y: box.minY, width: safe.minX - box.minX, height: box.height),
+        CGRect(x: safe.maxX, y: box.minY, width: box.maxX - safe.maxX, height: box.height)
+    ].filter { !$0.isEmpty }
+}
+
 // Public window metadata supplies the on-screen window number and occlusion
 // geometry. Never ask for images or names. Ambiguous same-size windows fail.
 struct VisibleArea {
@@ -517,12 +544,12 @@ struct VisibleArea {
                 number = n
             } else if number == nil && box.intersects(frame) {
                 let alpha = (row[kCGWindowAlpha as String] as? NSNumber)?.doubleValue
-                #if AX_TRACE || AX_TEST
                 let layer = row[kCGWindowLayer as String] as? Int ?? -1
+                #if AX_TRACE || AX_TEST
                 let summary = "AX fixture covering layer=\(layer) opacity=\(alpha ?? -1) sameApp=\(owner == Int(window.owner)) bounds=\(box)\n"
                 FileHandle.standardError.write(Data(summary.utf8))
                 #endif
-                if alpha != 0 { blocks.append(box) }
+                if alpha != 0 { blocks += dockExclusions(box, owner: owner, layer: layer) ?? [box] }
             }
         }
         guard let number = number else { throw refuse() }
@@ -558,7 +585,10 @@ private func selectedLine(_ window: Window, _ area: VisibleArea) throws -> Line 
     else { throw refuse() }
     var box = CGRect.zero
     try unpack(result, .cgRect, &box)
+    var hit: AXUIElement?
     guard area.contains(box), try bounds(e).contains(box),
+          AXUIElementCopyElementAtPosition(window.app, Float(box.midX), Float(box.midY), &hit) == .success,
+          let hit = hit, try CFEqual(element(hit, "AXWindow"), window.window),
           let text = try string(e, "AXSelectedText"), text.utf16.count == range.length,
           FieldPolicy.source(text), try selection(e) == range, try Binding(window, selectionOnly: true) == binding
     else { throw refuse() }
