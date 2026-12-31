@@ -235,7 +235,7 @@ export function QuickBar(){
     if(dive&&!closed.current)bar.divePhase?.(phase)
   },[dive,phase])
   useEffect(()=>{
-    if(phase==='review'&&plan?.click&&plan.confirmKey)return bar.onConfirmClick?.(()=>void runDive(plan))
+    if(phase==='review'&&plan?.confirmKey&&(plan.click||plan.computer))return bar.onConfirmClick?.(()=>void runDive(plan))
   },[phase,plan])
   const expanded=phase==='typing'||phase==='review'||phase==='error'||phase==='done'
   const capturing=!!stream&&(phase==='starting'||phase==='signing')
@@ -500,7 +500,7 @@ export function QuickBar(){
       if(result.next){
         if(result.next.goal)setText(result.next.goal)
         setPlan(result.next)
-        setMessage('Check the next step.')
+        setMessage('Confirm before Nova continues.')
         return setPhase('review')
       }
       endWatch()
@@ -532,7 +532,7 @@ export function QuickBar(){
       if(automatic&&action&&!action.review)return void runDive(action)
       setPlan(action)
       setMessage(!action?'I couldn’t match that instruction. Edit it below, then check again.':
-        action.computer?'Review this action. Press Esc to stop.':action.labels[0]?.startsWith('Search ')?'Check the search before sharing these words.':'Review the action before running it.')
+        action.computer?'Confirm before Nova continues.':action.labels[0]?.startsWith('Search ')?'Check the search before sharing these words.':'Review the action before running it.')
       setPhase('review')
     }catch{if(!closed.current&&seq===checked.current){endWatch();failed('Flow Dive couldn’t check this command.')}}
     finally{if(seq===checked.current)planBusy(false)}
@@ -826,7 +826,7 @@ export function QuickBar(){
         e.preventDefault()
         submitDive()
       }}>
-        {plan?.computer?<> {watchStatus&&<p className="novaListening" role="status">{watchStatus}</p>}
+        {plan?.computer?<>{plan.confirmKey&&<p>Confirm with {confirmKeys} or cancel with Esc.</p>}{watchStatus&&<p className="novaListening" role="status">{watchStatus}</p>}
           {monitor.current&&!planning&&<button type="button" onClick={()=>{
             endWatch()
             void bar.novaWatch?.(null).catch(()=>{})
@@ -850,7 +850,7 @@ export function QuickBar(){
         <div className="quickActions">
           <button type="button" onClick={cancel}>Cancel</button>
           <button type="submit" className="quickPrimary" disabled={!text.trim()||planning}>
-            {planning?'Checking…':plan?'Run':phase==='typing'?'Send':'Check command'}
+            {planning?'Checking…':plan?.computer?'Confirm':plan?'Run':phase==='typing'?'Send':'Check command'}
           </button>
         </div>
       </form>:phase==='review'?<>

@@ -393,10 +393,20 @@ function rememberDive(step){
 const keepSigning=value=>preference('nova-follow-ups.txt',value)
 const nova=mac?null:require('./nova.cjs')
 const novaKey=nova?.credentials(app.getPath('userData'),safeStorage)
-function taskCard(item,task,labels,review=true){
+function offerConfirmation(item,id){
+  try{
+    item.confirmKey=globalShortcut.register(confirmShortcut(),()=>{
+      if(bar===item&&item.expanded&&!item.canceled&&item.plan?.id===id)
+        item.win.webContents.send('signflow:confirm-click')
+    })
+  }catch{ /* Use the review button. */ }
+  return !!item.confirmKey
+}
+function taskCard(item,task,label,review){
   const id=require('node:crypto').randomUUID()
   item.plan={id,task,action:{review}}
-  return {id,labels,review,computer:true,visual:task.visual,goal:task.goal}
+  return {id,labels:[label],review,computer:true,visual:task.visual,goal:task.goal,
+    ...(review?{confirmKey:offerConfirmation(item,id)}:{})}
 }
 async function planComputer(item,text,signal){
   const local=nova.commands(text)
@@ -410,12 +420,12 @@ async function planComputer(item,text,signal){
       // during review, native code refuses the action.
       const proposal=await nova.advance(task,{signal})
       signal.throwIfAborted()
-      const card=taskCard(item,task,[proposal.label,...local.slice(1).map(s=>nova.label(s))])
-      if(local.length===1&&['settings','open'].includes(local[0].kind)&&!item.redirect)
-        item.plan.action.review=card.review=false
-      return card
-    }catch{
+      const effect=await nova.assess(task,proposal,{signal})
       signal.throwIfAborted()
+      return taskCard(item,task,effect||proposal.label,!!effect)
+    }catch(error){
+      signal.throwIfAborted()
+      if(error.notice&&!(personal&&error.needsScreen))return {message:error.notice}
       if(!personal){
         if(local[0].kind==='open'&&local.length===1)return
         return {message:'I couldn’t identify that item. Select the right window or connect an OpenAI key in Settings → Flow Dive.'}
@@ -425,7 +435,7 @@ async function planComputer(item,text,signal){
   if(!item.redirect&&/^(?:draw|circle|mark|point to)\b/i.test(text))return
   const task=nova.createTask(text)
   task.prior=item.redirect
-  return taskCard(item,task,['Start computer control'],false)
+  return taskCard(item,task,'Start computer control',false)
 }
 async function moveNova(item,target,step,signal){
   ink?.clear()
@@ -466,7 +476,7 @@ async function runComputer(item,task){
     const options={signal,getKey:novaKey.read,
       openSettings:()=>require('electron').shell.openExternal('ms-settings:'),
       show:(target,step)=>moveNova(item,target,step,signal)}
-    let result
+    let result,effect
     while(active()){
       result=await nova.advance(task,options)
       if(!active())return {count:0,superseded:true}
@@ -479,7 +489,13 @@ async function runComputer(item,task){
         if(task.after.length)result.done+=' I didn’t start the queued request. Please check the first task and sign again.'
         break
       }
-      if(!task.visual||!nova.routine(result,task.goal))break
+      effect=await nova.assess(task,result,options)
+      if(effect){
+        // Re-observe after this commitment. No later input from the same
+        // model batch inherits an approval or assumes the outcome.
+        if(task.visual)task.queue=[]
+        break
+      }
     }
     if(!active())return {count:0,superseded:true}
     if(result.done){
@@ -493,7 +509,7 @@ async function runComputer(item,task){
     }
     if(!active())return {count:0,superseded:true}
     item.diveRan=false
-    return {count:0,next:taskCard(item,task,[result.label])}
+    return {count:0,next:taskCard(item,task,effect,true)}
   }catch(error){
     if(!active())return {count:0,superseded:true}
     item.diveComplete=true
@@ -531,6 +547,9 @@ async function divePlan(item,text){
   const current=()=>!task.signal.aborted&&bar===item&&!item.canceled&&!quitting&&item.win.isVisible()
   mascot?.say('Thinking…','working','thinking')
   try{
+    if(nova&&item.dive==='command'&&!novaKey.has()&&
+       /^(?:(?:please |(?:can|could|would) you |nova[, ]+)*)(?:(?:open|launch)\b.+?(?:\band|\bthen|,)\s*)?(?:turn|toggle|enable|disable|change|switch|set up)\b/i.test(text)&&!nova.commands(text))
+      return {message:'To control your screen, add your OpenAI API key in Flow Dive → Connect OpenAI.'}
     if(nova&&item.dive==='command'&&(novaKey.has()||nova.commands(text))){
       const computer=await planComputer(item,text,task.signal)
       if(!current())return null
@@ -547,24 +566,19 @@ async function divePlan(item,text){
       return action
     }
     // Context may have resolved a reference in ways the signer didn't intend.
-    if(context)action.review=true
+    if(context&&mac)action.review=true
     const visual=visualFor(action.steps[0])
     let snapshot
     if(visual?.kind==='click'){
+      // The shared service can only invoke the navigation buttons in dive.cjs.
+      if(nova)action.review=false
       snapshot=await require('./ink.cjs').locate(visual.control,task.signal)
       await drawingSurface().show(visual,snapshot,task.signal)
     }
     if(!current())return null
     const id=require('node:crypto').randomUUID()
     item.plan={action,id,visual,snapshot}
-    if(snapshot){
-      try{
-        item.confirmKey=globalShortcut.register(confirmShortcut(),()=>{
-          if(bar===item&&item.expanded&&!item.canceled&&item.plan?.id===id)
-            item.win.webContents.send('signflow:confirm-click')
-        })
-      }catch{ /* Use the review button. */ }
-    }
+    if(snapshot&&action.review)offerConfirmation(item,id)
     if(action.review)mascot?.say(snapshot?'Check the highlighted button before choosing Run.':
       'Review the action in the Flowbar.','review',snapshot?'confirmation':'proposal')
     return {id,labels:action.steps.map(step=>step.label),review:action.review,
@@ -572,7 +586,7 @@ async function divePlan(item,text){
   }catch(error){
     if(!current())return null
     item.reply=error?.code==='missing_control'?'I couldn’t identify one matching control in the active window.':
-      error?.code==='unconfigured'?'Flow Dive needs its owner to connect OpenAI. Dictation is still available.':
+      error?.code==='unconfigured'?(nova?'The shared service isn’t connected. For screen control, choose Flow Dive → Connect OpenAI.':'Flow Dive needs its owner to connect OpenAI. Dictation is still available.'):
       error?.code==='limit'?'The Flow Dive usage limit was reached. Dictation is still available.':
       'I couldn’t reach the Flow Dive model. No action ran.'
     mascot?.say(item.reply,'review','error')
@@ -905,6 +919,7 @@ function configureBar(){
         if(task.after.length>=4)return 'full'
         task.after.push(value)
       }else if(intent==='replace'||intent==='stop'){
+        releaseConfirm(item)
         item.redirect={goal:task.goal,steps:task.history.slice(-6)}
         item.planning.abort()
         item.plan=item.computer=undefined

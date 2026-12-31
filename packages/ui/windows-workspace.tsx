@@ -6,9 +6,9 @@ import {formatShortcut,recoveryShortcut,signingShortcut,type ActionKeys} from '.
 type Page={label:string,icon?:ReactNode,content:ReactNode}
 
 // Keep inactive panels mounted so a tab change never discards edits.
-export function WindowsTabs({name,pages,change}:{name:string,pages:Page[],change?:(index:number)=>void}){
+export function WindowsTabs({name,pages,change,initial}:{initial?:string,name:string,pages:Page[],change?:(index:number)=>void}){
   const id=useId()
-  const [index,setIndex]=useState(0)
+  const [index,setIndex]=useState(()=>Math.max(0,pages.findIndex(page=>page.label===initial)))
   const active=pages[index]?index:0
   function select(i:number){
     if(active!==i){setIndex(i);change?.(i)}
@@ -56,7 +56,7 @@ export function WindowsSwitch({label,value,save}:SwitchProps){
 }
 
 type SaveAction=(id:keyof ActionKeys,value:string|null)=>Promise<boolean>
-const labels={dive:'Start or finish Flow Dive',recover:'Insert a pending draft',confirm:'Confirm a Flow Dive click'}
+const labels={dive:'Start or finish Flow Dive',recover:'Insert a pending draft',confirm:'Confirm a Nova action'}
 function ShortcutEditor({current,save,action,edit,editing}:{
   current:string,save:(keys:string)=>Promise<boolean>,action?:keyof ActionKeys,
   edit:(open:boolean)=>void,editing:boolean
@@ -155,16 +155,17 @@ function NovaConnection(){
 }
 
 type Sections={
+  initial?:string,
   change:()=>void, current:string, save?:(keys:string)=>Promise<boolean>,
   actions?:ActionKeys, saveAction:SaveAction,
   camera:ReactNode,automatic:ReactNode,mascot:ReactNode,display:ReactNode,privacy:ReactNode
 }
-export function WindowsSettings({change,current,save,actions,saveAction,camera,automatic,mascot,display,privacy}:Sections){
+export function WindowsSettings({initial,change,current,save,actions,saveAction,camera,automatic,mascot,display,privacy}:Sections){
   const [editing,edit]=useState<'signing'|keyof ActionKeys>()
   const editor=(id:NonNullable<typeof editing>)=>({
     editing:editing===id,edit:(open:boolean)=>{if(open)change();edit(open?id:undefined)}
   })
-  return <WindowsTabs name="Settings categories" change={()=>{edit(undefined);change()}} pages={[
+  return <WindowsTabs initial={initial} name="Settings categories" change={()=>{edit(undefined);change()}} pages={[
     {label:'Camera',icon:<Video/>,content:camera},
     {label:'Shortcuts',icon:<Keyboard/>,content:<>
       {save?<ShortcutEditor current={current} save={save} {...editor('signing')}/>:<kbd>{current||'Unavailable'}</kbd>}

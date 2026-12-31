@@ -1,4 +1,4 @@
-// One foreground observation or one user-approved operation per process.
+// One foreground observation or one verified operation per process.
 // No command lines, model-supplied paths or clipboard. Requests travel on stdin.
 using System;
 using System.Diagnostics;
@@ -63,7 +63,7 @@ internal static class NovaComputer {
             // No arbitrary key codes or shell shortcuts.
             var keys=new System.Collections.Generic.Dictionary<string,ushort[]>{
                 {"enter",new ushort[]{13}},{"tab",new ushort[]{9}},{"space",new ushort[]{32}},
-                {"backspace",new ushort[]{8}},{"up",new ushort[]{38}},{"down",new ushort[]{40}},
+                {"delete",new ushort[]{46}},{"backspace",new ushort[]{8}},{"up",new ushort[]{38}},{"down",new ushort[]{40}},
                 {"left",new ushort[]{37}},{"right",new ushort[]{39}},{"home",new ushort[]{36}},
                 {"end",new ushort[]{35}},{"page up",new ushort[]{33}},{"page down",new ushort[]{34}},
                 {"windows",new ushort[]{91}},{"shift+tab",new ushort[]{16,9}},{"alt+tab",new ushort[]{18,9}},
@@ -98,6 +98,21 @@ internal static class NovaComputer {
     }
     static string Id(AutomationElement e){
         return String.Join(".",e.GetRuntimeId())+"|"+e.Current.AutomationId+"|"+e.Current.Name;
+    }
+    // An icon or caption may be the hit, with the actionable name on a
+    // parent button. Include both identities in the revalidation stamp.
+    static AutomationElement ControlAt(AutomationElement hit){
+        var node=hit;
+        for(int i=0;i<5;i++){
+            var role=node.Current.ControlType;
+            if(role==ControlType.Button||role==ControlType.MenuItem||role==ControlType.CheckBox||
+               role==ControlType.Hyperlink||role==ControlType.TabItem)return node;
+            if(role!=ControlType.Text&&role!=ControlType.Image&&role!=ControlType.Group&&
+               role!=ControlType.Custom&&role!=ControlType.Pane)break;
+            node=TreeWalker.RawViewWalker.GetParent(node);
+            if(node==null)break;
+        }
+        return hit;
     }
     static Point Center(AutomationElement e){
         var r=e.Current.BoundingRectangle;
@@ -159,7 +174,7 @@ internal static class NovaComputer {
             return;
         }
         Point point=new Point(r.x,r.y);
-        string identity=window;
+        string identity=window+"|"+AutomationElement.FromHandle(hwnd).Current.Name;
         bool navigation=false;
         string control="", roleName="";
         var destination=hwnd;
@@ -182,7 +197,10 @@ internal static class NovaComputer {
             point=Center(focused);
             roleName=focused.Current.ControlType.ProgrammaticName;
             control=focused.Current.Name??"";
-            identity+="|"+Id(focused);
+            identity+="|"+Id(focused)+"|"+roleName;
+            object value;
+            if(r.kind=="key"&&focused.TryGetCurrentPattern(ValuePattern.Pattern,out value))
+                identity+="|"+((ValuePattern)value).Current.Value;
         }else{
             AutomationElement named=null;
             if(r.kind=="label"){
@@ -204,13 +222,16 @@ internal static class NovaComputer {
             var hit=AutomationElement.FromPoint(new System.Windows.Point(point.X,point.Y));
             if(hit==null||hit.Current.IsPassword||!hit.Current.IsEnabled)return;
             destination=owner;
-            var role=hit.Current.ControlType;
-            if(!Sensitive(hit)){
+            var element=named??ControlAt(hit);
+            if(element.Current.IsPassword||!element.Current.IsEnabled)return;
+            var role=element.Current.ControlType;
+            bool sensitive=Sensitive(element)||Sensitive(hit);
+            if(!sensitive){
                 roleName=role.ProgrammaticName;
-                control=hit.Current.Name??"";
+                control=element.Current.Name??"";
             }
-            navigation=owner==hwnd&&!Sensitive(hit)&&(role==ControlType.Edit||role==ControlType.TabItem);
-            identity+="|"+role.Id+"|"+navigation;
+            navigation=owner==hwnd&&!sensitive&&(role==ControlType.Edit||role==ControlType.TabItem);
+            identity+="|"+role.Id+"|"+navigation+"|"+Id(element);
             if(named!=null){
                 var candidate=hit;
                 for(int i=0;candidate!=null&&i<8&&!Automation.Compare(candidate,named);i++)
@@ -218,7 +239,11 @@ internal static class NovaComputer {
                 if(candidate==null||!Automation.Compare(candidate,named))return;
             }
             identity+="|"+Window(owner,excluded)+"|"+Id(hit)+"|"+point;
-            if(r.kind=="drag")identity+="|"+Window(GetAncestor(WindowFromPoint(new Point(r.toX,r.toY)),2),excluded);
+            if(r.kind=="drag"){
+                var drop=AutomationElement.FromPoint(new System.Windows.Point(r.toX,r.toY));
+                if(drop==null||Sensitive(drop))return;
+                identity+="|"+Window(GetAncestor(WindowFromPoint(new Point(r.toX,r.toY)),2),excluded)+"|"+Id(drop);
+            }
         }
         var stamp=Fingerprint(identity);
         if(GetForegroundWindow()!=hwnd)return;

@@ -149,7 +149,7 @@ function SigningModel({app}:{app:Platform}){
   </section>
 }
 
-function Settings({app,current,update,close,pending,saved}:{app:Platform,current:string,update:(v:string)=>void,close:()=>void}&SetupNotice){
+function Settings({app,current,update,close,pending,saved,initial}:{initial?:string,app:Platform,current:string,update:(v:string)=>void,close:()=>void}&SetupNotice){
   const [keys,setKeys]=useState('')
   const [actions,setActions]=useState<ActionKeys>()
   const [automatic,setAuto]=useState<boolean>()
@@ -242,7 +242,7 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
     return <dialog ref={sheet} className="settingsSheet winSettings" aria-labelledby="settingsTitle" onClose={close}>
       <div className="sectionTitle"><h2 id="settingsTitle">Settings &amp; privacy</h2>
         <IconButton label="Close settings" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
-      <WindowsSettings change={()=>notify('')} current={current} actions={actions} saveAction={async(id,value)=>{
+      <WindowsSettings initial={initial} change={()=>notify('')} current={current} actions={actions} saveAction={async(id,value)=>{
         try{
           const updated=await app.setActionKey?.(id,value)
           if(!updated){notify('Unavailable. Try another shortcut.');return false}
@@ -359,7 +359,7 @@ export function Workspace(){
   const app=window.platform
   const [tour,open]=useState(firstVisit)
   const [dive,setDive]=useState(false)
-  const [settings,setSettings]=useState(false)
+  const [settings,setSettings]=useState<boolean|'Flow Dive'>(false)
   const [pendingRestart,setPendingRestart]=useState('')
   const [shortcut,update]=useState('')
   const [warning,warn]=useState('')
@@ -396,8 +396,8 @@ export function Workspace(){
     <Session key={String(compare)+live+reset} {...{app,compare,shortcut,take}} live={live&&!pendingRestart}/>
   return <div id="workspace" className={'workspace '+(app?'panel '+app.name.toLowerCase():'demo')}>
     {app?<><header className="panelHeader"><Brand/>{app.name==='Windows'&&navigation}<span className="row">{tourButton}<IconButton label="Settings & privacy" onClick={()=>setSettings(true)}><SettingsIcon/></IconButton></span></header>
-      {dive&&<FlowDive app={app} settingsOpen={settings} pending={pendingRestart} close={()=>setDive(false)}/>}
-      {settings&&<Settings app={app} current={shortcut} update={update} close={()=>setSettings(false)} pending={pendingRestart} saved={setPendingRestart}/>}
+      {dive&&<FlowDive app={app} settingsOpen={!!settings} connect={()=>setSettings('Flow Dive')} pending={pendingRestart} close={()=>setDive(false)}/>}
+      {settings&&<Settings initial={settings===true?undefined:settings} app={app} current={shortcut} update={update} close={()=>setSettings(false)} pending={pendingRestart} saved={setPendingRestart}/>}
       {app.liveSetup&&!tour&&(!enabled||pendingRestart)&&<div className="setupPrompt">
         <span>{pendingRestart?'Restart needed':'Live signing is off'}</span>
         <button className="link" onClick={()=>setSettings(true)}>{pendingRestart?'Review changes':'Live signing settings'}<ArrowRight/></button>

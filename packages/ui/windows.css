@@ -183,6 +183,7 @@
 .windows .winDive .diveExamples {padding:16px 18px;background:white;border:1px solid var(--line);border-radius:14px}
 .windows .winDive .diveExamples h3 {font-size:var(--sf-label);margin:0 0 8px}
 .windows .winDive .diveExamples p {margin:5px 0 0}
+.windows .winDive .winKeyRow {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .windows .winDive>p {margin:0}
 .windows .winDive .diveTask select {font:inherit}
 

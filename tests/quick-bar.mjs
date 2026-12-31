@@ -368,6 +368,17 @@ async function diveChecks(){
     await cameraOff()
   }
 
+  await start({handsFree:true,runResult:{count:0,next:{id:'pending',review:true,computer:true,visual:true,
+    labels:['Send the message to Sam'],goal:'Message Sam'}}})
+  await click('Finish with Nova')
+  await receive('Find the Bluetooth switch')
+  await button('Confirm').waitFor()
+  await page.getByText('Send the message to Sam',{exact:true}).waitFor()
+  assert.deepEqual((await calls()).runs,['plan-1'])
+  await button('Cancel').last().click()
+  await cameraOff()
+  assert.deepEqual((await calls()).runs,['plan-1'])
+
   await start({preview:'always',scale:2,holdRun:true,handsFree:true})
   await page.waitForFunction(()=>innerHeight===202)
   assert(await page.locator('.quickState .pip').isVisible())

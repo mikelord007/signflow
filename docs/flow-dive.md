@@ -4,13 +4,17 @@ Nova can open Windows Settings, find an installed app by name and perform simple
 
 ## Computer control and interruptions
 
-1. Go to **Settings & privacy → Flow Dive → Computer control**. Enter your personal OpenAI API key and select **Save key**. Your API project needs access to GPT-5.4 and the computer tool. OpenAI API charges apply. You can remove the key here.
+1. Choose **Flow Dive → Connect OpenAI** or go to **Settings & privacy → Flow Dive → Computer control**. Enter your personal OpenAI API key and select **Save key**. Your API project needs access to GPT-5.4 and the computer tool. OpenAI API charges apply. When a key is saved, **Manage key** returns here to remove it. This status shows that a key is stored. The next screen request checks access.
 2. Close private windows before starting a screen task. Click Nova or press **Ctrl + Alt + Space**. Sign a goal such as “Find the Bluetooth switch and show me whether it’s on.” Pause. When translated words stop changing for 1.8 seconds, Nova asks Sign-Speak to finish the sentence and acts on the final translation. You can finish sooner with ✓. Screen tasks automatically share the active display with OpenAI through your connected key.
 3. **Keep signing while Nova works** defaults on under **Settings & privacy → Flow Dive**. During a screen task the camera stays active, including while an action awaits review. Sign naturally. “When you finish, open YouTube in Chrome” queues another goal. “Actually, open Calendar instead” replaces the plan. A request to wait or cancel ends it. The first provisional words alone never halt a task. OpenAI interprets completed requests with the active goal, recent actions and queued requests. Unclear or unrelated input leaves the plan unchanged. There is no required keyword.
 4. The same camera connection supports successive requests. Live recognition consumes Sign-Speak credits. Choose **Turn off camera** in a review to stop signing for this task or disable the setting for future tasks. Typed commands and the dedicated Search mode do not use this follow-up listener.
 5. Press **Esc** or choose **×** to cancel. Signing takes time to translate and the current task continues while a new request is being interpreted. Use Esc for an urgent stop. Actions already sent to Windows remain in effect.
 
-Nova observes the display after each group of actions. It can navigate with the pointer and keyboard, select identifiable Windows settings and type in supported fields. Some actions, including less certain clicks, typing and dragging, still require **Run**. Windows rechecks the target before acting. The current limits are four queued goals, 16 model responses for screen actions and 32 actions in a task including queued goals. A queued goal begins only when the model reports completion of the preceding goal. Check the outcome yourself. Protected fields, elevated windows, unrecognized controls, unsupported keys and display changes can interrupt a task.
+Nova observes the display after each group of actions. It can navigate with the pointer and keyboard, select identifiable Windows settings and type in supported fields. Routine clicks, typing, navigation and requested reversible settings changes run automatically. Windows rechecks the target before acting.
+
+Nova checks what an action will do. For example, pressing Enter in a text editor can start a new line, while pressing Enter in a chat can send the message. When Nova identifies a send, deletion, purchase or similar commitment, it asks before proceeding. Choose **Confirm** or use **Ctrl + Alt + Enter** when shown. That decision covers one action. Check the recipient, selected files or total on screen first. Choose **Cancel** or press **Esc** to stop. If Nova cannot establish the effect of an input, it stops. Windows controls and model decisions can be misleading, so supervise the task.
+
+The current limits are four queued goals, 16 model responses for screen actions and 32 actions in a task including queued goals. A queued goal begins only when the model reports completion of the preceding goal. Check the outcome yourself. Protected fields, elevated windows, unrecognized controls, unsupported keys and display changes can interrupt a task.
 
 ## Try it
 
@@ -18,17 +22,18 @@ In the Windows editor, **Flow Dive** opens beside **Dictation** and **Support fo
 
 1. Open SignFlow and finish the tour. Click Nova, the floating butterfly, or use **Ctrl + Alt + Space**. You can also select **Flow Dive → Sign a command** in the editor. The app needs live signing and camera shortcuts enabled.
 2. Wait for **Sign now**, then sign. Pause to finish a command, or click Nova, use ✓ or repeat the shortcut. For a dedicated search, finish explicitly. Escape cancels. A submitted model request can still count toward the allowance.
-3. Read the proposal on Nova’s card. A simple app launch can happen immediately. For a click, search, uncertain translation or follow-up using recent context, review the proposed action on the card. Choose **Run** or cancel. Editing the instruction requires a new model request and a fresh review.
+3. Watch Nova work. Respond to any consequential action with **Confirm** or **Cancel**. Shared service searches have a separate **Run** prompt before sending the query to the selected site.
 4. Drag Nova wherever you like. On Windows, choose **×** to close Nova and cancel a pending command. The Flow Dive shortcut brings Nova back. Right-click to hide Nova between commands. Restore idle display in **Settings & privacy → Flow Dive → Show Nova on the desktop**. Change the shortcut in **Settings & privacy → Shortcuts**. The idle butterfly uses no camera or model calls. **Double Caps Lock** starts ordinary dictation when no bar is active. Dictating an instruction never runs it.
 
 | Try signing | Expected behavior |
 | --- | --- |
 | “Can you open Settings?” | Open the Windows Settings app directly without a screenshot or API key. |
+| “Open Settings and turn on Bluetooth.” | With a personal key, Nova can navigate to the switch and turn it on without asking for each click. |
 | “Go to Chrome, open Gmail.” | Open the Gmail inbox in installed Chrome, using the browser’s existing profile. The website may ask you to sign in. |
-| “Open Calendar there.” | The model can refer to the previous site and browser for one minute. Check the resolved browser before running. |
+| “Open Calendar there.” | The model can refer to the previous site and browser for one minute. The resolved destination opens automatically. |
 | “Find beginning ASL lessons on YouTube.” | Review the search before any words go to YouTube. Alternatively choose **Flow Dive → Search**, select a service and sign just the query. |
 | “Circle the Close button in this window.” | Draw a red circle or arrow around a unique, visible control in the foreground window. If the model asks which app you mean, try the exact button label. The window stays open. |
-| “Click Settings.” | Show the matching button first. Choose **Run** or press **Ctrl + Alt + Enter** when shown. SignFlow rechecks the same window, process, control, location and visibility. Invoke the button once if those checks pass. |
+| “Click Settings.” | The shared service highlights the matching button and invokes it once after rechecking the same window, process, control, location and visibility. |
 | “Draw an engine.” | Animate the model’s original line segments on a click-through surface. Escape dismisses the overlay. Illustrations can contain mistakes. |
 | “What does a carburetor do?” | Display the model’s short answer beside the mascot. |
 
@@ -40,7 +45,7 @@ Nova’s wings move together in a nod to the [ASL sign for butterfly](https://ww
 
 - The model can request up to three destinations. The Windows adapter resolves five browsers, five local apps and common web destinations. See [the tool catalog](../apps/desktop/dive.cjs). No model text goes to a shell, executable path or arbitrary URL. A receipt confirms the handoff to Windows. It cannot confirm page load or account state.
 - The model can locate a named control. Windows UI Automation must expose an unambiguous accessible name and bounds. Hidden, custom-drawn, differently localized or duplicate controls may fail. Keep the intended app in front. Coordinates are local, and the overlay does not intercept clicks.
-- Invocations are limited to ordinary visible buttons named Help, Settings, Preferences, Back, Forward, Next page, Previous page, Zoom in, Zoom out, View, Menu or More options. Labels alone do not establish what a third-party app will do. Check the highlighted target. No blind mouse injection, file operations, message sending or unattended workflows.
+- Invocations are limited to ordinary visible buttons named Help, Settings, Preferences, Back, Forward, Next page, Previous page, Zoom in, Zoom out, View, Menu or More options. Labels alone do not establish what a third-party app will do. The shared service cannot perform file operations or send messages.
 - Sketches use arrays of bounded points on a 600 × 400 canvas. The renderer creates the paths. It never runs model-provided JavaScript, HTML or SVG markup.
 - The mascot shares the signing bar’s dismissal time for receipts and errors. A decision requiring your input remains available. The app respects reduced motion. Disabling camera shortcuts also hides the mascot.
 - The shared service receives no screenshots. A personal connection supplies the separate computer control option described above.
@@ -49,7 +54,7 @@ Nova’s wings move together in a nod to the [ASL sign for butterfly](https://ww
 
 Sign-Speak receives signing video, including video for optional follow-ups. The microphone stays off. Shared commands can send the final, typed or edited text, command mode and recent site or browser names through Cloudflare to OpenAI. An approved web search shares the query with the selected site.
 
-Windows encrypts the saved personal key using Electron safeStorage. When a screen task starts, the desktop automatically sends the task, active-display screenshots and action history directly to OpenAI. A redirected request may include the previous goal and recent steps. Screenshots can contain private data even when no password field has focus. SignFlow keeps the working images in memory. API calls use `store: false`. Provider retention policies still apply.
+Windows encrypts the saved personal key using Electron safeStorage. When a screen task starts, the desktop automatically sends the task, active-display screenshots and action history directly to OpenAI. For unclear controls, a separate read-only request checks the proposed input against a fresh screenshot. That request also uses your API credits. A redirected request may include the previous goal and recent steps. Screenshots can contain private data even when no password field has focus. SignFlow keeps the working images in memory. API calls use `store: false`. Provider retention policies still apply.
 
 The [owner updater](shared-signing.md#connect-flow-dive) enables the model once for connected installations. The shared endpoint is anonymous. Server-side quotas constrain use. No desktop installer contains either provider key.
 

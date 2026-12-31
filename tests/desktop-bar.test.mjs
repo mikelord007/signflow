@@ -1129,8 +1129,7 @@ test('A signed follow-up resolves one recent destination and expires without car
   const follow=await invoke(next,'bar-dive-plan','Open Calendar there')
   assert.deepEqual(requests[1].context,{site:'Gmail',browser:'Chrome'})
   assert.deepEqual(follow.labels,['Open Google Calendar in Chrome'])
-  assert(follow.review)
-  await assert.rejects(invoke(next,'bar-dive-run',follow.id),/Unavailable/)
+  assert.equal(follow.review,false)
   t.mock.timers.tick(60001)
   assert.equal(await invoke(next,'bar-dive-plan','Open Calendar there'),null)
   assert.equal(requests[2].context,undefined)
@@ -1170,7 +1169,7 @@ test('Replacement and cancellation abort pending models even when a late reply i
   close(win)
 })
 
-test('A reviewed click rechecks its original native identity exactly once and never launches an app',async t=>{
+test('An automatic Windows navigation click rechecks its original native identity exactly once and never launches an app',async t=>{
   const {win,invoke,launched,close}=await commandBar(t)
   const ink=require('../apps/desktop/ink.cjs')
   const snapshot='12,20,100,45,150,1000,42.10',events=[]
@@ -1184,10 +1183,8 @@ test('A reviewed click rechecks its original native identity exactly once and ne
   assert.equal(await invoke(win,'bar-dive-plan','Click Exit'),null)
   assert.deepEqual(events,[])
   const proposal=await invoke(win,'bar-dive-plan','Choose settings')
-  assert.deepEqual(proposal,{id:proposal.id,labels:['Click Settings'],review:true,click:true,confirmKey:true})
-  await assert.rejects(invoke(win,'bar-dive-run',proposal.id),/Unavailable/)
+  assert.deepEqual(proposal,{id:proposal.id,labels:['Click Settings'],review:false,click:true,confirmKey:false})
   assert.deepEqual(events,[['Settings',undefined],['click',snapshot]])
-  await invoke(win,'bar-resize',{width:356,height:200})
   assert.deepEqual(await invoke(win,'bar-dive-run',proposal.id),{count:1})
   assert.deepEqual(events.slice(2),['clear',['Settings',snapshot]])
   await assert.rejects(invoke(win,'bar-dive-run',proposal.id),/Unavailable/)
@@ -1357,4 +1354,68 @@ test('Windows shortcut finishes an active editor take without opening another ca
   assert.equal(events.at(-1),'signflow:finish-signing')
   assert.equal(windows.length,before)
   assert.equal(helpers.length,0)
+})
+
+test('Nova explains the missing key for a Settings change, then plans the whole request with a key',async t=>{
+  const {win,invoke,profile,requests,close}=await commandBar(t)
+  const goal='Open Settings and turn on Bluetooth'
+  assert.match((await invoke(win,'bar-dive-plan',goal)).message,/OpenAI API key/)
+  writeFileSync(resolve(profile,'nova-openai.bin'),'fixture')
+  const plan=await invoke(win,'bar-dive-plan',goal)
+  assert(plan.visual&&!plan.review)
+  assert.equal(plan.goal,goal)
+  assert.deepEqual(requests,[])
+  close(win)
+})
+
+test('Settings navigation runs through Enter and Space, then pauses only at a commitment',async t=>{
+  const {win,invoke,plan,close,keys}=await computerBar(t)
+  const nova=require('../apps/desktop/nova.cjs')
+  const target={app:'SystemSettings',control:'Bluetooth',roleName:'ControlType.Button'}
+  const steps=[
+    {step:{kind:'key',value:'windows'},target:{}},
+    {step:{kind:'click'},target:{app:'StartMenuExperienceHost',control:'Settings'}},
+    {step:{kind:'key',value:'enter'},target:{...target,roleName:'ControlType.ListItem',control:'Bluetooth & devices'}},
+    {step:{kind:'key',value:'space'},target},
+    {step:{kind:'click'},target:{app:'Mail',control:'Send',roleName:'ControlType.Button'}},
+    {done:'Finished',completed:true}]
+  const advance=t.mock.method(nova,'advance',async task=>{
+    task.goal='Turn on Bluetooth and send Sam a message'
+    return steps.shift()
+  })
+  const {next}=await invoke(win,'bar-dive-run',plan.id)
+  assert(next.review&&next.confirmKey&&keys.has('Ctrl+Alt+Enter'))
+  assert.match(next.labels[0],/Send.*Mail/)
+  assert.equal(advance.mock.callCount(),5)
+  await assert.rejects(invoke(win,'bar-dive-run',plan.id),/Unavailable/)
+  await assert.rejects(invoke(win,'bar-dive-run',next.id),/Unavailable/)
+  await invoke(win,'bar-resize',{width:356,height:220})
+  assert.equal((await invoke(win,'bar-dive-run',next.id)).message,'Finished')
+  assert(!keys.has('Ctrl+Alt+Enter'))
+  assert.equal(advance.mock.callCount(),6)
+  await assert.rejects(invoke(win,'bar-dive-run',next.id),/Unavailable/)
+  close(win)
+})
+
+test('Local tasks check the very first action and subsequent actions without capturing a display',async t=>{
+  const {win,invoke,requests,close}=await commandBar(t)
+  const nova=require('../apps/desktop/nova.cjs')
+  const advance=t.mock.method(nova,'advance',async task=>{
+    assert(!task.visual)
+    const step=task.queue.shift()
+    if(!step)return {done:'Finished'}
+    const target=step.value==='delete'?{app:'explorer',roleName:'ControlType.ListItem',control:'report.pdf'}:
+      {app:'Notepad',roleName:'ControlType.Edit'}
+    return {step,target,label:nova.label(step)}
+  })
+  const guarded=await invoke(win,'bar-dive-plan','Press Delete')
+  assert(guarded.review)
+  assert.match(guarded.labels[0],/Delete/)
+  await assert.rejects(invoke(win,'bar-dive-run',guarded.id),/Unavailable/)
+  const routine=await invoke(win,'bar-dive-plan','Open Notepad then type Hello then press Enter')
+  assert(!routine.review)
+  assert.equal((await invoke(win,'bar-dive-run',routine.id)).message,'Finished')
+  assert.equal(advance.mock.callCount(),5)
+  assert.deepEqual(requests,[])
+  close(win)
 })
