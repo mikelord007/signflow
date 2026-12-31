@@ -37,8 +37,13 @@ import ApplicationServices
             }
             try find(w.window, toolbar: false, depth: 0)
             guard let e = address, try CFEqual(element(e, "AXWindow"), w.window),
-                  try flag(w.app, "AXFrontmost") == true,
-                  AXUIElementSetAttributeValue(e, "AXFocused" as CFString, kCFBooleanTrue) == .success
+                  try flag(w.app, "AXFrontmost") == true else { throw Refusal.unsafe }
+            if CommandLine.arguments.last == "--verify" {
+                guard try CFEqual(w.focused(), e), try string(e, "AXValue") == "fixture.invalid"
+                else { throw Refusal.unsafe }
+                return
+            }
+            guard AXUIElementSetAttributeValue(e, "AXFocused" as CFString, kCFBooleanTrue) == .success
             else { throw Refusal.unsafe }
             Thread.sleep(forTimeInterval: 0.2)
             guard try CFEqual(w.focused(), e), let value = try string(e,"AXValue"),

@@ -45,8 +45,9 @@ enum FieldPolicy {
 struct TextState {
     let value: String
     let range: NSRange
+    let layoutBreak: Bool
 
-    init(_ value: String, _ range: NSRange, selected: String) throws {
+    init(_ value: String, _ range: NSRange, selected: String, layoutBreak: Bool = false) throws {
         let n = value.utf16.count
         guard n <= 30000, range.location >= 0, range.location <= n,
               range.length >= 0, range.length <= n - range.location,
@@ -57,6 +58,7 @@ struct TextState {
               value[indices].utf16.elementsEqual(selected.utf16) else { throw refuse() }
         self.value = value
         self.range = range
+        self.layoutBreak = layoutBreak
     }
 
     func replacement(_ text: String, multiline: Bool) throws -> String {
@@ -64,7 +66,7 @@ struct TextState {
               text.utf16.allSatisfy({ ($0 >= 32 && $0 != 127 && $0 != 0xfffc) || [9, 10, 13].contains($0) }),
               multiline || text.rangeOfCharacter(from: .newlines) == nil,
               let indices = Range(range, in: value) else { throw refuse() }
-        let result = value.replacingCharacters(in: indices, with: text)
+        let result = layoutBreak ? text : value.replacingCharacters(in: indices, with: text)
         guard result.utf16.count <= 30000 else { throw refuse() }
         return result
     }
@@ -79,6 +81,7 @@ struct Destination<Identity: Equatable> {
         let expected = try state.replacement(text, multiline: multiline)
         let current = try read()
         guard current.identity == identity, current.multiline == multiline, current.state.range == state.range,
+              current.state.layoutBreak == state.layoutBreak,
               current.state.value.utf16.elementsEqual(state.value.utf16) else { throw refuse() }
         try write(text)
         // An unconfirmed edit may have succeeded. Never retry or undo it.
@@ -270,6 +273,7 @@ private struct Binding: Equatable {
     let field: AXUIElement
     let path: [AXUIElement]
     let address: Bool
+    let page: AXUIElement?
     let info: [Data?]
 
     static func == (a: Binding, b: Binding) -> Bool {
@@ -278,7 +282,7 @@ private struct Binding: Equatable {
         a.path.count == b.path.count && zip(a.path, b.path).allSatisfy { CFEqual($0.0, $0.1) }
     }
 
-    init(_ window: Window, selectionOnly: Bool = false) throws {
+    init(_ window: Window, selectionOnly: Bool = false, expectedPage: AXUIElement? = nil) throws {
         let field = try window.focused()
         try checkVisible(field)
         guard let role = try string(field, "AXRole") else { throw refuse() }
@@ -327,7 +331,12 @@ private struct Binding: Equatable {
             let addressLabels = ["address and search bar", "address bar", "search or enter web address",
                                  "smart search field", "location bar", "omnibox"]
             guard hints.contains(where: { addressLabels.contains($0) }) else { throw refuse() }
-            info.append(try documentRoute(window))
+            guard let current = try documentRoot(window, matching: expectedPage) else { throw refuse() }
+            page = current
+            path.append(current)
+            info.append(try route(current))
+        } else {
+            page = nil
         }
         guard (!window.browser || web || toolbar), !search || web else { throw refuse() }
         // Only the positively identified native address bar can bypass
@@ -356,7 +365,34 @@ private struct Binding: Equatable {
     }
 }
 
-private func capture(_ own: pid_t, required: pid_t?) throws -> Destination<Binding> {
+// A plain empty paragraph can expose its single trailing layout break
+// as a newline. No nested links, other text, controls or siblings.
+private func emptyParagraph(_ field: AXUIElement) throws -> Bool {
+    var remaining = 2
+    let nodes = try children(field, budget: &remaining)
+    guard nodes.count == 1, try string(nodes[0], "AXRole") == "AXGroup",
+          try pid(nodes[0]) == pid(field) else { return false }
+    try checkVisible(nodes[0])
+    let leaves = try children(nodes[0], budget: &remaining)
+    #if AX_TRACE
+    FileHandle.standardError.write(Data("AX paragraph leaves=\(leaves.count)\n".utf8))
+    #endif
+    guard leaves.count <= 1 else { return false }
+    for e in nodes + leaves {
+        try checkVisible(e)
+        guard try pid(e) == pid(field),
+              (try string(e, "AXTitle") ?? "").isEmpty,
+              (try string(e, "AXDescription") ?? "").isEmpty,
+              ["", "\n"].contains(try string(e, "AXValue") ?? "") else { return false }
+    }
+    if let leaf = leaves.first {
+        guard let role = try string(leaf,"AXRole"), ["AXStaticText","AXLineBreak"].contains(role),
+              try children(leaf, budget: &remaining).isEmpty else { return false }
+    }
+    return true
+}
+
+private func capture(_ own: pid_t, required: pid_t?, expectedPage: AXUIElement? = nil) throws -> Destination<Binding> {
     let window = try Window(excluding: own, required: required)
     #if AX_TEST || AX_TRACE
     if let element = try? element(window.app, "AXFocusedUIElement") {
@@ -373,14 +409,16 @@ private func capture(_ own: pid_t, required: pid_t?) throws -> Destination<Bindi
         FileHandle.standardError.write(Data(message.utf8))
     }
     #endif
-    let binding = try Binding(window)
+    let binding = try Binding(window, expectedPage: expectedPage)
     let e = binding.field
     var writable = DarwinBoolean(false)
     guard AXUIElementIsAttributeSettable(e, "AXSelectedText" as CFString, &writable) == .success,
           writable.boolValue, let value = try string(e, "AXValue") else { throw refuse() }
     let selected = try string(e, "AXSelectedText") ?? ""
-    let state = try TextState(value, selection(e), selected: selected)
+    let range = try selection(e)
     let multiline = try string(e, "AXRole") == "AXTextArea"
+    let blank = try window.chromium && multiline && value == "\n" && range.length == 0 && emptyParagraph(e)
+    let state = try TextState(value, range, selected: selected, layoutBreak: blank)
     try binding.verifyFocus()
     return Destination(identity: binding, state: state, multiline: multiline)
 }
@@ -411,6 +449,11 @@ private func setter(_ target: Destination<Binding>) throws -> String {
     let diagnostic = "AX browser blank=\(blank) break=\(br) children=\(count) first=\(shape) status=\(result.rawValue)\n"
     FileHandle.standardError.write(Data(diagnostic.utf8))
     #endif
+    if target.state.layoutBreak {
+        guard role == "AXTextArea", result == .success, count == 1, try emptyParagraph(field)
+        else { throw refuse() }
+        return "AXValue"
+    }
     guard (result == .success && count == 0) || result == .attributeUnsupported else { throw refuse() }
     let size = target.state.value.utf16.count
     if binding.address {
@@ -482,7 +525,12 @@ func runTarget(_ own: pid_t, required: pid_t? = nil) throws {
         Thread.sleep(forTimeInterval: 0.025)
     }
     try binding.verifyFocus()
-    try saved.insert(text, read: { try capture(own, required: binding.window.owner) }) { insert in
+    // Omnibox suggestions may add a second web area after writing. Resolve
+    // the original still-visible page by AX identity AND unchanged URL.
+    var written = false
+    try saved.insert(text, read: {
+        try capture(own, required: binding.window.owner, expectedPage: written ? binding.page : nil)
+    }) { insert in
         let e = binding.field
         try binding.verifyFocus()
         guard AXIsProcessTrusted(), try setter(saved) == attributeName,
@@ -493,7 +541,7 @@ func runTarget(_ own: pid_t, required: pid_t? = nil) throws {
             let range = saved.state.range
             // Chromium does not reliably expose maxlength. Never risk
             // clipping an existing suffix with a length-growing splice.
-            guard NSMaxRange(range) == saved.state.value.utf16.count ||
+            guard saved.state.layoutBreak || NSMaxRange(range) == saved.state.value.utf16.count ||
                     insert.utf16.count <= range.length else { throw refuse() }
             payload = try saved.state.replacement(insert, multiline: saved.multiline)
         }
@@ -502,6 +550,7 @@ func runTarget(_ own: pid_t, required: pid_t? = nil) throws {
         FileHandle.standardError.write(Data("\(attributeName) write result=\(status.rawValue)\n".utf8))
         #endif
         guard status == .success else { throw refuse() }
+        written = true
         // Chromium caches accessibility text in a separate renderer.
         // Allow its update to reach the browser before the single readback.
         if binding.window.browser { Thread.sleep(forTimeInterval: 0.12) }
@@ -782,16 +831,17 @@ private func children(_ parent: AXUIElement, budget: inout Int) throws -> [AXUIE
     }
 }
 
-private func documentRoute(_ window: Window) throws -> Data? {
-    var remaining = 500, document: Data?
+private func documentRoot(_ window: Window, matching: AXUIElement? = nil) throws -> AXUIElement? {
+    var remaining = 500, document: AXUIElement?
     func find(_ parent: AXUIElement, depth: Int) throws {
         guard depth <= 30 else { throw refuse() }
         for e in try children(parent, budget: &remaining) {
             guard try pid(e) == window.owner, let role = try string(e, "AXRole") else { continue }
             if role == "AXWebArea" {
-                guard try window.frame.intersects(bounds(e)) else { continue }
+                if let matching = matching, !CFEqual(matching, e) { continue }
+                guard try window.frame.intersects(bounds(e)), try flag(e, "AXHidden") != true else { continue }
                 guard document == nil else { throw refuse() }
-                document = try route(e)
+                document = e
             } else if containers.contains(role) {
                 try find(e, depth: depth + 1)
             }
@@ -800,6 +850,11 @@ private func documentRoute(_ window: Window) throws -> Data? {
     try find(window.window, depth: 0)
     guard !window.browser || document != nil else { throw refuse() }
     return document
+}
+
+private func documentRoute(_ window: Window) throws -> Data? {
+    guard let root = try documentRoot(window) else { return nil }
+    return try route(root)
 }
 
 private struct MaskBox: Codable, Equatable {

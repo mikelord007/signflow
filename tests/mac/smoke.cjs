@@ -215,7 +215,12 @@ app.whenReady().then(async()=>{
       await until('direct insertion at Finish',()=>observed==='READY\nRECOVERED\nINSERTED\n'&&next.isDestroyed())
       expected.push('/desktop/session','/desktop/session/release')
       console.log('PASS packaged Flowbar retained focus, recovered a draft and inserted at Finish in a native Mac text view')
-    }finally{draft.kill()}
+    }finally{
+      // Wait for macOS to finish terminating the active application before
+      // asking the next panel to return focus to a different application.
+      draft.kill()
+      await until('close external fixture',()=>draft.signalCode||draft.exitCode!==null)
+    }
   }else{
     console.log('SKIP packaged native insertion, Accessibility unavailable')
     await quick("document.querySelector('.quickCancel').click()")
@@ -226,8 +231,11 @@ app.whenReady().then(async()=>{
   const typed=await until('typed standby',()=>bars.shift())
   assert(await run(typed,'('+installPeer+')()'))
   await until('typed controls mounted',()=>run(typed,"!!document.querySelector('.quickBar')"))
+  panel.show()
+  panel.focus()
+  await until('editor active',()=>panel.isFocused())
   press('Ctrl+Shift+Alt+Space')
-  await until('typed Flow Dive',()=>typed.isVisible()&&run(typed,"!!document.querySelector('.diveReview textarea')"))
+  await until('typed Flow Dive',()=>typed.isVisible()&&typed.isFocused()&&run(typed,"!!document.querySelector('.diveReview textarea')"))
   await run(typed,`(()=>{
     const box=document.querySelector('.diveReview textarea')
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(box,'Search for ASL')

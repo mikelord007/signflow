@@ -193,10 +193,10 @@ try{
   const url=page.url()
   await page.keyboard.press('Meta+L')
   await delay(300)
+  const focus=join(temp,'Focus')
+  execFileSync('xcrun',['swiftc','-parse-as-library','-D','AX_LIBRARY',
+    'apps/desktop/mac/SignFlowAX.swift','tests/mac/ChromeFocus.swift','-o',focus])
   if(await page.evaluate(()=>document.hasFocus())){
-    const focus=join(temp,'Focus')
-    execFileSync('xcrun',['swiftc','-parse-as-library','-D','AX_LIBRARY',
-      'apps/desktop/mac/SignFlowAX.swift','tests/mac/ChromeFocus.swift','-o',focus])
     const status=spawnSync(focus,[],{timeout:5000,env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)},
       stdio:['ignore','inherit','inherit']})
     assert.ifError(status.error)
@@ -206,6 +206,7 @@ try{
   assert.equal(page.url(),url)
   if(address.code===0){
     assert(address.offered)
+    execFileSync(focus,['--verify'],{timeout:5000,env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)}})
     console.log('PASS Chrome address bar AX edit without navigation')
   }else{
     diagnose()
