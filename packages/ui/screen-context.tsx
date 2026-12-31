@@ -131,6 +131,6 @@ export function ContextReview({bridge,snapshot,text,revision,apply,original,acce
       {original&&<button onClick={()=>{cancel();original()}}>Use original</button>}
     </div>
     <p role="status">{working?'Checking your wording…':message}</p>
-    {choices.map(c=><button key={c.id} onClick={()=>{select([]);edit(c.quote);ask([]);say('Review the selected excerpt or edit the draft.')}}>{c.source} · {c.lock}</button>)}
+    {choices.map(c=><button key={c.id} onClick={()=>{select([]);edit(c.lock);ask([]);say('Review the selected excerpt or edit the draft.')}}>{c.source} · {c.lock}</button>)}
   </div>
 }

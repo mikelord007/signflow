@@ -9,6 +9,7 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -43,10 +44,13 @@ internal sealed class SignFlowSource {
     internal static Rectangle Crop(Rectangle bounds,double[] v){
         if(v.Length!=4 || v.Any(n=>!(n>=0 && n<=1)) || v[0]+v[2]>1 || v[1]+v[3]>1)
             throw new ArgumentException();
-        var r=Rectangle.FromLTRB(bounds.Left+(int)Math.Ceiling(v[0]*bounds.Width),
-            bounds.Top+(int)Math.Ceiling(v[1]*bounds.Height),
-            bounds.Left+(int)Math.Floor((v[0]+v[2])*bounds.Width),
-            bounds.Top+(int)Math.Floor((v[1]+v[3])*bounds.Height));
+        // Percent inputs are decimal. Round inward after adding the
+        // endpoints, without dropping a pixel at a binary rounding boundary.
+        decimal x=(decimal)v[0],y=(decimal)v[1],w=(decimal)v[2],h=(decimal)v[3];
+        var r=Rectangle.FromLTRB(bounds.Left+(int)Math.Ceiling(x*bounds.Width),
+            bounds.Top+(int)Math.Ceiling(y*bounds.Height),
+            bounds.Left+(int)Math.Floor((x+w)*bounds.Width),
+            bounds.Top+(int)Math.Floor((y+h)*bounds.Height));
         if(r.Width<2 || r.Height<2)throw new ArgumentException();
         return r;
     }
@@ -125,7 +129,16 @@ internal sealed class SignFlowSource {
     uint own;
     int visited;
     bool incomplete;
-    string app;
+    string app,document;
+    static string Fingerprint(string value){
+        using(var hash=SHA256.Create())
+            return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(value))).Replace("-","");
+    }
+    static string DocumentId(Element e){
+        var id=e.GetRuntimeId().Cast<int>().ToArray();
+        if(id.Length==0)throw new InvalidOperationException();
+        return Fingerprint(String.Join(".",id));
+    }
     static bool Field(Element e,int role){
         return role==ControlType.Edit.Id || role==ControlType.ComboBox.Id || role==ControlType.Spinner.Id ||
             e.CurrentAriaRole=="textbox" || e.CurrentAriaRole=="searchbox" ||
@@ -219,7 +232,7 @@ internal sealed class SignFlowSource {
     static bool Inside(Rectangle r,Rectangle[] pieces){
         return pieces.Sum(p=>{var v=Rectangle.Intersect(p,r);return (long)v.Width*v.Height;})==(long)r.Width*r.Height;
     }
-    void Read(Window window,Rectangle region,List<Rectangle> covered,bool selection){
+    void Read(Window window,Rectangle region,List<Rectangle> covered,bool selection,string previousDocument){
         var screens=Screen.AllScreens.Select(s=>s.Bounds);
         area=Rectangle.Intersect(region,window.Client);
         if(area.Width<2||area.Height<2||Visible(area,screens,covered).Length==0)return;
@@ -234,8 +247,10 @@ internal sealed class SignFlowSource {
         if(app.Equals("SignFlow",StringComparison.OrdinalIgnoreCase))return;
         blocked.Clear();
         int first=lines.Count;
-        if(selection)Selection(window,root);
-        else {
+        if(selection){
+            document=DocumentId(root);
+            Selection(window,root);
+        }else {
             var content=root;
             if(cls.StartsWith("Chrome_WidgetWin_",StringComparison.Ordinal)){
                 var docs=root.FindAll((UIA.TreeScope)4,client.CreatePropertyCondition(
@@ -250,6 +265,10 @@ internal sealed class SignFlowSource {
                 if(content==null||content.CurrentProcessId!=window.pid||content.CurrentIsPassword!=0)return;
                 area=Rectangle.Intersect(area,Bounds(content));
             }
+            // A different tab can share the same HWND and process. Check
+            // the document runtime ID before reading *any* replacement text.
+            document=DocumentId(content);
+            if(previousDocument!=null && document!=previousDocument)throw new InvalidOperationException();
             var walker=client.RawViewWalker;
             var child=walker.GetFirstChildElement(content);
             if(child==null)return; // No way to identify protected fields.
@@ -333,6 +352,7 @@ internal sealed class SignFlowSource {
             var screen=Screen.AllScreens.Single(s=>Matches(s.Bounds,monitor));
             region=Crop(screen.Bounds,crop);
             identity=screen.Bounds.Left+","+screen.Bounds.Width+","+screen.Bounds.Height;
+            document=Fingerprint(screen.DeviceName+","+screen.Bounds.Top);
         }else{
             var handle=args[5]=="-"?foreground:new IntPtr(Int64.Parse(args[5].Split(',')[0]));
             active=windows.Single(w=>w.hwnd==handle);
@@ -340,11 +360,17 @@ internal sealed class SignFlowSource {
             identity=active.Identity;
             region=Crop(active.Client,crop);
         }
-        if(args[5]!="-" && identity!=args[5])return null;
+        string previousDocument=null;
+        if(args[5]!="-"){
+            if(!args[5].StartsWith(identity+",",StringComparison.Ordinal))return null;
+            previousDocument=args[5].Substring(identity.Length+1);
+            if(display && previousDocument!=document)return null;
+        }
+        var monitorId=document;
         var covered=new List<Rectangle>();
         foreach(var w in windows){
             if(!w.bounds.IntersectsWith(region))continue;
-            if(w==active || display && w.Allowed(own))Read(w,region,covered,selection);
+            if(w==active || display && w.Allowed(own))Read(w,region,covered,selection,display?null:previousDocument);
             if(w==active)break;
             covered.Add(w.bounds);
         }
@@ -374,7 +400,7 @@ internal sealed class SignFlowSource {
             verify();
         }
         if(lines.Count==0 || lines.Count>160 || lines.Sum(l=>l.text.Length+1)>16384)return null;
-        return new JavaScriptSerializer().Serialize(new {identity,app=display?"Display":app,
+        return new JavaScriptSerializer().Serialize(new {identity=identity+","+(display?monitorId:document),app=display?"Display":app,
             method=ocr?"ocr":"uia",lines=selection?lines.ToArray():Ordered(lines)});
     }
     [MTAThread]

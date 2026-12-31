@@ -16,7 +16,7 @@ function displayGeometry(screen,id){
   return {rect:rect.join(','),label:'Display '+(displays.indexOf(display)+1)}
 }
 
-const validId=value=>typeof value==='string'&&/^-?\d{1,20},\d{1,10},\d{1,20}$/.test(value)
+const validId=value=>typeof value==='string'&&/^-?\d{1,20},\d{1,10},\d{1,20},[0-9A-F]{64}$/.test(value)
 function decode(raw,source,previous){
   const {identity,app,method,lines}=JSON.parse(raw)
   if(!validId(identity)||previous&&previous.identity!==identity||

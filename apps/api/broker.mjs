@@ -134,7 +134,9 @@ export function server(env,request=fetch){
             for await(const chunk of req)bytes.push(chunk)
             input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(bytes)))
           }catch{}
-          if(!validContextInput(input)||res.destroyed)return reply(400,{error:'invalid_request'})
+          if(!validContextInput(input)||res.destroyed||
+            [env.SIGNFLOW_ACCESS_CODE,env.SIGNFLOW_JUDGE_CODE].some(code=>code&&
+              (input.text.includes(code)||input.sources.some(s=>s.quote.includes(code)))))return reply(400,{error:'invalid_request'})
           const lease=randomUUID()
           const problem=reserve(pool+'Context',lease)
           if(problem)return reply(429,{error:problem})

@@ -41,4 +41,5 @@ try{
   assert.equal(await page.locator('textarea').inputValue(),'I can do Thursday at 3 PM. Could we meet online?')
   assert.deepEqual(await page.evaluate(()=>[edits,sends]),[1,0])
   console.log('Clean Chrome · one edit and zero submits')
+  await (await import('./windows-source.mjs')).checkSource(page)
 }finally{await browser.close()}

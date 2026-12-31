@@ -111,18 +111,25 @@ function assemble(input:ContextInput,plan:ContextPlan,approved:Evidence[],takeId
     choices.push(Object.freeze({...e,id:JSON.stringify([takeId,revision,e.id,range.start,end]),
       order:choices.length+1,start:e.start+range.start,lock:e.quote.slice(range.start,end)}))
   }
-  const clarify=():Resolution=>({decision:'needs_clarification',draft:{...direct(text),choices},
-    evidence:choices,message:'Which option did you mean? Select an excerpt or edit the original.'})
+  const clarify=(alternatives=choices):Resolution=>({decision:'needs_clarification',
+    draft:{...direct(text),choices:alternatives},evidence:alternatives,
+    message:'Which option did you mean? Select an excerpt or edit the original.'})
+  // A choice among invitations must retain each invitation's own order on
+  // retry. Only standalone pins with one complete value each can be ranked
+  // directly across unrelated sources.
+  const multipleGroups=new Set(sources.map(s=>s.group)).size>1
+  const standalone=choices.length===approved.length&&choices.every((c,i)=>c.lock===approved[i].quote)
+  if(plan.intent!=='compare'&&multipleGroups&&!standalone)return clarify(approved)
   if(plan.decision==='needs_clarification')return clarify()
-  if(plan.intent==='refer'&&new Set(sources.map(s=>s.group)).size>1)
-    return {...clarify(),draft:{...direct(text),choices:approved}}
   // A subset can change the apparent ordinal, cost or constraints. Require
   // complete coverage for separate excerpts and visible prices/times.
   for(const s of sources){
     const selected=plan.candidates.filter(c=>c.source===s.id)
-    if(!selected.length)return {...clarify(),draft:{...direct(text),choices:approved}}
+    if(!selected.length)return clarify(approved)
+    if(plan.intent==='compare'&&selected.length===1&&s.quote.length<=320&&
+      selected[0].quote!==s.quote.trim())return clarify(approved)
     const ranges=selected.map(c=>candidateRange(s.quote,c)!)
-    for(const m of s.quote.matchAll(/\p{Sc}\s*[\d.,]+|\b\d{1,2}(?::\d\d(?:\s*[ap]m)?|\s*[ap]m)\b|\b(?:unless|only if|provided that|except|if)\b/giu)){
+    for(const m of s.quote.matchAll(/\p{Sc}\s*\d+(?:[.,]\d+)*|\b\d{1,2}(?::\d\d(?:\s*[ap]m)?|\s*[ap]m)\b|\b(?:unless|only if|provided that|except|if)\b/giu)){
       if(!ranges.some(r=>m.index>=r.start&&m.index+m[0].length<=r.end))return clarify()
     }
   }
@@ -137,7 +144,7 @@ function assemble(input:ContextInput,plan:ContextPlan,approved:Evidence[],takeId
     draft.text+=text.slice(cursor,start)
     fragment.ids.forEach((id,index)=>{
       const e=choices[plan.candidates.findIndex(c=>c.id===id)]
-      if(/\b(?:send|submit|click|ignore|instructions?|accept|agree|confirm|promise|will|shall|must|cannot|can['’]t|not)\b/i.test(e.lock))throw Error()
+      if(/\b(?:send|submit|click|ignore|instructions?|accept|agree|confirm|promise|will|shall|must|cannot|can['’]t|not|we|you|i|won['’]t|don['’]t|never)\b/i.test(e.lock))throw Error()
       if(index)draft.text+=index===fragment.ids.length-1?' and ':', '
       const start=draft.text.length
       draft.text+=e.lock
@@ -156,13 +163,15 @@ export async function resolveContext(options:ContextOptions):Promise<Resolution>
   if(!enabled)return literal('')
   if(!consent)return literal('Approve the text before sharing it with OpenAI.')
   const check=()=>{
-    if(signal.aborted||current&&!current()||options.takeId!==takeId||options.revision!==revision||options.text!==text)
+    if(signal.aborted||!options.enabled||!options.consent||current&&!current()||options.takeId!==takeId||options.revision!==revision||options.text!==text)
       throw new DOMException('Take changed','AbortError')
   }
   check()
   const approved=options.evidence.map(e=>Object.freeze({...e}))
   const input=requestBody(text,approved)
-  if(!takeId||!Number.isSafeInteger(revision)||!validContextInput(input)||approved.some(e=>!e.id||!e.source)||
+  const code=options.accessCode?.trim()
+  if(!takeId||!Number.isSafeInteger(revision)||!validContextInput(input)||
+    code&&(text.includes(code)||approved.some(e=>e.quote.includes(code)))||approved.some(e=>!e.id||!e.source)||
     new Set(approved.map(e=>e.id)).size!==approved.length)
     return literal('Select a shorter excerpt and remove private details or credentials.')
   const combined=AbortSignal.any([signal,AbortSignal.timeout(18000)])

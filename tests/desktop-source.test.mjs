@@ -6,7 +6,7 @@ const lines=[
   {text:'Friday at 11 AM',x:-1670,y:-50,width:232,height:31},
   {text:'Tuesday at 2 PM',x:-1670,y:15,width:248,height:30}
 ]
-const fixture={identity:'1283,481,51431322323232323',app:'msedge',method:'uia',lines}
+const fixture={identity:'1283,481,51431322323232323,'+'B'.repeat(64),app:'msedge',method:'uia',lines}
 
 test('source capture maps a second display at 150% via native coordinates and rejects stale display IDs',()=>{
   const screen={
@@ -57,7 +57,7 @@ test('bounded helper returns exact lines, sends only geometry and identity on re
   assert.notEqual(changed.id,original.id)
   assert.equal(changed.quote,'Tuesday at 2 PM')
   assert.equal(changed.method,'ocr')
-  assert.equal(await read({...fixture,identity:'1283,482,123'},original),null)
+  assert.equal(await read({...fixture,identity:fixture.identity.replaceAll('B','A')},original),null)
   assert.equal(await read(fixture,original,new Error('access denied')),null)
   assert.equal(await read(fixture,original,null,true),null)
   assert.equal(calls.length,5)

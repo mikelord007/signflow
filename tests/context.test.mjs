@@ -146,6 +146,8 @@ test('off, no consent, unsafe excerpts and credentials never make a text request
   for(const setting of [
     {enabled:false,get evidence(){return []}},{consent:false},{evidence:[]},{evidence:[pin('') ]},
     {evidence:[pin('Bearer private')]},{evidence:[pin('Password: sample')]},
+    {evidence:[pin('data:image/png;base64,example')]},{evidence:[pin('OTP 123456')]},
+    {accessCode:'access-fixture-code',evidence:[pin('The code is access-fixture-code')]},
     {evidence:[pin('a'.repeat(1201))]},{evidence:[pin('a\u202eb')]},{text:'My passcode is private.'}
   ]){
     const result=await run(text,null,{...setting,request})
@@ -218,4 +220,22 @@ test('manual evaluation requires explicit limits outside CI and reports only agg
   assert(result.rows.every(r=>Number.isInteger(r.ms)&&r.ms>=0))
   assert(!JSON.stringify(result).includes('2027-'))
   await assert.rejects(measure(9,async()=>{}))
+})
+
+test('a competing invitation stays intact for a retry, standalone pinned values use approval order',async()=>{
+  const values=['Morning','Evening','Night']
+  const plan=proposal('the second one',1,values)
+  const text='I prefer the second one.'
+  plan.candidates.forEach((c,i)=>{c.source='s'+(i+1)})
+  const result=await run(text,plan,{evidence:values.map(pin)})
+  assert.equal(result.draft.text,'I prefer Evening.')
+  const competing=['Morning or Evening','Night or Dawn']
+  plan.candidates.push({id:'q3',source:'s2',quote:'Dawn',occurrence:0})
+  plan.candidates[1].source='s1'
+  plan.candidates[2].source='s2'
+  plan.decision='needs_clarification'
+  plan.fragments=[]
+  const retry=await run(text,plan,{evidence:competing.map(pin)})
+  assert.equal(retry.decision,'needs_clarification')
+  assert.deepEqual(retry.draft.choices.map(c=>c.lock),competing)
 })

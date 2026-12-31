@@ -3,7 +3,8 @@
 const fields=(v,keys)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&
   Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k))
 const secret=/\b(?:password|passcode|authorization|bearer|secret|api[ _-]?key|access[ _-]?token|verification code|private key|one.time (?:code|password)|sk-[a-z0-9_-]{12,}|s8k_\w+|eyJ[\w-]+\.eyJ[\w-]+)|:\/\/\S+:\S+@|\b(?:\d[ -]?){13,19}\b/i
-const clean=(s,n)=>typeof s==='string'&&s.trim()!==''&&s.length<=n&&!secret.test(s)&&
+const encoded=/data:\s*\w+\/|[A-Za-z0-9+/=_-]{128,}|\b(?:gh[pousr]_|github_pat_|xox[baprs]-|AKIA)[\w-]{12,}|\b(?:otp|pin code|security code)\b/i
+const clean=(s,n)=>typeof s==='string'&&s.trim()!==''&&s.length<=n&&!secret.test(s)&&!encoded.test(s)&&
   !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(s.replace(/[\r\n\t]/g,''))
 export function validContextInput(v){
   let count=0
