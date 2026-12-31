@@ -17,7 +17,8 @@ export function FlowDive({app,pending,close}:{app:Platform,pending:string,close:
     void app.autoSign?.().then(enable).catch(()=>enable(false))
   },[])
   const blocked=pending?'Restart SignFlow to apply your changes.':!app.localLive?
-    'Enable live signing in Settings & privacy to use Flow Dive.':automatic===false?
+    'Enable live signing in Settings & privacy to use Flow Dive.':automatic===false?app.name==='Windows'?
+    'In Settings → Shortcuts, turn on “Start the camera with the shortcut”.':
     'In Settings & privacy, enable “Start live signing with the shortcut” to use Flow Dive.':''
   async function start(){
     if(working||blocked||!automatic)return
@@ -59,11 +60,11 @@ export function FlowDive({app,pending,close}:{app:Platform,pending:string,close:
       <p>“Circle the Close button in this window.”</p>
       <p>“Draw what an engine looks like.”</p>
     </div>}
-    <details>
+    {app.name==='Windows'?<p>Click Pip to start or finish. Press <kbd>Esc</kbd> to cancel.</p>:<details>
       <summary>Using Pip and the Flowbar</summary>
       <p>Click Pip to start a command or finish signing. Drag Pip to move or right-click to hide.</p>
       <p>On the Flowbar, choose <Check aria-label="the check mark"/> to finish or press <kbd>Esc</kbd> to cancel.</p>
-    </details>
+    </details>}
     <small>Sign-Speak receives video. OpenAI receives your request and recent destination through Cloudflare. Your screen stays private.</small>
   </dialog>
 }

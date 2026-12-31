@@ -24,7 +24,7 @@ async function fixture(scale=1){
    const live=!query.has('practice')
    const listen=()=>()=>{}
    const flag=(v=true)=>async value=>v=value??v
-   let scope={scope:'off'}
+   let scope={scope:'off'},shortcut='Double Caps Lock'
    window.edits=[]
    window.fetch=async(url,opt)=>{
      if(url==='app://signflow/api/local/status')return Response.json({remaining:null,expires:Date.now()+60000})
@@ -71,7 +71,7 @@ async function fixture(scale=1){
        sounds:async()=>false,resize:async(w,h)=>{window.size=[w,h]},preview:async()=>true,onCancel:listen,onDestination:listen,
        destination:async()=>'',onRepeat:listen,pending:async()=>true,close(){},editor(){}}
    }else window.platform={name,localLive:live,version:'fixture',liveSetup:async()=>live?'shared':'practice',
-     currentShortcut:async()=>'Double Caps Lock',shortcut:async()=>true,diveStart:async()=>true,diveKey:async()=>true,
+     currentShortcut:async()=>shortcut,shortcut:async value=>{if(value==='Ctrl+Shift+1')return false;shortcut=value;return true},diveStart:async()=>true,diveKey:async()=>true,
      preview:flag(),autoSign:flag(),autoFrame:flag(),diveMascot:flag(),sounds:flag(false),dismissSeconds:async()=>5,
      signingModel:async()=>'iris.5.view',context:async v=>({setting:scope=v||scope,base:'off',pins:[],displays:[]}),
      target:async()=>'',reset(){},onTarget:listen,insert:async t=>{edits.push(t);return true}}
@@ -87,7 +87,7 @@ async function photo(p,file){
  await p.screenshot({path:out+'/'+file+'.png',animations:'disabled'})
 }
 async function fit(p){
- assert(await p.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open],.tourBody,.editor,.cameraActions,.quickDetail')].every(el=>el.scrollWidth<=el.clientWidth+1)),'Overflow at '+p.viewportSize().width)
+ assert(await p.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open],.tourBody,.editor,.cameraActions,.quickDetail,.winTools,.winTabs,.winSettings [role=tabpanel]:not([hidden])')].every(el=>el.scrollWidth<=el.clientWidth+1)),'Overflow at '+p.viewportSize().width)
 }
 try{
  const p=await fixture()
@@ -103,14 +103,80 @@ try{
  await button(p,'Start signing').waitFor()
  assert.equal(await p.locator('dialog[open]').count(),0)
  await photo(p,'editor')
+ if(!before){
+   for(const [width,height] of [[1426,870],[1920,1080],[900,650],[464,748],[348,440]]){
+     await p.setViewportSize({width,height})
+     await fit(p)
+     const editor=await p.locator('.editor').boundingBox()
+     const tools=await p.locator('.winTools').boundingBox()
+     assert.equal((await p.locator('#workspace').boundingBox()).width,width)
+     if(width>=900){
+       assert(tools.x>=editor.x+editor.width-1)
+       assert(await p.evaluate(()=>document.documentElement.scrollHeight<=innerHeight))
+       if(width>=1426)assert((await p.getByLabel('Your draft',{exact:true}).boundingBox()).height>240)
+     }else assert(tools.y>=editor.y+editor.height-1)
+   }
+   await p.setViewportSize({width:1426,height:870})
+   const passage=p.getByRole('textbox',{name:'Context',exact:true})
+   await passage.fill('Ada')
+   await p.getByRole('tab',{name:'Spelling'}).click()
+   assert(!await passage.isVisible())
+   await p.getByRole('tab',{name:'Context'}).click()
+   assert.equal(await passage.inputValue(),'Ada')
+   await passage.fill('')
+   await photo(p,'maximized')
+   await click(p,'Support form')
+   await fit(p)
+   assert((await p.locator('.formAnswers').boundingBox()).x>(await p.locator('.formTarget').boundingBox()).x)
+   await click(p,'Dictation')
+ }
  await click(p,'Settings & privacy')
  await photo(p,'settings')
- if(!before)for(const label of ['Camera','Shortcuts']){
-   await p.locator('.sfJumps').getByRole('button',{name:label,exact:true}).click()
-   await p.keyboard.press('Shift+Tab')
-   await p.waitForFunction(()=>document.activeElement.getBoundingClientRect().top>=document.querySelector('.settingsSheet>.sectionTitle').getBoundingClientRect().bottom)
+ if(!before){
+   const settings=p.getByRole('dialog')
+   const camera=settings.getByRole('tab',{name:'Camera'})
+   const shortcuts=settings.getByRole('tab',{name:'Shortcuts'})
+   await camera.press('ArrowRight')
+   assert(await shortcuts.evaluate(el=>el===document.activeElement))
+   assert.equal(await settings.getByRole('tabpanel').count(),1)
+   assert.equal(await settings.locator('details').count(),0)
+   await photo(p,'shortcuts')
+   await click(p,'Change shortcut')
+   const keys=p.getByLabel('Global shortcut')
+   await p.waitForFunction(()=>document.activeElement.id==='winKeys')
+   await keys.press('Control+Shift+k')
+   assert.equal(await keys.inputValue(),'Ctrl+Shift+K')
+   await keys.press('Escape')
+   await button(p,'Change shortcut').waitFor()
+   assert.equal(await p.evaluate(()=>platform.currentShortcut()),'Double Caps Lock')
+   await click(p,'Change shortcut')
+   await keys.press('Control+Shift+Digit1')
+   assert.equal(await keys.inputValue(),'Ctrl+Shift+1')
+   await click(p,'Save')
+   await settings.getByText('Unavailable. Try another shortcut.').waitFor()
+   assert.equal(await p.evaluate(()=>platform.currentShortcut()),'Double Caps Lock')
+   await keys.press('Control+Shift+k')
+   await click(p,'Save')
+   await settings.getByText('Ctrl+Shift+K',{exact:true}).waitFor()
+   await click(p,'Change shortcut')
+   await click(p,'Restore double Caps Lock')
+   await button(p,'Change shortcut').waitFor()
+   assert.equal(await p.evaluate(()=>platform.currentShortcut()),'Double Caps Lock')
+   await p.emulateMedia({forcedColors:'active'})
+   for(const [width,height] of [[464,748],[348,440],[320,568]]){
+     await p.setViewportSize({width,height})
+     await fit(p)
+     await shortcuts.press('End')
+     await fit(p)
+     await settings.getByRole('tab',{name:'Privacy'}).press('Home')
+     await fit(p)
+     await camera.press('ArrowRight')
+   }
+   await p.emulateMedia({forcedColors:'none'})
+   await p.setViewportSize({width:464,height:748})
+   await camera.click()
+   await p.getByLabel('Editor camera').selectOption('camera-a')
  }
- if(!before)await p.getByLabel('Editor camera').selectOption('camera-a')
  await click(p,'Close settings')
  await p.evaluate(()=>window.deny=true)
  await click(p,'Preview camera')
@@ -140,6 +206,12 @@ try{
  await click(p,'Apply readings')
  const draft=p.getByLabel('Your draft',{exact:true})
  assert.match(await draft.inputValue(),/can’t/)
+ if(!before){
+   await p.setViewportSize({width:1426,height:870})
+   await click(p,'How this worked')
+   await click(p,'Close report')
+   assert.equal(await p.locator('.editor>details').count(),0)
+ }
  await draft.fill('A long editable draft. '.repeat(250))
  for(const [width,height] of [[348,440],[464,748],[1024,760]]){
    await p.setViewportSize({width,height});await fit(p)

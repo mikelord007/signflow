@@ -31,7 +31,7 @@ try{
  await page.goto(pathToFileURL(resolve('dist/desktop/index.html')).href)
  const click=n=>page.getByRole('button',{name:n,exact:true}).click()
  await click('Skip tour')
- await page.locator('.screenOptions summary').first().click()
+ await page.getByRole('tab',{name:'Context',exact:true}).click()
  const scope=page.getByLabel('Shortcut source')
  await scope.selectOption('display')
  await page.locator('.screenOptions select').nth(1).selectOption('33')
@@ -45,7 +45,7 @@ try{
  const raw="I can't do the second one. Can we move it?"
  await draft.fill(raw)
  await page.evaluate(()=>window.delayPins=true)
- await page.getByText('Resolve references in this draft').click()
+ await page.getByRole('tab',{name:'References',exact:true}).click()
  const excerpt=page.getByLabel('Excerpt to share')
  await excerpt.fill('Unrelated\nTuesday at 10 AM or Thursday at 3 PM')
  // The paste must survive late pin metadata.

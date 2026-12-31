@@ -1,3 +1,4 @@
+import {WindowsSettings,WindowsSwitch,WindowsTabs} from './windows-workspace'
 import {CameraChoice} from './sign-status'
 import {FileText,ClipboardList,MousePointer2,BookMarked} from 'lucide-react'
 import {ScreenSettings,ContextReview,type SourceReview} from './screen-context'
@@ -77,7 +78,7 @@ function LiveSetup({app,pending,saved}:{app:Platform}&SetupNotice){
         <button className="link" disabled={working} onClick={()=>{setConfirm(false);setError('')}}>Cancel</button>
       </div>
     </>:<>
-      {status==='shared'&&<p>Live signing is on. SignFlow connects automatically. No sign-in or access code needed.</p>}
+      {status==='shared'&&<p>{app.name==='Windows'?'SignFlow connects automatically.':'Live signing is on. SignFlow connects automatically. No sign-in or access code needed.'}</p>}
       {status==='practice'&&<p>This installation is offline. You can type a draft or practice with sample replies.</p>}
       {(status==='configured'||status==='legacy')&&<p>Live signing uses your existing connection. Canceled sessions can still count toward its usage limit.</p>}
       {disabled&&<>
@@ -140,8 +141,8 @@ function SigningModel({app}:{app:Platform}){
         onChange={e=>void choose(e.target.value)}>
         {signingModels.map(model=><option key={model.id} value={model.id}>{model.name} · {model.benefit}</option>)}
       </select>
-      <p id="modelHint">In tests, View scored best on short messages and Gaze on long clips.
-        Your choice applies to the next session in the editor or signing bar.</p>
+      <p id="modelHint">{app.name==='Windows'?'Applies to your next session in the editor or signing bar.':
+        'In tests, View scored best on short messages and Gaze on long clips. Your choice applies to the next session in the editor or signing bar.'}</p>
     </>}
     <p id="modelStatus" role="status">{error||(!saved?'Loading models…':pending?'Saving…':
       last&&last!==saved?'Last session used '+(previous?.name||'a different model')+'.':'')}</p>
@@ -194,10 +195,69 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
   useEffect(()=>{if(pending)sheet.current?.scrollTo(0,0)},[pending])
   useEffect(()=>{setKeys(current)},[current])
   const [info,notify]=useState('')
+  const windows=app.name==='Windows'
   async function save(value:string){
-    if(!await app.shortcut?.(value)){notify('Unavailable. Try another shortcut.');return}
+    if(!await app.shortcut?.(value)){notify('Unavailable. Try another shortcut.');return false}
     const active=await app.currentShortcut?.()||value
     setKeys(active);update(active);notify('Saved.')
+    return true
+  }
+  const duration=app.dismissSeconds&&<label className="dismissChoice">{windows?'Hide messages after':'Hide idle prompts and errors after'}
+          <select value={dismissSeconds??5} disabled={dismissSeconds===undefined} aria-describedby={windows?undefined:'dismissHint'}
+            onChange={async e=>{
+              try{setDismissSeconds(await app.dismissSeconds!(Number(e.target.value)))}
+              catch{notify('Couldn’t save the auto-hide setting.')}
+            }}>
+            {[0,3,5,10,15,30,60].map(n=><option key={n} value={n}>{n?n+' seconds':'Never'}</option>)}
+          </select>
+        </label>
+  const privacy=<>
+      <section><h3 id="setting4" tabIndex={-1}>Camera &amp; usage</h3>
+        <p>Live signing sends camera video to Sign-Speak for translation and possible training. Ask everyone in view first. Your microphone stays off.</p>
+        {!app.localLive&&enabled&&<p>Live signing can use credits, even if you cancel.</p>}
+        {!windows&&usage&&!pending&&<p>{usage}</p>}
+        {app.localLive&&<button className="link" onClick={async()=>{
+          try{
+            if(app.autoSign)setAuto(await app.autoSign(false))
+            localStorage.removeItem('signflow:camera:1')
+            notify('The shortcut won’t start your camera. The editor will ask before signing again.')
+          }catch{notify('Couldn’t reset camera settings.')}
+        }}>Disable camera shortcuts and ask before signing in the editor</button>}
+      </section>
+      <section><h3>Your data</h3><p>Drafts stay in memory. Your saved spellings and preferences stay on this device.</p>
+        {enabled&&<p>Previews and replay clips stay on this device. Clearing a draft can’t delete video already shared with Sign-Speak.</p>}
+        {enabled&&!app.localLive&&<p>Phone pairing relays text through SignFlow. Viewing a passage in ASL shares the previewed text with Sign-Speak.</p>}
+      </section>
+  </>
+  if(windows){
+    function toggle(label:string,setting:Platform['autoSign'],value:boolean|undefined,update:(value:boolean)=>void){
+      return setting&&<WindowsSwitch label={label} value={value} save={async next=>{
+        try{update(await setting(next));notify('')}
+        catch{notify('Couldn’t save your choice. Try again.')}
+      }}/>
+    }
+    return <dialog ref={sheet} className="settingsSheet winSettings" aria-labelledby="settingsTitle" onClose={close}>
+      <div className="sectionTitle"><h2 id="settingsTitle">Settings &amp; privacy</h2>
+        <IconButton label="Close settings" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
+      <WindowsSettings change={()=>notify('')} current={current} save={app.shortcut?async value=>{
+        try{return await save(value)}
+        catch{notify('Couldn’t save your shortcut. Try again.');return false}
+      }:undefined} camera={<>
+        {app.liveSetup&&<LiveSetup app={app} pending={pending} saved={saved}/>}
+        {usage&&!pending&&<p>{usage}</p>}
+        <section><CameraChoice/></section>
+        {app.signingModel&&!pending&&<SigningModel app={app}/>}
+      </>} automatic={toggle('Start the camera with the shortcut',app.autoSign,automatic,setAuto)}
+      mascot={toggle('Show Pip on the desktop',app.diveMascot,mascot,setMascot)}
+      display={<>
+        {toggle('Show camera preview',app.preview,preview,setPreview)}
+        {toggle('Keep face and hands in frame',app.autoFrame,autoFrame,setAutoFrame)}
+        {toggle('Play Flowbar sounds',app.sounds,sounds,setSounds)}
+        {duration}
+      </>} privacy={privacy}/>
+      {info&&<p className="winNotice" role="status">{info}</p>}
+      <small>SignFlow {app.version}</small>
+    </dialog>
   }
   return <dialog ref={sheet} className="settingsSheet" aria-labelledby="settingsTitle" onClose={close}>
       <div className="sectionTitle"><h2 id="settingsTitle">Settings &amp; privacy</h2>
@@ -261,34 +321,11 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
           <input type="checkbox" disabled={sounds===undefined} checked={!!sounds} onChange={async e=>{
             try{setSounds(await app.sounds!(e.target.checked))}catch{notify('Couldn’t save your sound setting.')}
           }}/>Play sounds for the Flowbar</label>}
-        {app.dismissSeconds&&<label className="dismissChoice">Hide idle prompts and errors after
-          <select value={dismissSeconds??5} disabled={dismissSeconds===undefined} aria-describedby="dismissHint"
-            onChange={async e=>{
-              try{setDismissSeconds(await app.dismissSeconds!(Number(e.target.value)))}
-              catch{notify('Couldn’t save the auto-hide setting.')}
-            }}>
-            {[0,3,5,10,15,30,60].map(n=><option key={n} value={n}>{n?n+' seconds':'Never'}</option>)}
-          </select>
-        </label>}
+        {duration}
         <p id="dismissHint">If you signed without selecting a field, click a text box and press {recoveryShortcut(app.name)} to insert your translation.
           {app.dismissSeconds&&' After the bar hides, you have up to two minutes. Opening SignFlow or using the signing shortcut again clears the hidden translation.'}</p>
         {info&&<p role="status">{info}</p>}</section>}
-      <section><h3 id="setting4" tabIndex={-1}>Camera &amp; usage</h3>
-        <p>Live signing sends camera video to Sign-Speak for translation and possible training. Ask everyone in view first. Your microphone stays off.</p>
-        {!app.localLive&&enabled&&<p>Live signing can use credits, even if you cancel.</p>}
-        {usage&&!pending&&<p>{usage}</p>}
-        {app.localLive&&<button className="link" onClick={async()=>{
-          try{
-            if(app.autoSign)setAuto(await app.autoSign(false))
-            localStorage.removeItem('signflow:camera:1')
-            notify('The shortcut won’t start your camera. The editor will ask before signing again.')
-          }catch{notify('Couldn’t reset camera settings.')}
-        }}>Disable camera shortcuts and ask before signing in the editor</button>}
-      </section>
-      <section><h3>Your data</h3><p>Drafts stay in memory. Your saved spellings and preferences stay on this device.</p>
-        {enabled&&<p>Previews and replay clips stay on this device. Clearing a draft can’t delete video already shared with Sign-Speak.</p>}
-        {enabled&&!app.localLive&&<p>Phone pairing relays text through SignFlow. Viewing a passage in ASL shares the previewed text with Sign-Speak.</p>}
-      </section>
+      {privacy}
       <small>SignFlow {app.version}</small>
     </dialog>
 }
@@ -331,17 +368,18 @@ export function Workspace(){
     warn('');open(true)
   }
   const tourButton=<button className="link tourButton" onClick={launchTour}>{app&&<BookOpen/>}Quick tour</button>
+  const navigation=app&&<div className="tabs"><button aria-pressed={!form} onClick={()=>setForm(false)}><FileText/>Dictation</button>
+        {app.diveStart&&<button className="openDive" aria-haspopup="dialog" onClick={()=>setDive(true)}><MousePointer2/>Flow Dive</button>}
+        <button aria-pressed={form} onClick={()=>setForm(true)}><ClipboardList/>Support form</button></div>
   return <div id="workspace" className={'workspace '+(app?'panel '+app.name.toLowerCase():'demo')}>
-    {app?<><header className="panelHeader"><Brand/><span className="row">{tourButton}<IconButton label="Settings & privacy" onClick={()=>setSettings(true)}><SettingsIcon/></IconButton></span></header>
+    {app?<><header className="panelHeader"><Brand/>{app.name==='Windows'&&navigation}<span className="row">{tourButton}<IconButton label="Settings & privacy" onClick={()=>setSettings(true)}><SettingsIcon/></IconButton></span></header>
       {dive&&<FlowDive app={app} pending={pendingRestart} close={()=>setDive(false)}/>}
       {settings&&<Settings app={app} current={shortcut} update={update} close={()=>setSettings(false)} pending={pendingRestart} saved={setPendingRestart}/>}
       {app.liveSetup&&!tour&&(!enabled||pendingRestart)&&<div className="setupPrompt">
         <span>{pendingRestart?'Restart needed':'Live signing is off'}</span>
         <button className="link" onClick={()=>setSettings(true)}>{pendingRestart?'Review changes':'Live signing settings'}<ArrowRight/></button>
       </div>}
-      <div className="tabs"><button aria-pressed={!form} onClick={()=>setForm(false)}><FileText/>Dictation</button>
-        {app.diveStart&&<button className="openDive" aria-haspopup="dialog" onClick={()=>setDive(true)}><MousePointer2/>Flow Dive</button>}
-        <button aria-pressed={form} onClick={()=>setForm(true)}><ClipboardList/>Support form</button></div></>:
+      {app.name!=='Windows'&&navigation}</>:
     <div className="bar">
       <span className="mode"><span/>{live?'Signing':'Scripted practice'}</span>
       <div className="tabs">
@@ -660,15 +698,16 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
     {name!=='Maya'&&<b>Kai · Another invitation</b>}
     <div className="times">{mailbox[n].map((t,i)=><div key={t} className={spans.some(s=>context.find(c=>c.id===s.id)?.lock===t)?'chosen':''}><span>{i+1}</span>{t}</div>)}</div>
   </div>
-  const lookupTools=((app||live)&&!done&&<details className="textLookup" open={needsReview||undefined} onToggle={e=>{
-        if(!e.currentTarget.open){remount(n=>n+1);return}
+  const windows=app?.name==='Windows'
+  const [referencesOpen,showReferences]=useState(false)
+  function loadSources(){
         if(app?.context)void app.context().then(c=>previewSource({scope:'pins',pins:c.pins})).catch(()=>{})
         else if(live)previewSource(approved?{scope:'window',original:{source:approved.source,quote:approved.body},pins:[]}:
           {scope:'pins',pins:context.map(e=>({source:e.source,quote:e.quote}))})
-      }}>
-        <summary>{app&&<ScanText/>}Resolve references in this draft</summary>
+  }
+  const referenceEditor=
         <ContextReview key={sourceKey} bridge={app} text={text} accessCode={accessCode} snapshot={referencePreview}
-          disabled={!editable} revision={history.revision} pending={looking}
+          disabled={!editable||windows&&!referencesOpen} revision={history.revision} pending={looking}
           original={needsReview?()=>{hold(false);notify('Original kept.')} :undefined} apply={result=>{
             hold(false)
             if(!original)setOriginal(text)
@@ -679,7 +718,33 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
               id:matches[result.evidence.findIndex(e=>e.id===span.id)]!.id}))}:result.draft)
             notify('Review the highlighted details before using the draft.')
           }}/>
-      </details>)
+  const lookupTools=(app||live)&&!done&&<details className="textLookup" open={needsReview||undefined} onToggle={e=>{
+    if(!e.currentTarget.open){remount(n=>n+1);return}
+    loadSources()
+  }}>
+    <summary>{app&&<ScanText/>}Resolve references in this draft</summary>
+    {referenceEditor}
+  </details>
+  const screen=app&&app.context&&<ScreenSettings app={app} clear={()=>{
+          previewSource(undefined);remount(n=>n+1);setContext([]);setManual('');forgetQuestion()
+        }}/>
+  const reading=app&&<>
+          <fieldset disabled={done||writing||held||!!piece||review.blocked||!!proposal||(busy&&!approved)}>
+          {!windows&&<p>Paste a passage to read, search or check spelling.</p>}
+          <textarea rows={3} value={manual} onChange={e=>{setManual(e.target.value);setReference('Pasted text')}} aria-label="Context" placeholder="Paste a message or name"/>
+          {live&&(!windows||manual.trim())&&<AvatarReader text={manual} onReply={signReply}/>}
+          {(!windows||manual.trim()||context.length>0)&&<div className="row">
+          {!busy&&<button disabled={!manual.trim()} onClick={()=>{
+            share(manual);askAbout('');setManual('')
+            setContext([...context.filter(e=>e.id!=='incoming'),pin('incoming',reference,manual)])
+          }}>Use incoming text</button>}
+          <button disabled={busy||!manual.trim()} onClick={()=>{setContext([...context.filter(c=>c.id!=='vocab'),pin('vocab',reference,manual.trim())]);setManual('')}}>Use spelling source</button>
+          <button disabled={busy} onClick={()=>{setManual('');setReference('Pasted text');useContext([]);setEpoch(n=>n+1)}}>{windows?'Clear':'Off'}</button></div>}
+          {context.map(e=><p key={e.id}>{e.id} · {e.source} · {e.lock}</p>)}
+          </fieldset>
+  </>
+  const writingTools=!done&&<WritingTools key={'words-'+epoch+'-'+scope} scope={scope} text={text} sources={context} practice={sample&&!compare}
+        disabled={!editable||!!piece||!!choices.length} change={v=>propose(edited(draft,v))}/>
   return <div className="columns">
     {!app&&<section className="source" aria-label="Practice destination">
       <div className="sectionTitle">
@@ -822,36 +887,41 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
         {app&&!destination&&<small>Target the destination again before inserting.</small>}
       </div>)}
       <div className="actions">
+        {windows&&report.panel(draft,done)}
         {app&&!destination&&!done?<button className="primary" disabled={blockedDraft||held||!text.trim()||!!choices.length||busy||review.blocked||!!piece}
           onClick={copyDraft}><Copy/>Copy draft</button>:<>
         <button className="primary" disabled={!editable||blockedDraft||needsApproval||done||!text.trim()||!!choices.length||!!piece||!!app&&!destination} onClick={insert}>{done?<Check/>:<ArrowDownLeft/>}{done?'Inserted':app?'Insert at cursor':'Insert into '+label}</button>
         <IconButton label="Copy draft" disabled={blockedDraft||held||!text||!!choices.length||busy||review.blocked||!!piece} onClick={copyDraft}><Copy/></IconButton></>}
       </div>
-      {app&&<>
-        {report.panel(draft,done)}
-        {app.context&&<ScreenSettings app={app} clear={()=>{
-          previewSource(undefined);remount(n=>n+1);setContext([]);setManual('');forgetQuestion()
-        }}/>}
-        <details><summary><BookMarked/>Reading and spelling {used?'· '+context.length+' selected':''}</summary>
-          <fieldset disabled={done||writing||held||!!piece||review.blocked||!!proposal||(busy&&!approved)}>
-          <p>Paste a passage to read, search or check spelling.</p>
-          <textarea rows={3} value={manual} onChange={e=>{setManual(e.target.value);setReference('Pasted text')}} aria-label="Context" placeholder="Paste a message or name"/>
-          {live&&<AvatarReader text={manual} onReply={signReply}/>}
-          <div className="row">
-          {!busy&&<button disabled={!manual.trim()} onClick={()=>{
-            share(manual);askAbout('');setManual('')
-            setContext([...context.filter(e=>e.id!=='incoming'),pin('incoming',reference,manual)])
-          }}>Use incoming text</button>}
-          <button disabled={busy||!manual.trim()} onClick={()=>{setContext([...context.filter(c=>c.id!=='vocab'),pin('vocab',reference,manual.trim())]);setManual('')}}>Use spelling source</button>
-          <button disabled={busy} onClick={()=>{setManual('');setReference('Pasted text');useContext([]);setEpoch(n=>n+1)}}>Off</button></div>
-          {context.map(e=><p key={e.id}>{e.id} · {e.source} · {e.lock}</p>)}
-          </fieldset>
-        </details>
-        {lookupTools}
+      {!windows&&<>
+        {app&&<>
+          {report.panel(draft,done)}
+          {screen}
+          <details><summary><BookMarked/>Reading and spelling {used?'· '+context.length+' selected':''}</summary>
+            {reading}
+          </details>
+          {lookupTools}
+        </>}
+        {writingTools}
       </>}
-      {!done&&<WritingTools key={'words-'+epoch+'-'+scope} scope={scope} text={text} sources={context} practice={sample&&!compare}
-        disabled={!editable||!!piece||!!choices.length} change={v=>propose(edited(draft,v))}/>}
     </section>
+    {windows&&<aside className="winTools" aria-label="Draft tools">
+      <h2>Draft tools</h2>
+      <WindowsTabs name="Draft tools" change={index=>{
+        showReferences(index===1)
+        if(index===1)loadSources()
+      }} pages={[
+        {label:'Context',content:<>{screen}<div className="winPassage">
+          <h3><BookMarked/>Reading and spelling {used?'· '+context.length+' selected':''}</h3>
+          {reading}
+        </div></>},
+        ...(done?[]:[
+          {label:'References',content:<div className="textLookup">
+            <h3><ScanText/>Resolve references in this draft</h3>{referenceEditor}
+          </div>},
+          {label:'Spelling',content:writingTools}
+        ])
+      ]}/>
+    </aside>}
   </div>
 }
-

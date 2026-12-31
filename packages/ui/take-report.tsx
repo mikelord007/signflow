@@ -1,3 +1,4 @@
+import {WindowsReport} from './windows-workspace'
 import {useState} from 'react'
 import type {Draft} from '../core/draft'
 
@@ -26,8 +27,7 @@ export function useTakeReport(){
       const script=take.mode==='script',corrected=take.corrections.has(d)
       const steps=[script?'Simulation started':'Capture requested',take.elapsed!==undefined&&'Final received',
         take.stage,corrected&&'Corrected',done&&'Inserted'].filter(Boolean)
-      return <details key={take.start} className="takeReport">
-        <summary>How this worked</summary>
+      const report=
         <dl>
           <dt>Mode</dt><dd>{script?'Scripted practice · No camera or provider used':'Live signing · Input source unverified'}</dd>
           <dt>Stages</dt><dd>{steps.join(' → ')}</dd>
@@ -35,6 +35,10 @@ export function useTakeReport(){
           <dt>Selected context items</dt><dd>{take.count}</dd>
           <dt>Correction applied</dt><dd>{corrected?'Yes':'No'}</dd>
         </dl>
+      if(window.platform?.name==='Windows')return <WindowsReport key={take.start}>{report}</WindowsReport>
+      return <details key={take.start} className="takeReport">
+        <summary>How this worked</summary>
+        {report}
       </details>
     }
   }

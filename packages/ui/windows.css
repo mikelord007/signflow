@@ -1,0 +1,172 @@
+/* Desktop preload supplies .windows. Keep this layout out of the site and other platforms. */
+.sfDesktop .panel.windows {
+  display:flex; flex-direction:column; min-height:100dvh; width:100%; max-width:none;
+  margin:0; border:0; border-radius:0; box-shadow:none;
+}
+.windows .panelHeader {flex-wrap:wrap;row-gap:8px}
+.sfDesktop .windows .panelHeader .tabs {order:3;flex:1 0 100%;margin:0}
+.windows .panelHeader .tabs button {white-space:nowrap}
+.windows .winTabs {
+  display:flex; align-items:stretch; padding:4px; gap:3px;
+  background:#eff0f8; border:1px solid var(--line); border-radius:12px;
+}
+.windows .winTabs button {
+  background:transparent; border:1px solid transparent; flex:1; gap:5px;
+  padding:7px 5px; color:#4c5272; border-radius:8px; font-weight:550; line-height:1.25;
+}
+.windows .winTabs button[aria-selected=true] {
+  background:white; color:#3831a7; border-color:#b2b5dc;
+  box-shadow:0 2px 3px #24245610; font-weight:660;
+}
+.windows .winTabs button:focus-visible {outline-offset:-2px}
+.windows [role=tabpanel][hidden] {display:none}
+.windows .winTools {
+  border-top:1px solid var(--line); background:#fff; min-width:0;
+  padding:20px var(--gutter); overflow-wrap:anywhere;
+}
+.windows .winTools h2,.windows .winReport h2 {
+  font:650 1.05rem/1.4 Inter,sans-serif; letter-spacing:-.025em; margin:0 0 14px;
+}
+.windows .winTools h3,.windows .writing h3 {
+  display:flex; align-items:center; gap:9px; font-size:.94rem; font-weight:620;
+  margin:0 0 10px; line-height:1.4;
+}
+.windows .winTools h3 svg,.windows .writing h3 svg {color:var(--sf-iris)}
+.windows .winTools [role=tabpanel] {padding:22px 0 0}
+.windows .winTools .screenOptions {gap:8px}
+.windows .winTools .screenOptions :is(h3,p,small,label) {margin:0}
+.windows .winTools .screenOptions label {font-size:var(--sf-small);color:var(--muted)}
+.windows .winTools .screenOptions select {color:var(--ink);background:var(--sf-paper);margin:5px 0 0}
+.windows .winTools .screenOptions+.winPassage {border-top:1px solid var(--line);margin-top:20px;padding-top:20px}
+.windows .winTools :is(button,textarea,input) {min-width:0;max-width:100%}
+.windows .winTools :is(.row,form) {flex-wrap:wrap;gap:6px}
+.windows .winTools .row button {white-space:normal;padding:7px 10px}
+.windows .winTools textarea {width:100%;display:block;padding:11px;border:1px solid #888da5;border-radius:10px;resize:vertical}
+.windows .winTools .winPassage textarea {min-height:108px;margin-bottom:8px}
+.windows .winTools textarea::placeholder {color:#626680}
+.windows .editor>.actions {flex-wrap:wrap}
+.windows .editor>.actions .winReport {margin-right:auto}
+.windows .winReport button.link {padding:0 3px;min-height:36px}
+@media(max-width:439px){
+  .windows .editor>.actions .winReport {flex-basis:100%}
+}
+.windows .winReport button svg {width:16px}
+.windows .winReport dialog {
+  width:min(460px,94vw);padding:20px;background:white;color:var(--ink);border:0;border-radius:16px
+}
+.windows .winReport h2 {margin:0}
+.windows .winReport dialog::backdrop {background:#15163477}
+.windows .winReport dt {color:var(--muted)}
+/* A desktop-wide work surface, with independently sized capture and writing areas. */
+@media(min-width:900px){
+  .sfDesktop .panel.windows {--gutter:clamp(22px,2.2vw,44px)}
+  .sfDesktop .windows .panelHeader {
+    display:grid;grid-template-columns:1fr minmax(430px,40%) 1fr;align-items:center;
+    padding-block:0; background:white; border-bottom:1px solid var(--line)
+  }
+  .sfDesktop .windows .panelHeader .tabs {order:0;border:0}
+  .sfDesktop .windows .panelHeader .tabs button {min-height:64px;font-size:.9rem}
+  .windows .panelHeader>.row {justify-self:end}
+  .sfDesktop .panel.windows .columns:not(.supportForm) {
+    display:grid;flex:1;grid-template-columns:minmax(0,1fr) clamp(340px,30vw,480px);
+  }
+  .windows .winTools {border:0;border-left:1px solid var(--line);padding:26px clamp(20px,1.8vw,32px)}
+  .sfDesktop .windows .columns:not(.supportForm)>.editor {padding-block:24px;gap:16px}
+  .windows .columns:not(.supportForm)>.editor>.editbox {
+    flex:1;display:flex;flex-direction:column;gap:8px;padding:20px;
+  }
+  .windows .editbox>:is(textarea,.preview) {flex:1;resize:none;line-height:1.65}
+  .windows .editor .quickHint {min-height:24px}
+  .windows .editor .quickHint>span:first-of-type {flex:initial}
+  .windows .editor>.actions {margin:0;justify-content:flex-end}
+  .windows .editor>.actions .primary {flex:0 1 auto;min-width:155px;padding-inline:24px}
+  .sfDesktop .windows .editor .localCamera:not(:has(.frame:not([hidden]),.cameraConsent,.cameraOptions,.latest)) .cameraState {
+    display:flex;align-items:center;flex-wrap:wrap;gap:10px 18px
+  }
+  .windows .editor .cameraState>.sfStatus {flex:1 1 224px}
+  .sfDesktop .windows .editor .localCamera:not(:has(.frame:not([hidden]),.cameraConsent,.cameraOptions,.latest)) .cameraActions {
+    margin-top:0;flex:1 1 350px
+  }
+  .sfDesktop .windows .editor .capture {padding:20px}
+  .sfDesktop .windows .editor .cameraActions button {padding-inline:13px}
+  .sfDesktop .windows .supportForm>.editor {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);
+    align-items:start;align-content:start;column-gap:var(--gutter);
+  }
+  .windows .supportForm>.editor>* {grid-column:1;min-width:0}
+  .windows .supportForm>.editor>.sectionTitle {grid-column:1/-1}
+  .windows .supportForm>.editor>.formAnswers {grid-column:2;grid-row:2/span 7;align-items:start}
+  .windows .supportForm .transcript {background:#eceeff}
+  .windows .supportForm .answer .row {flex-wrap:wrap}
+}
+@media(min-width:1150px){
+  .windows .supportForm .formAnswers {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(min-width:900px) and (max-width:1099px){
+  .sfDesktop .windows .editor .localCamera:has(.frame:not([hidden])) {display:block}
+  .sfDesktop .windows .editor .localCamera .frame {margin-bottom:12px}
+}
+@media(min-width:900px) and (max-height:680px){
+  .sfDesktop .windows .columns:not(.supportForm)>.editor {padding-block:16px;gap:12px}
+}
+@media(max-width:374px){
+  .windows .winTools .winTabs button {font-size:.75rem;padding-inline:2px}
+}
+/* Separate navigation from the active settings, including on small windows. */
+.sfDesktop .windows .winSettings {
+  width:min(642px,calc(100vw - 24px)); padding:0 24px 16px;
+  max-height:calc(100dvh - 32px); overflow:auto; scroll-padding-top:5rem;
+}
+.sfDesktop .windows .winSettings>.sectionTitle {border-bottom:none;padding:18px 0}
+.windows .winSettings .winTabs button {flex-direction:column;min-height:62px}
+.windows .winSettings .winTabs button svg {width:19px;height:19px}
+.windows .winSettings [role=tabpanel] {padding-top:22px}
+@media(min-height:480px){
+  .sfDesktop .windows .winSettings[open] {display:flex;flex-direction:column;height:570px}
+  .windows .winSettings [role=tabpanel] {flex:1;overflow:auto;padding:22px 4px 5px;margin-inline:-4px}
+  .windows .winSettings>.winTabs,.windows .winSettings>.sectionTitle {flex:none}
+}
+.windows .winSettings [role=tabpanel]>section {padding:16px 0;border-bottom:0}
+.windows .winSettings [role=tabpanel]>section:first-child {padding-top:0}
+.windows .winSettings [role=tabpanel]>section:last-child {padding-bottom:0}
+.windows .winSettings [role=tabpanel]>section+section {border-top:1px solid var(--line)}
+.sfDesktop .windows .winSettings :is(.signingModel,.cameraChoice) {margin:0}
+.sfDesktop .windows .winSettings :is(h3,.cameraChoice) {color:var(--ink);font-size:1rem;font-weight:630}
+.windows .winSettings h3 {margin:0 0 8px}
+.windows .winSettings .liveSetup .link {padding:3px 0}
+.windows .winSettings .winSwitch,.windows .winSettings .winKeyRow,.sfDesktop .windows .winSettings .dismissChoice {
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  margin:0;padding:12px 0;min-height:54px;font-size:var(--sf-body);font-weight:500;
+}
+.windows .winSettings .winSwitch {cursor:pointer;flex-wrap:nowrap}
+.windows .winSettings :is(.winSwitch,.winKeyRow)+:is(.winSwitch,.winKeyRow,.dismissChoice) {border-top:1px solid var(--line)}
+.sfDesktop .windows .winSwitch input {
+  appearance:none;display:block;flex:none;width:40px;height:24px;padding:3px;margin:0;
+  background:#696e85;border:none;border-radius:20px;cursor:pointer;
+}
+.windows .winSwitch input::before {content:"";display:block;width:18px;height:18px;background:white;border-radius:50%}
+.sfDesktop .windows .winSwitch input:checked {background:var(--sf-iris)}
+.windows .winSwitch input:checked::before {transform:translateX(16px)}
+.windows .winSwitch input:disabled {opacity:.6;cursor:default}
+.windows .winSettings kbd {
+  display:inline-block;background:var(--sf-paper);color:var(--ink);font:550 .81rem/1.4 Inter,sans-serif;
+  padding:4px 8px;border:1px solid #c4c7db;border-bottom-width:2px;border-radius:6px
+}
+.windows .winSettings .winKeyEdit input {padding:10px;width:100%;border:1px solid #80859f;border-radius:9px;margin-bottom:10px}
+.windows .winKeyEdit .row {flex-wrap:wrap;gap:6px}
+.windows .winSettings .winNotice {color:var(--ink);font-weight:580}
+.windows .winSettings>small {border-top:1px solid var(--line);padding-top:12px;color:var(--muted)}
+.windows details>summary {list-style:none;color:var(--sf-iris);font-weight:580;cursor:pointer}
+.windows details>summary::before {content:"+";display:inline-block;width:1.4em;text-align:center}
+.windows details[open]>summary::before {content:"−"}
+@media(max-width:555px){
+  .sfDesktop .windows .winSettings {padding-inline:14px}
+  .windows .winSettings .winTabs {flex-wrap:wrap}
+  .windows .winSettings .winTabs button {flex:1 0 28%;min-height:38px;font-size:.78rem}
+  .windows .winSettings .winTabs button svg {display:none}
+}
+@media(forced-colors:active){
+  .windows .winTabs button[aria-selected=true] {outline:2px solid Highlight;outline-offset:-3px}
+  .sfDesktop .windows .winSwitch input {appearance:auto;width:22px;height:22px}
+  .windows .winSwitch input::before {display:none}
+}

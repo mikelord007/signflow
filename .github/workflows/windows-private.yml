@@ -1,7 +1,7 @@
 name: Private Windows checks
 on:
   push:
-    branches: [cloud/signflow-0.5.1, cloud/signflow-ui-redesign]
+    branches: [cloud/signflow-0.5.1, cloud/signflow-ui-redesign, cloud/signflow-windows-workspace]
   # GitHub enables manual dispatch once this workflow is on the default
   # branch. Until then a push can use the repository variable or tracked file.
   workflow_dispatch:
