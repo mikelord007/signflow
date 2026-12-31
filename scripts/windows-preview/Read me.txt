@@ -1,0 +1,27 @@
+SignFlow Windows preview | 0.7.0 | UI 9ab6aae
+
+Extract All before opening either option.
+
+Desktop
+1. Quit SignFlow from its notification area icon so the keyboard shortcuts are free.
+2. Double-click Open SignFlow Preview.cmd in the extracted folder.
+3. Skip the tour if shown. Maximize Dictation. Draft tools should sit on the right.
+   Open Settings & privacy, choose Shortcuts and try Change shortcut.
+
+This unsigned private preview reuses the runtime and helpers in an existing
+Windows SignFlow 0.6.3 or 0.7.0 installation. No developer tools or administrator
+rights are required. Allow about 500 MB for the separate preview copy.
+It starts with fresh preferences. The regular Start menu entry is unchanged.
+The desktop build uses the project's shared signing service. Live signing can
+send camera video and use allowances. Avoid starting a take for a layout-only test.
+
+To return to your regular app, quit the preview from the tray and open SignFlow
+from Start. To remove the preview, quit it and remove only the extracted ZIP
+folder and these two folders, using File Explorer:
+  %LOCALAPPDATA%\SignFlow Preview 9ab6aae
+  %APPDATA%\SignFlow Preview 9ab6aae
+
+Browser
+Open Browser Preview.html in Edge or Chrome. It runs the Windows renderer in
+practice mode. Settings are simulated. No global hotkeys, native insertion,
+desktop overlays or live translation are available in this mode.
