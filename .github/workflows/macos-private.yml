@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: macos-${{ github.ref }}
+  group: macos-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   # Fail quickly on native API regressions before building both Electron archives.
@@ -30,8 +30,30 @@ jobs:
           xcrun swiftc -parse-as-library tests/mac/LocatorTests.swift -o "$RUNNER_TEMP/LocatorTests"
           xcrun swiftc -parse-as-library -D AX_TRACE -D AX_LIBRARY apps/desktop/mac/{SignFlowAX,SignFlowLocate}.swift -o "$RUNNER_TEMP/TraceLocate"
           "$RUNNER_TEMP/LocatorTests" "$RUNNER_TEMP/TraceLocate"
+  browser:
+    if: github.event.repository.private
+    runs-on: macos-15
+    timeout-minutes: 5
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - name: Verify browser edits before packaging
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          mkdir -p dist/mac
+          xcrun swiftc -parse-as-library apps/desktop/mac/SignFlowAX.swift -o dist/mac/SignFlowAX
+          node tests/mac/chrome.mjs
   native:
-    needs: accessibility
+    needs: [accessibility, browser]
     if: github.event.repository.private
     strategy:
       fail-fast: false

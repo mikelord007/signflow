@@ -183,7 +183,14 @@ func metadata(_ e: AXUIElement, field: Bool, appKit: Bool = false) throws -> [Da
     for key in ["AXRole", "AXSubrole", "AXIdentifier", "AXTitle", "AXDescription", "AXHelp",
                 "AXPlaceholderValue", "AXDocument"] {
         let s = try string(e, key, appKitHint: appKit)
-        if let s = s, s.utf16.count > 4096 || FieldPolicy.sensitive(s, field: field) { throw refuse() }
+        if let s = s, s.utf16.count > 4096 || FieldPolicy.sensitive(s, field: field) {
+            #if AX_TRACE
+            let secret = FieldPolicy.sensitive(s)
+            let diagnostic = "AX hint refusal attribute=\(key) sensitive=\(secret) recipientCheck=\(field) tooLong=\(s.utf16.count > 4096)\n"
+            FileHandle.standardError.write(Data(diagnostic.utf8))
+            #endif
+            throw refuse()
+        }
         values.append(s.map { Data($0.utf8) })
     }
     return values
@@ -273,6 +280,7 @@ private struct Binding: Equatable {
 
     init(_ window: Window, selectionOnly: Bool = false) throws {
         let field = try window.focused()
+        try checkVisible(field)
         guard let role = try string(field, "AXRole") else { throw refuse() }
         let document = selectionOnly && (role == "AXWebArea" || role == "AXStaticText")
         let search = role == "AXComboBox" && window.browser
@@ -307,7 +315,9 @@ private struct Binding: Equatable {
                 default: throw refuse()
                 }
             }
-            info += try metadata(node, field: path.isEmpty, appKit: !window.browser && role == "AXTextArea")
+            if !path.isEmpty {
+                info += try metadata(node, field: false, appKit: !window.browser && role == "AXTextArea")
+            }
             path.append(node)
             node = try element(node, "AXParent")
         }
@@ -320,7 +330,10 @@ private struct Binding: Equatable {
             info.append(try documentRoute(window))
         }
         guard (!window.browser || web || toolbar), !search || web else { throw refuse() }
+        // Only the positively identified native address bar can bypass
+        // recipient heuristics. Check its security and payment hints as usual.
         address = toolbar
+        info += try metadata(field, field: !toolbar, appKit: !window.browser && role == "AXTextArea")
         if try attribute(field, "AXTitleUIElement") != nil {
             let label = try element(field, "AXTitleUIElement")
             guard try pid(label) == window.owner, try string(label, "AXRole") == "AXStaticText" else { throw refuse() }
@@ -385,6 +398,19 @@ private func setter(_ target: Destination<Binding>) throws -> String {
           AXUIElementIsAttributeSettable(field, "AXValue" as CFString, &writable) == .success,
           writable.boolValue else { throw refuse() }
     let result = AXUIElementGetAttributeValueCount(field, "AXChildren" as CFString, &count)
+    #if AX_TRACE
+    let state = target.state
+    let blank = state.value.isEmpty
+    let br = state.value == "\n"
+    var shape = "none"
+    if count == 1, let items = try? attribute(field, "AXChildren") as? [AnyObject],
+       let first = items.first, CFGetTypeID(first) == AXUIElementGetTypeID(),
+       let childRole = try? string(first as! AXUIElement, "AXRole") {
+        shape = ["AXGroup","AXStaticText","AXLineBreak","AXParagraph"].contains(childRole) ? childRole : "other"
+    }
+    let diagnostic = "AX browser blank=\(blank) break=\(br) children=\(count) first=\(shape) status=\(result.rawValue)\n"
+    FileHandle.standardError.write(Data(diagnostic.utf8))
+    #endif
     guard (result == .success && count == 0) || result == .attributeUnsupported else { throw refuse() }
     let size = target.state.value.utf16.count
     if binding.address {

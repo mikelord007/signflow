@@ -1,5 +1,6 @@
 // Only an ephemeral GitHub-hosted Mac with no personal browser state.
 import {chromium} from 'playwright'
+import {build} from 'esbuild'
 import {spawn,spawnSync,execFileSync} from 'node:child_process'
 import {once} from 'node:events'
 import {mkdtempSync,rmSync} from 'node:fs'
@@ -50,7 +51,9 @@ try{
     await delay(400)
     if(!address)assert(await field.evaluate(e=>e===document.activeElement))
     const child=spawn(production?helper:trace,[String(process.pid),'--context'],{
-      env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)},timeout:9000,stdio:['pipe','pipe','inherit']})
+      env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)},timeout:9000,stdio:['pipe','pipe','pipe']})
+    let diagnostic=''
+    child.stderr.on('data',chunk=>{if(diagnostic.length<4096)diagnostic+=chunk})
     child.stdin.on('error',()=>{})
     const exit=once(child,'exit')
     let header=''
@@ -73,6 +76,7 @@ try{
     }
     const [code,signal]=await exit
     assert.equal(signal,null)
+    if(code!==0&&!blocked&&!before&&diagnostic)console.log(diagnostic.trim())
     const value=address?null:await field.evaluate(e=>e.value??e.textContent)
     return {code,value,offered:!!header}
   }
@@ -130,6 +134,60 @@ try{
   const growing=await attempt(simple,{select:[0,1],production:true})
   assert(growing.code!==0&&growing.value==='keep suffix')
   console.log('PASS Chrome suffix clipping protected')
+  // Exercise the same real empty ProseMirror paragraph, schema and ARIA
+  // variants as the Windows fixture. DOM text alone is not an edit.
+  const editor=await build({
+    stdin:{resolveDir:process.cwd(),contents:`
+      export {Schema} from 'prosemirror-model'
+      export {EditorState,TextSelection} from 'prosemirror-state'
+      export {EditorView} from 'prosemirror-view'
+    `},
+    bundle:true,write:false,format:'iife',globalName:'PM'
+  })
+  await page.addScriptTag({content:editor.outputFiles[0].text})
+  const composers=[]
+  for(const id of ['prompt-textarea','textbox']){
+    await page.evaluate(id=>{
+      const {Schema,EditorState,TextSelection,EditorView}=PM
+      const schema=new Schema({nodes:{
+        doc:{content:'paragraph+'},
+        paragraph:{content:'text*',parseDOM:[{tag:'p'}],toDOM:()=>['p',{'data-placeholder':'Ask anything'},0]},
+        text:{}
+      }})
+      const doc=schema.node('doc',null,schema.node('paragraph'))
+      const selection=TextSelection.create(doc,1,1)
+      const attributes={id,style:'white-space:pre-wrap'}
+      if(id==='textbox')Object.assign(attributes,{role:'textbox','aria-label':'Message body','aria-multiline':'true'})
+      const form=document.body.appendChild(document.createElement('form'))
+      const counts={changes:0,keys:0,submits:0}
+      form.addEventListener('submit',e=>{counts.submits++;e.preventDefault()})
+      form.addEventListener('keydown',()=>counts.keys++)
+      const view=new EditorView(form,{
+        state:EditorState.create({doc,selection}),attributes,
+        dispatchTransaction(tr){
+          if(tr.docChanged)counts.changes++
+          view.updateState(view.state.apply(tr))
+        }
+      })
+      view.focus()
+      if(!view.dom.querySelector('p > br.ProseMirror-trailingBreak:only-child'))throw Error('Missing blank paragraph')
+      window.probeEditor=()=>({
+        ...counts,model:view.state.doc.textContent,dom:view.dom.textContent,
+        paragraph:view.dom.childElementCount===1&&view.dom.firstElementChild?.tagName==='P'
+      })
+    },id)
+    const result=await attempt(page.locator('#'+id))
+    await delay(300)
+    const observed=await page.evaluate(()=>probeEditor())
+    if(result.code===0){
+      assert.deepEqual(observed,{changes:1,keys:0,submits:0,model:'Hello Mac',dom:'Hello Mac',paragraph:true})
+      composers.push(id)
+      console.log('PASS Chrome ProseMirror EditorState updated in one transaction',id)
+    }else{
+      assert.deepEqual(observed,{changes:0,keys:0,submits:0,model:'',dom:'',paragraph:true})
+      console.log('UNSUPPORTED Chrome ProseMirror refused without editing',id)
+    }
+  }
   // The browser may consume Meta+L or leave it in the page. Send a test
   // edit only when the native helper identifies Chrome's actual address bar.
   const url=page.url()
@@ -153,6 +211,8 @@ try{
     diagnose()
     console.log('UNSUPPORTED Chrome address bar remained on the original page')
   }
+  assert.equal(address.code,0,'Expected an address bar edit without navigation')
+  assert.deepEqual(composers,['prompt-textarea','textbox'],'Expected both empty rich editors to accept one edit')
   assert.deepEqual(writable,["#simple","textarea","div"],"Expected successful edits in the Chrome fixture")
 }finally{
   rmSync(temp,{recursive:true,force:true})
