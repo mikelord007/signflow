@@ -1,1 +1,2 @@
+3bced1dd8349a2b0fb80529a3c8a471e92e74a18fa3a58713f89ab738cfd8123  Build-SignFlow-Windows.zip
 1e2ef7da3527f0d3b70dded30b9110bfcb8b5e04322429dcd5e52f8cdf06f944  SignFlow-Windows-Preview-9ab6aae.zip

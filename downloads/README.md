@@ -10,6 +10,10 @@ The unsigned ZIP is a private testing aid. It passed staging with simulated nati
 
 ## Build the full installer on Windows
 
+[Download the one-click Windows builder](https://github.com/mikelord007/signflow/raw/refs/heads/cloud/signflow-windows-preview/downloads/Build-SignFlow-Windows.zip). Extract it on x64 Windows 10 or 11 and double-click **Build SignFlow.cmd**. It offers to install missing tools with WinGet, fetches the latest Windows branch and opens the verified output folder. [Setup and troubleshooting](https://github.com/mikelord007/signflow/blob/cloud/signflow-windows-workspace/docs/windows-local-build.md).
+
+### Manual build
+
 Use x64 Windows, PowerShell 7, Node.js 24, the Windows 10 or 11 SDK with the .NET Framework tools including Tlbimp.exe, the .NET Framework 4.8 targeting pack and NSIS 3.11 or newer. Put makensis.exe on PATH or set MAKENSIS to its full path.
 
 In a new folder in PowerShell 7, sign into GitHub with repository access, then run
