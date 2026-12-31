@@ -723,7 +723,10 @@ function configureBar(){
     if(item.typed&&expanded)item.prior=promptFocus()
     const restore=item.typed&&!expanded&&item.win.isFocused()&&item.prior
     if(yieldFocus)mascot.hide()
-    if(item.typed&&!expanded&&item.win.isFocused())item.win.blur()
+    // On macOS BrowserWindow.blur() orders the panel out of view. That
+    // sends visibilitychange and cancels the pending command. Keep the
+    // nonactivating panel visible through review while yielding key input.
+    if(!mac&&item.typed&&!expanded&&item.win.isFocused())item.win.blur()
     item.win.setFocusable(expanded)
     if(restore)promptFocus(restore)
     if(yieldFocus)syncMascot()
