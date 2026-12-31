@@ -56,7 +56,7 @@ export function MacAccess({permissions}:{permissions:MacPermissions}){
       <div>
         <strong><Monitor aria-hidden="true"/>Screen Recording</strong>
         <span role="status" aria-label="Screen Recording access">{permissionLabels[status.screen]||'Unknown'}</span>
-        <p>Read a display or recognize text in images with local OCR. You can skip this for signing and typing.</p>
+        <p>Together with Accessibility, this lets SignFlow read a display or recognize text in images on your Mac. You can skip this for signing and typing.</p>
         <button aria-disabled={busy} onClick={()=>!busy&&check('open-screen')}>Open Screen Recording settings</button>
       </div>
       {(!status.accessibility||status.camera==='denied'||status.screen!=='granted')&&<p>In System Settings, choose Privacy &amp; Security, open the permission and turn on SignFlow. Quit and reopen SignFlow if macOS asks.</p>}

@@ -40,6 +40,13 @@ jobs:
           bash scripts/build-mac.sh
       - name: Native cross-process accessibility and edit safety
         run: bash tests/mac/ax-test.sh
+      - name: Native Flow Dive
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          xcrun swiftc -parse-as-library tests/mac/LocatorTests.swift -o "$RUNNER_TEMP/LocatorTests"
+          "$RUNNER_TEMP/LocatorTests"
       - name: Native Vision
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dist/mac/SignFlowVision --self-test

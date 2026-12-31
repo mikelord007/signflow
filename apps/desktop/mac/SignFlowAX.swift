@@ -10,7 +10,9 @@ enum Refusal: Error { case unsafe }
 // Only the test build emits the rejecting guard's source location. Never
 // log field values, labels, window titles or any other AX data.
 private func refuse(_ line: UInt = #line, _ fn: String = #function) -> Refusal {
-    #if AX_TEST
+    #if AX_TRACE
+    FileHandle.standardError.write(Data("AX fixture refusal in \(fn) at line \(line)\n".utf8))
+    #elseif AX_TEST
     if CommandLine.arguments.last == "--fixture-client" {
         FileHandle.standardError.write(Data("AX fixture refusal in \(fn) at line \(line)\n".utf8))
     }
@@ -102,7 +104,7 @@ func attribute(_ e: AXUIElement, _ name: String) throws -> CFTypeRef? {
     case .success: return value
     case .attributeUnsupported, .noValue: return nil
     default:
-        #if AX_TEST
+        #if AX_TEST || AX_TRACE
         FileHandle.standardError.write(Data("AX fixture read \(name) failed with code \(result.rawValue)\n".utf8))
         #endif
         throw refuse()
@@ -111,7 +113,7 @@ func attribute(_ e: AXUIElement, _ name: String) throws -> CFTypeRef? {
 
 func element(_ e: AXUIElement, _ name: String) throws -> AXUIElement {
     guard let raw = try attribute(e, name), CFGetTypeID(raw) == AXUIElementGetTypeID() else {
-        #if AX_TEST
+        #if AX_TEST || AX_TRACE
         FileHandle.standardError.write(Data("AX fixture missing element \(name)\n".utf8))
         #endif
         throw refuse()
@@ -176,6 +178,19 @@ func metadata(_ e: AXUIElement, field: Bool) throws -> [Data?] {
     return values
 }
 
+// Some macOS hosts return AXCannotComplete for AXFocusedApplication on
+// the system-wide element. Launch Services identifies the foreground process.
+// Verify AXFrontmost independently on that application before accessing it.
+private func foreground() throws -> AXUIElement {
+    // Deliver NSWorkspace activation notifications during the stdin wait.
+    CFRunLoopRunInMode(.defaultMode, 0.001, false)
+    guard let current = NSWorkspace.shared.frontmostApplication,
+          current.processIdentifier > 0, !current.isTerminated else { throw refuse() }
+    let app = AXUIElementCreateApplication(current.processIdentifier)
+    guard try flag(app, "AXFrontmost") == true else { throw refuse() }
+    return app
+}
+
 struct Window {
     let app: AXUIElement
     let window: AXUIElement
@@ -187,7 +202,7 @@ struct Window {
 
     init(excluding own: pid_t, required: pid_t? = nil, displayApp: AXUIElement? = nil,
          displayWindow: AXUIElement? = nil) throws {
-        let front = try displayApp ?? element(axSystem, "AXFocusedApplication")
+        let front = try displayApp ?? foreground()
         let id = try pid(front)
         guard id != own, id != getpid(), required == nil || required == id,
               let running = NSRunningApplication(processIdentifier: id),
@@ -294,7 +309,7 @@ private struct Binding: Equatable {
     }
 
     func verifyFocus() throws {
-        guard try CFEqual(element(axSystem, "AXFocusedApplication"), window.app),
+        guard try CFEqual(foreground(), window.app),
               try CFEqual(element(window.app, "AXFocusedWindow"), window.window),
               try CFEqual(window.focused(), field) else { throw refuse() }
     }
@@ -302,15 +317,18 @@ private struct Binding: Equatable {
 
 private func capture(_ own: pid_t, required: pid_t?) throws -> Destination<Binding> {
     let window = try Window(excluding: own, required: required)
-    #if AX_TEST
+    #if AX_TEST || AX_TRACE
     if let element = try? element(window.app, "AXFocusedUIElement") {
         var writable = DarwinBoolean(false)
         let status = AXUIElementIsAttributeSettable(element, "AXSelectedText" as CFString, &writable)
         let focused = (try? flag(element, "AXFocused")) == true
         let enabled = (try? flag(element, "AXEnabled")) == true
         let area = (try? string(element, "AXRole")) == "AXTextArea"
-        let title = (try? string(window.window, "AXTitle")) == "SignFlow offline fixture"
-        let message = "AX test fixture title=\(title) area=\(area) focused=\(focused) enabled=\(enabled) writable=\(writable.boolValue) status=\(status.rawValue)\n"
+        let title = ["SignFlow offline fixture", "Example draft - Google Chrome"].contains((try? string(window.window, "AXTitle")) ?? "")
+        let field = (try? string(element, "AXRole")) == "AXTextField"
+        var value = DarwinBoolean(false)
+        _ = AXUIElementIsAttributeSettable(element, "AXValue" as CFString, &value)
+        let message = "AX fixture title=\(title) area=\(area) field=\(field) focused=\(focused) enabled=\(enabled) writable=\(writable.boolValue) status=\(status.rawValue) valueWritable=\(value.boolValue)\n"
         FileHandle.standardError.write(Data(message.utf8))
     }
     #endif
@@ -335,7 +353,7 @@ private func input(_ binding: Binding, own: pid_t) throws -> String {
         guard ready >= 0 else { throw refuse() }
         if ready == 0 {
             // Only while a shortcut is pending. Never read another field's contents.
-            if try pid(element(axSystem, "AXFocusedApplication")) != own { try binding.verifyFocus() }
+            if try pid(foreground()) != own { try binding.verifyFocus() }
             continue
         }
         let data = FileHandle.standardInput.readData(ofLength: 4096)
@@ -369,16 +387,14 @@ func runTarget(_ own: pid_t, required: pid_t? = nil) throws {
     let deadline = ProcessInfo.processInfo.systemUptime + 0.7
     while true {
         guard ProcessInfo.processInfo.systemUptime <= deadline else { throw refuse() }
-        if let front = try attribute(axSystem, "AXFocusedApplication") {
-            guard CFGetTypeID(front) == AXUIElementGetTypeID() else { throw refuse() }
-            if try pid(front as! AXUIElement) != own {
-                guard CFEqual(front, binding.window.app) else { throw refuse() }
-                if let w = try attribute(binding.window.app, "AXFocusedWindow") {
-                    guard CFEqual(w, binding.window.window) else { throw refuse() }
-                    if let field = try attribute(binding.window.app, "AXFocusedUIElement") {
-                        guard CFEqual(field, binding.field) else { throw refuse() }
-                        if try flag(binding.field, "AXFocused") == true { break }
-                    }
+        let front = try foreground()
+        if try pid(front) != own {
+            guard CFEqual(front, binding.window.app) else { throw refuse() }
+            if let w = try attribute(binding.window.app, "AXFocusedWindow") {
+                guard CFEqual(w, binding.window.window) else { throw refuse() }
+                if let field = try attribute(binding.window.app, "AXFocusedUIElement") {
+                    guard CFEqual(field, binding.field) else { throw refuse() }
+                    if try flag(binding.field, "AXFocused") == true { break }
                 }
             }
         }
@@ -522,7 +538,7 @@ private func source(_ own: pid_t, _ args: [String]) throws -> Data {
     let lines = try args[1] == "selection" ? [selectedLine(window, area)] : staticLines(window, area)
     let final = try Window(excluding: own, required: window.owner)
     let after = try VisibleArea(final, crop: args[3])
-    guard !lines.isEmpty, lines.map({ $0.text }).joined(separator: "\n").utf16.count <= 16384,
+    guard lines.map({ $0.text }).joined(separator: "\n").utf16.count <= 16384,
           CFEqual(window.window, final.window), area.identity == after.identity,
           area.region == after.region, area.covered == after.covered, area.displays == after.displays
     else { throw refuse() }
@@ -530,7 +546,7 @@ private func source(_ own: pid_t, _ args: [String]) throws -> Data {
 }
 
 func prepareAX() throws {
-    guard AXUIElementSetMessagingTimeout(axSystem, 0.25) == .success else { throw refuse() }
+    guard AXUIElementSetMessagingTimeout(axSystem, 0.65) == .success else { throw refuse() }
 }
 
 #if !AX_TEST && !AX_LIBRARY
@@ -543,6 +559,13 @@ func prepareAX() throws {
         guard let first = args.first, let own = pid_t(first), own > 0 else { exit(1) }
         do {
             try prepareAX()
+            #if AX_TRACE
+            let environment = ProcessInfo.processInfo.environment
+            guard environment["RUNNER_ENVIRONMENT"] == "github-hosted",
+                  environment["GITHUB_ACTIONS"] == "true",
+                  let fixture = pid_t(environment["SIGNFLOW_FIXTURE_PID"] ?? ""), fixture > 0 else { exit(1) }
+            try runTarget(own, required: fixture)
+            #else
             if args.count == 1 || (args.count == 2 && args[1] == "--context") {
                 try runTarget(own)
             } else if args.count == 3 && args[1] == "--bounds" {
@@ -553,6 +576,7 @@ func prepareAX() throws {
             } else if args.count == 6 {
                 FileHandle.standardOutput.write(try source(own, args))
             } else { exit(1) }
+            #endif
         } catch { exit(1) }
     }
 }

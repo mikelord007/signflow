@@ -52,7 +52,7 @@ function intersect(rect,crop,window){
 async function source(args,signal,run=execFile,electron=require('electron')){
   const [pid,scope,monitor,crop,method,previous]=args
   const p=electron.systemPreferences
-  if(!p.isTrustedAccessibilityClient(false))return null
+  if(!p.isTrustedAccessibilityClient(false)||signal?.aborted)return null
   const deadline=AbortSignal.timeout(7500)
   const stop=signal?AbortSignal.any([signal,deadline]):deadline
   const call=(name,argv)=>new Promise(resolve=>{
@@ -60,13 +60,20 @@ async function source(args,signal,run=execFile,electron=require('electron')){
       (err,out)=>resolve(err?null:out))
   })
   const display=scope==='display'
+  let anchor=previous
   if(!display&&method==='auto'){
     const result=await call('SignFlowAX',args)
-    if(result||scope==='selection'||stop.aborted)return result
+    if(!result||stop.aborted)return null
+    const snapshot=JSON.parse(result)
+    if(scope==='selection'||snapshot.lines.length)return result
+    // Only retry an eligible but empty source. An AX error, tab change or
+    // permission denial cannot authorize OCR of a newly focused window.
+    if(!snapshot.identity||previous!=='-'&&snapshot.identity!==previous)return null
+    anchor=snapshot.identity
   }
   if(scope==='selection'||p.getMediaAccessStatus('screen')!=='granted')return null
   const geometry=async()=>{
-    const data=JSON.parse(await call('SignFlowAX',display?[pid,'--display',monitor]:[pid,'--bounds',previous]))
+    const data=JSON.parse(await call('SignFlowAX',display?[pid,'--display',monitor]:[pid,'--bounds',anchor]))
     if(!data)return []
     return display?data:[data]
   }
@@ -75,7 +82,7 @@ async function source(args,signal,run=execFile,electron=require('electron')){
   const [x,,width,height]=monitor.split(',')
   const digest=createHash('sha256').update(JSON.stringify([monitor,before.map(w=>w.identity)])).digest('hex').toUpperCase()
   const identity=display?[x,width,height,digest].join(','):before[0].identity
-  if(previous!=='-'&&previous!==identity)return null
+  if(anchor!=='-'&&anchor!==identity)return null
   const lines=[]
   for(const w of before){
     if(!Array.isArray(w.blocked)||!Number.isSafeInteger(w.windowID)||w.windowID<1||stop.aborted)return null
