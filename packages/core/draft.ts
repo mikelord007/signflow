@@ -79,35 +79,10 @@ export function removedLocks(before:Draft,after:Draft){
     after.text.slice(t.start,t.end)===before.text.slice(s.start,s.end)))
 }
 
-const small='zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ')
-const smallNumber=new RegExp('\\b(?:'+small.join('|')+')\\b','gi')
-const counts=(text:string)=>text.replace(smallNumber,m=>String(small.indexOf(m.toLowerCase())))
-const details=/\b(?:not|no|never|will|would|can|could|must|may|should|might|maybe|possibly|only|if|unless|don['’]t|can['’]t)\b/gi
-const connective=new Set('and or by of the to for a an in at on is are as am pm with'.split(' '))
-
-// Bind small, whole-number counts to an immediately adjacent label. Do not
-// infer a distant subject, treat currency as a count, or pair across punctuation.
-function quantities(text:string){
-  const pairs=[]
-  for(const m of text.matchAll(/(?<![\w.$€£:/-])(\d{1,4})[ \t]+([A-Za-z]{2,})\b/g)){
-    const label=m[2].toLowerCase()
-    if(!connective.has(label))pairs.push(m[1]+' '+label)
-  }
-  return pairs
-}
-function tokens(text:string){
-  const normalized=counts(text)
-  return [
-    ...Array.from(normalized.matchAll(details),m=>m[0].toLowerCase()),
-    ...normalized.match(/[$€£]?\d+(?:[.:]\d+)*|\b[A-Z][a-z]*\b/g)??[],
-    ...quantities(normalized)
-  ]
-}
 export function changes(before:string,after:string){
-  const balance=new Map<string,number>()
-  for(const [text,delta] of [[before,1],[after,-1]] as const)
-    for(const token of tokens(text))balance.set(token,(balance.get(token)??0)+delta)
-  return Array.from(balance.keys()).filter(token=>balance.get(token)!==0)
+  const tokens=(s:string)=>s.match(/\b(?:not|no|never|will|would|can|could|must|may|should|might|maybe|possibly|only|if|unless|don['’]t|can['’]t)\b|[$€£]?\d+(?:[.:]\d+)*|\b[A-Z][a-z]*\b/g)??[]
+  const a=tokens(before),b=tokens(after)
+  return [...new Set([...a,...b].filter(t=>a.filter(x=>x===t).length!==b.filter(x=>x===t).length))]
 }
 export class History {
   past:Draft[]=[]

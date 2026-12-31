@@ -2,8 +2,7 @@ import {useTakeReport} from './take-report'
 import {useState,useRef,useEffect} from 'react'
 import {Undo2,Redo2,RotateCcw,ArrowRight,Mail,MessagesSquare,Check,Copy,Link2,Pin,Reply,ArrowDownLeft,ScanText,ChevronDown,Pencil,Hand,Trash2,MousePointer2,Eye,Video,RefreshCw,Monitor,Settings2,Keyboard,X,BookOpen} from 'lucide-react'
 import {compose,direct,History,times,pin,replace,changes,removedLocks,comparison,invitation,correction,type Draft,type Evidence} from '../core/draft'
-import {weekdayConflicts} from '../core/calendar'
-import {SelectionEdit,DateWarning,LockDecision} from './selection'
+import {LockDecision} from './lock-decision'
 import {question,differs,opening,updateText,edited,rebind,type Question,type Origin} from '../core/conversation'
 import {Quote,QuestionChange,WrittenAlternative} from './conversation'
 import {policy} from '../core/find'
@@ -396,7 +395,6 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   const review=useReview()
   const sample=!app&&!live
   const report=useTakeReport()
-  const appendTo=useRef<Draft>()
   const [history]=useState(()=>{const h=new History();if(sample)h.reset(direct(compare?comparison:invitation));return h})
   const [epoch,setEpoch]=useState(0)
   const [,render]=useState(0)
@@ -413,10 +411,6 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   const [done,setDone]=useState(false)
   const [selection,select]=useState<Interval>()
   const [piece,setPiece]=useState<Interval>()
-  const instructionReview=useReview()
-  const [editing,setEditing]=useState<Interval>()
-  const [instruction,setInstruction]=useState('')
-  const [keptDate,keepDate]=useState(-1)
   const [proposal,setProposal]=useState<{revision:number,next:Draft,before:string[],diff?:string[],source?:string}>()
   const [diff,setDiff]=useState<string[]>()
   const [manual,setManual]=useState('')
@@ -468,32 +462,16 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   const [baselines]=useState(()=>new WeakMap<Draft,{text:string,typing:boolean}>())
   const baseline=baselines.get(draft)?.text
   const changed=baseline&&baseline!==text?changes(baseline,text):[]
-  const dates=keptDate===history.revision?[]:weekdayConflicts(text)
-  const blockedDraft=!!proposal||!!editing||dates.length>0
+  const blockedDraft=!!proposal
   const active=!!selection&&selection.revision===history.revision&&selection.a<selection.b
-  const editable=!(busy||writing||review.blocked||piece||held||proposal||editing)
+  const editable=!(busy||writing||review.blocked||piece||held||proposal)
   const canPlace=editable&&!blockedDraft&&!done&&!!text.trim()&&!choices.length&&!piece&&!needsApproval&&!!destination
   const caret=useCaret(app,history.revision,()=>{
     setDestination('');notify('Placement canceled. Your draft is still here. Retarget or copy it.')
   },canPlace||writing)
   const scope=app?app.name==='Chrome'?app.scope?.()||'':destination.split(' - text field')[0]:webScope
-  function closeSelection(){
-    instructionReview.clear()
-    setInstruction('')
-    setEditing(undefined)
-  }
   function receive(s:string){
     report.finish()
-    const prefix=appendTo.current
-    appendTo.current=undefined
-    if(prefix){
-      capture.current=undefined
-      if(history.current!==prefix)return
-      const n=prefix.text.length
-      const joined=replace(prefix,n,n,(n?' ':'')+s)
-      setOriginal(joined.text);setCorrected('');commit(joined);setDone(false)
-      return
-    }
     if(searching){
       capture.current=undefined
       askAbout(s)
@@ -573,7 +551,6 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   }
   function redraw(){
     setProposal(undefined)
-    if(editing)closeSelection()
     select(undefined);inspect('');notify('');setDiff(undefined);setPiece(undefined);setTyping(true)
     render(n=>n+1)
   }
@@ -583,7 +560,6 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
     if(lost.length&&!options.approved){
       const before=lost.map(s=>history.current.text.slice(s.start,s.end))
       setPiece(undefined)
-      if(editing)closeSelection()
       setProposal({revision:history.revision,next,before,diff:options.diff,source:options.source})
       return
     }
@@ -632,12 +608,11 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   useEffect(()=>app?.onTarget?.(aim),[])
   useEffect(()=>app?.onChange?.(()=>{
     review.clear()
-    report.clear();appendTo.current=undefined
+    report.clear()
     const protect=threadBound.current&&!!history.current.text.trim()
     forgetQuestion(protect)
     setBusy(false)
     setProposal(undefined)
-    closeSelection()
     setPiece(undefined)
     setDestination('')
     setContext(items=>items.filter(e=>e.id==='A'||e.id==='B'))
@@ -649,7 +624,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   }),[])
   function clear(){
     review.clear()
-    report.clear();appendTo.current=undefined
+    report.clear()
     forgetQuestion()
     app?.reset()
     setEpoch(n=>n+1)
@@ -773,7 +748,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
           {sample&&!scriptPending&&text===invitation&&!used&&<button className="link" onClick={startScript} disabled={!editable}>
             <Hand/>Start scripted take</button>}
           {scriptPending&&<p role="status">Waiting for the scripted result. Add Maya’s message now.</p>}
-          <button disabled={writing||!!piece||review.blocked||!!proposal||!!editing} onClick={newMessage}><Mail/>New message arrives</button>
+          <button disabled={writing||!!piece||review.blocked||!!proposal} onClick={newMessage}><Mail/>New message arrives</button>
           {scriptPending&&<button className="link" onClick={finishScript}>Finish without update</button>}
         </div>}
         {sample&&used&&!held&&!done&&!arrived&&scene===0&&<button className="link shareCall" disabled={!editable}
@@ -795,7 +770,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
             <kbd>{shortcut||'Set a shortcut'}</kbd>)}
         </div>}
         <details><summary>Context {used?'· '+context.length+' selected':''}</summary>
-          <fieldset disabled={done||writing||held||!!piece||review.blocked||!!proposal||!!editing||(busy&&!approved)}>
+          <fieldset disabled={done||writing||held||!!piece||review.blocked||!!proposal||(busy&&!approved)}>
           <p>{approved?'Share a changed invitation here to compare it.':'Paste a message or reference to use in this draft.'}</p>
           <div className="row">{app.selection&&<button onClick={selected}><ScanText/>Preview selection</button>}
           {app.selection&&typeof navigator.mediaDevices?.getDisplayMedia==='function'&&<Snapshot key={epoch} choose={q=>{setPassage({});setManual(q);setReference('Local reference')}}/>}</div>
@@ -828,15 +803,12 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
       {searching&&incoming&&!held&&!done&&<Find body={incoming} prompt={prompt} ask={askAbout}
         disabled={!editable||!!choices.length} live={live} practice={sample} apply={line=>{includeLine(line);search(false);askAbout('')}}/>}
       {scene===3&&used&&!searching&&!done&&<button className="link" disabled={!editable} onClick={()=>findIn(policy)}>Find another answer</button>}
-      {editing&&<div className="notice" role="status">Edit selection · {live?'Sign or type an editing request.':'Type an editing request.'} You’ll review the change before applying it.</div>}
-      {live&&(!held||busy||review.blocked)&&<CameraPanel inhibit={!!proposal} key={'camera-'+epoch} allowContinuation={!searching&&!editing} recordingCues draftRevision={history.revision} onFinal={report.finish}
-        onCaptureStart={append=>{
-          appendTo.current=append?history.current:undefined
-          capture.current=editing?undefined:context.map(e=>({...e}))
+      {live&&<CameraPanel hide={held&&!busy&&!review.blocked} inhibit={!!proposal||held} key={'camera-'+epoch} allowContinuation={!searching} onFinal={report.finish}
+        onCaptureStart={()=>{
+          capture.current=context.map(e=>({...e}))
           report.begin('live',capture.current?.length??0)
-        }} busy={busy} setBusy={setBusy} help={app?.cameraHelp} replacing={!!piece} review={editing?instructionReview:review} piece={piece} abort={()=>{report.clear();appendTo.current=undefined;capture.current=undefined;setPiece(undefined)}} onText={editing?setInstruction:receive}/>}
-      {editing&&<ReviewPanel review={instructionReview} text={instruction} busy={busy} live={live} practice={false} onChange={setInstruction} onResolved={setInstruction}/>}
-      {!proposal&&!editing&&(!done||review.pending)&&<ReviewPanel review={review} text={text} revision={history.revision} busy={busy||writing||!!piece&&!review.pending||held&&!review.pending}
+        }} busy={busy} setBusy={setBusy} help={app?.cameraHelp} replacing={!!piece} review={review} piece={piece} abort={()=>{report.clear();capture.current=undefined;setPiece(undefined)}} onText={receive}/>}
+      {!proposal&&(!done||review.pending)&&<ReviewPanel review={review} text={text} revision={history.revision} busy={busy||writing||!!piece&&!review.pending||held&&!review.pending}
         live={live} practice={sample&&!compare&&scene!==3} onExample={()=>report.begin('script',context.length,true)} onChange={s=>propose(edited(draft,s))} onResolved={receive}/>}
       {piece&&!review.blocked&&<div className="notice">Replace “{text.slice(piece.a,piece.b)}” with your next take. <button className="link" disabled={busy} onClick={()=>setPiece(undefined)}>Cancel edit</button></div>}
       {app&&!live&&<div className="hint"><p>Type a draft or start with an example.</p>
@@ -870,26 +842,14 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
           value={text} onChange={e=>propose(edited(draft,e.target.value),{typing:true})} onSelect={e=>select({a:e.currentTarget.selectionStart,b:e.currentTarget.selectionEnd,revision:history.revision})}/>}
         <div className="editTools">
           {!!spans.length&&<button className="link" disabled={!editable} onClick={()=>{setTyping(!typing);requestAnimationFrame(()=>box.current?.focus())}}>{typing?<><Eye/>Sources</>:<><Pencil/>Edit</>}</button>}
-          {!searching&&active&&editable&&!done&&!choices.length&&<button className="link" onClick={()=>{
-            instructionReview.clear()
-            setInstruction('')
-            setEditing(selection)
-          }}><Pencil/>Edit selection</button>}
           {(!compare&&!searching&&(sample&&scene!==3||live&&!!text))&&<button className="link" onClick={fix} disabled={!editable||done||!!choices.length||!!piece||!text||!active&&!sample}><RefreshCw/>{active?'Re-sign selection':sample?'Re-sign last sentence':'Re-sign selection'}</button>}
           {app&&!live&&text&&used&&<button className="link" disabled={!editable||done} onClick={()=>{setOriginal(text);commit(compose(text,context))}}>Apply context</button>}
         </div>
       </div>
-      {editing&&<SelectionEdit selected={text.slice(editing.a,editing.b)} instruction={instruction} change={setInstruction}
-        blocked={busy||instructionReview.blocked} cancel={closeSelection} apply={value=>revise(editing,value)}/>}
       {proposal&&<LockDecision before={proposal.before} after={proposal.next.text} keep={()=>setProposal(undefined)}
         apply={()=>{
           if(history.revision===proposal.revision)propose(proposal.next,{diff:proposal.diff,approved:true,source:proposal.source})
           else setProposal(undefined)
-        }}/>}
-      {!!dates.length&&!done&&!proposal&&!editing&&!review.blocked&&!scriptPending&&<DateWarning dates={dates} disabled={!editable}
-        keep={()=>keepDate(history.revision)} edit={date=>{
-          setTyping(true)
-          requestAnimationFrame(()=>{box.current?.focus();box.current?.setSelectionRange(date.start,date.end)})
         }}/>}
       {info&&<div className="notice"><Link2/> {info.source} · {info.quote}</div>}
       {diff&&<div className="notice"><del>{diff[0]}</del> <ins>{diff[1]}</ins></div>}

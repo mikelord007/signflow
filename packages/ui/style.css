@@ -345,13 +345,9 @@ input[type=checkbox]{accent-color:var(--green);height:18px;width:18px}
 .diveSheet [role=alert]{color:#8e3520}
 @media(max-width:360px){.panel .tabs:has(.openDive){margin-inline:10px}.panel .tabs:has(.openDive) button{font-size:12px;padding:9px 2px}}
 
-.selectionEdit,.draftGuard{overflow-wrap:anywhere;min-width:0}
-.selectionEdit{border:1px solid #bfd8ce;background:#f0f6f3;border-radius:12px;padding:14px}
-.selectionEdit p,.draftGuard p{white-space:pre-wrap;margin:8px 0}
-.selectionEdit input,.selectionEdit textarea{width:100%;min-width:0}
-.selectionEdit fieldset{display:grid;gap:8px;min-width:0;grid-template-columns:minmax(0,1fr)}
-.selectionEdit .row,.draftGuard .row{display:flex;flex-wrap:wrap;gap:6px}
-.selectionEdit button{white-space:normal}
+.draftGuard{overflow-wrap:anywhere;min-width:0}
+.draftGuard p{white-space:pre-wrap;margin:8px 0}
+.draftGuard .row{display:flex;flex-wrap:wrap;gap:6px}
 
 .takeReport{border-block:1px solid #dce4e0;padding:12px 0;font-size:.875rem}
 .takeReport summary{cursor:pointer;font-weight:650}

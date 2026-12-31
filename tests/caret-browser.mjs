@@ -166,7 +166,7 @@ export async function exerciseCaret(page,origin,run,click){
   const request='Could you explain why the sky is blue?'
   for(const output of ['Air molecules scatter blue light.', 'I’m unable to help with that request.']){
     await page.evaluate(()=>{
-      composer.innerHTML='<p><br></p>'
+      composer.innerHTML='<br>'
       composer.setAttribute('aria-label','Ask anything')
       composer.className='ProseMirror'
     })

@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url'
 const chrome='C:/Program Files/Google/Chrome/Application/chrome.exe'
 const version=JSON.parse(readFileSync('package.json','utf8')).version
 const url=pathToFileURL(resolve('release/SignFlow-'+version+'-Practice.html')).href
-const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||(existsSync(chrome)?chrome:undefined)})
+const browser=await chromium.launch({headless:true,args:['--mute-audio'],executablePath:process.env.CHROME_PATH||(existsSync(chrome)?chrome:undefined)})
 try{
   const p=await browser.newPage({viewport:{width:1270,height:880},reducedMotion:'reduce'})
   const errors=[]
@@ -24,6 +24,38 @@ try{
   await p.locator('.cta .primary').click()
   await click('Skip tour')
   await p.evaluate(()=>{window.sent=0;document.addEventListener('submit',e=>{e.preventDefault();sent++},true)})
+  // Fresh profile and no network. This path depends only on the practice HTML.
+  await p.evaluate(()=>{
+    window.placements=0
+    const write=HTMLTextAreaElement.prototype.setRangeText
+    HTMLTextAreaElement.prototype.setRangeText=function(...args){
+      placements++
+      return write.apply(this,args)
+    }
+  })
+  assert.equal(await p.getByRole('switch').getAttribute('aria-checked'),'false')
+  assert.match(await draft.inputValue(),/second one/)
+  assert.doesNotMatch(await draft.inputValue(),/Thursday/)
+  await toggle()
+  const agreed='Thursday at 3 PM'
+  await click(agreed)
+  const source=p.getByText('Maya · 2. Thursday at 3 PM',{exact:false})
+  await source.waitFor()
+  await click('New message arrives')
+  await p.locator('.questionChange').waitFor()
+  assert.match(await preview.innerText(),/Thursday at 3 PM/)
+  assert.ok(await btn(insert).isDisabled())
+  await click('Reply to original')
+  await click('Re-sign last sentence')
+  const corrected='Hi Maya, Thursday at 3 PM works for me. Could you send me the meeting link?'
+  assert.equal(await preview.innerText(),corrected)
+  await click(agreed)
+  await source.waitFor()
+  await click('Approve reply')
+  await btn(insert).evaluate(el=>{el.click();el.click()})
+  assert.equal(await field.inputValue(),corrected)
+  assert.deepEqual(await p.evaluate(()=>[placements,sent]),[1,0])
+  await click('Reset')
   const panel=p.locator('.takeReport')
   const metric=name=>panel.locator('dt').filter({hasText:name}).locator('+ dd').innerText()
   for(const original of [true,false]){

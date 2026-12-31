@@ -2,7 +2,6 @@ import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Hand,Check,Copy,EyeOff,X} from 'lucide-react'
 import {Live} from '../media/live'
 import {useQuickSounds} from './quick-sounds'
-import {weekdayConflicts} from '../core/calendar'
 import {MissingDetail} from './detail'
 import {checkOutput,Provisional,restarts,sentences,type Phrase} from '../core/review'
 import {desktopLiveError,signingStatus,type DiveMode,type DivePlan} from './platform'
@@ -175,11 +174,9 @@ export function QuickBar(){
     renderText(value)
   }
   const [details,showDetails]=useState<Phrase[]>([])
-  const [dates,showDates]=useState<ReturnType<typeof weekdayConflicts>>([])
   const [editing,editReading]=useState(false)
   const [backup,remember]=useState('')
   const reviewLock=useRef(false)
-  const acceptedDate=useRef<string>()
   const retry=useRef(false)
   const framing=useRef(true)
   const provisional=useRef<Provisional>()
@@ -260,7 +257,7 @@ export function QuickBar(){
       if(active&&!closed.current)setHotkey(ok?'ready':'unavailable')
     })
     return ()=>{active=false}
-  },[phase,recovery,hasText,details,dates])
+  },[phase,recovery,hasText,details])
 
   // Hide only an ordinary no-destination prompt. A warning, an early
   // final or an unverified write always needs explicit review.
@@ -327,17 +324,6 @@ export function QuickBar(){
   }
   async function insert(value:string,recover=false){
     if(reviewLock.current||mode.current||closed.current||commit.current==='writing'||commit.current==='recovering')return
-    if(current.current==='review'&&value!==acceptedDate.current){
-      const conflicts=weekdayConflicts(value)
-      if(conflicts.length){
-        reviewLock.current=true
-        void bar.pending(false).catch(()=>{})
-        showDates(conflicts)
-        setMessage('')
-        if(recover)setTarget('')
-        return
-      }
-    }
     if(recover){
       if(current.current!=='review')return
       idle.current?.()
@@ -471,12 +457,10 @@ export function QuickBar(){
         // Command sessions have no captured destination. Never execute an
         // interim hypothesis, an automatic timeout or a flagged translation.
         const missing=rows.filter(row=>row.detail)
-        const conflict=weekdayConflicts(value)
-        if(missing.length||conflict.length||retry.current){
+        if(missing.length||retry.current){
           if(mode.current&&!confirmed.current)return failed('Signing ended before you finished. No command ran.')
-          reviewLock.current=!!(missing.length||conflict.length)
+          reviewLock.current=!!(missing.length)
           showDetails(missing)
-          showDates(conflict)
           editReading(false)
           setMessage(notice||(!reviewLock.current?'Review your new take.':''))
           setTarget(label)
@@ -552,17 +536,14 @@ export function QuickBar(){
     setPhase('finishing')
     take.current.stop()
   }
-  function chooseReading(value:string,keepDate=false){
+  function chooseReading(value:string){
     if(retaking.current||!reviewLock.current||!value.trim()||closed.current)return
     if(value!==text)remember(text)
     setText(value)
     showDetails([])
     editReading(false)
-    acceptedDate.current=keepDate?value:undefined
-    const conflicts=keepDate?[]:weekdayConflicts(value)
-    showDates(conflicts)
-    reviewLock.current=!!conflicts.length
-    setMessage(conflicts.length?'':'Check the text before using it.')
+    reviewLock.current=false
+    setMessage('Check the text before using it.')
   }
   const retaking=useRef(false)
   async function signAgain(){
@@ -574,7 +555,6 @@ export function QuickBar(){
     if(!ok)return setMessage('Unable to start a new take. Your translation is still here.')
     setTarget('')
     destination.current=Promise.resolve('')
-    acceptedDate.current=undefined
     started.current=false
     confirmed.current=false
     retry.current=true
@@ -610,20 +590,16 @@ export function QuickBar(){
       </div>}
       {message&&<p role="status">{message}</p>}
       {backup&&phase==='review'&&!reviewLock.current&&!plan&&!planning&&!recovery.checking&&<button onClick={()=>{
-        acceptedDate.current=undefined
-        const conflicts=weekdayConflicts(backup)
-        if(conflicts.length)void bar.pending(false).catch(()=>{})
-        setText(backup);remember('');showDates(conflicts);reviewLock.current=!!conflicts.length
+        setText(backup);remember('')
         setCopied(false)
       }}>Undo</button>}
       {phase==='review'&&reviewLock.current?<div className="quickReading">
         {message&&<p role="status">{message}</p>}
         {details.map(row=><MissingDetail key={row.id} row={row}/>)}
-        {dates.map(d=><p key={d.start}><mark>{d.source}</mark> falls on {d.expected}, not {d.weekday}. Check the date.</p>)}
         {!details.length&&!editing&&<p>{text}</p>}
         {editing?<ReadingEdit initial={text} save={chooseReading} cancel={()=>editReading(false)}/>:<>
           <div className="quickActions">
-            <button className="quickPrimary" onClick={()=>chooseReading(text,!details.length)}>Keep final</button>
+            <button className="quickPrimary" onClick={()=>chooseReading(text)}>Keep final</button>
             {!!details.length&&<button onClick={()=>{
               let offset=0
               const parts=sentences(text)
@@ -668,7 +644,7 @@ export function QuickBar(){
           </button>
         </div>
       </form>:phase==='review'?<>
-        <textarea aria-label="Translation" rows={3} value={text} readOnly={recovery.checking} onChange={e=>{acceptedDate.current=undefined;setText(e.target.value);setCopied(false)}}/>
+        <textarea aria-label="Translation" rows={3} value={text} readOnly={recovery.checking} onChange={e=>{setText(e.target.value);setCopied(false)}}/>
         <p className="quickTarget" role="status">
           {target&&!recovery.checking&&<>Selected field · {target}<br/></>}
           {recovery.checking?'Checking the selected text box…':!hasText?'Enter text to insert.':
