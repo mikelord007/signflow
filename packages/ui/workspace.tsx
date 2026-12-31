@@ -227,7 +227,7 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
         }}>Disable camera shortcuts and ask before signing in the editor</button>}
       </section>
       <section><h3>Your data</h3><p>Drafts stay in memory. Your saved spellings and preferences stay on this device.</p>
-        {windows&&<p>Some Windows apps need paste to insert text. SignFlow temporarily uses the clipboard and tries to restore it. Some formats may be lost.</p>}
+        {windows&&<p>With context off, dictation sends Ctrl+V wherever the cursor is, including password boxes and terminals. SignFlow tries to restore your clipboard. Some formats may be lost.</p>}
         {enabled&&<p>Previews and replay clips stay on this device. Clearing a draft can’t delete video already shared with Sign-Speak.</p>}
         {enabled&&!app.localLive&&<p>Phone pairing relays text through SignFlow. Viewing a passage in ASL shares the previewed text with Sign-Speak.</p>}
       </section>

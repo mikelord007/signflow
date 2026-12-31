@@ -31,7 +31,7 @@ Canceling also plays the lower tick. To mute all three cues, clear **Play sounds
 - While signing, repeat the shortcut or choose **✓** once to stop recording and accept the translation. With context off, an ordinary manual finish inserts the final wording even if it differs from the preview. Edit any mistakes in the destination. An automatic timeout, incomplete take, re-sign or context request can still require review.
 - Choose **×** or press **Escape** to cancel before insertion. Repeating the shortcut while still loading also cancels. Repeating while the take is finishing does nothing. Cancellation cannot undo an edit that already started.
 - Right-click the bar and choose **Open editor** to stop quick signing and use the editor. The compact controls respond to the pointer without taking keyboard focus from the current field. Review and Copy can take focus.
-- If you finished without a field, leave the translation open. Click the intended text box and press **Alt+Shift+Z**. SignFlow checks the new field and attempts a single insertion. Use **Copy text** if the shortcut is taken or the field can’t be verified. Closing the bar manually discards the pending text. An offline installation can use the editor. Connected Windows builds need no login or access code.
+- If the draft stays open, click the intended text box and press **Alt+Shift+Z** to try a single insertion. Check for existing text first. Use **Copy text** if the shortcut is taken. A window that ignores Ctrl+V can leave the field unchanged without showing a recovery prompt. Closing the bar manually discards the pending text. An offline installation can use the editor. Connected Windows builds need no login or access code.
 
 ### Custom shortcuts in the Windows 0.7.0 editor
 
@@ -48,9 +48,7 @@ Choosing a custom dictation shortcut replaces both default triggers. Restore dou
 
 ### Returning to a chat tab
 
-With context off, you can switch tabs while the bar is green. Click the composer again and place the caret or select the text to replace. Finish with the shortcut or ✓. The app checks that destination again before making one edit. Moving to another field after Finish can prevent insertion.
-
-An empty ProseMirror editor can expose its placeholder as text to Windows. The helper checks the paragraph, line break, writable state and selection before inserting. If it cannot verify a destination, the bar says “SignFlow couldn’t confirm a text box.” The translation stays available for explicit recovery or Copy. Rich documents with multiple paragraphs, embedded content or missing selection information may still need Copy.
+With context off, you can switch tabs while the bar is green. Click the composer again and place the caret or select the text to replace. Finish with the shortcut or ✓. Keep the same window and caret active until the text appears. Switching fields or tabs in that window during translation can redirect the paste.
 
 ### Camera preview
 
@@ -64,18 +62,14 @@ After you copy the draft and the missing-field prompt hides, click a text box an
 
 ## Where insertion works
 
-| Destination | Requirements and limits |
-| --- | --- |
-| Windows Edit and Unicode Rich Edit | Supported editable controls with readable text, selection and field identity. Caret insertion and selection replacement use a single native edit. |
-| Edge, Chrome and Comet address bars | Windows must expose the native Chromium address field inside its location toolbar, including the exact value and selection. SignFlow inserts a single line without pressing Enter. The browser may show search suggestions. For an empty native address bar with a visible search hint, SignFlow checks the writable value, field structure and a single caret at the beginning. |
-| ChatGPT-style editors in Chromium and Electron | A single editable paragraph with a verified selection, or a verified empty paragraph with one line break. SignFlow checks the same focused field and sends a single batch of Unicode text. It never sends Enter or Tab. Multiline translations, embedded objects and editors that hide the caret may require Copy. Older Electron builds may accept only an empty paragraph. |
-| Plain web, WPF and XAML fields | Direct edits require a writable value and exact text range. SignFlow can use paste for longer inserts before existing text. Search comboboxes and browser address bars have additional checks. |
-| Other accessible text boxes and rich editors | With context off, SignFlow can use Ctrl+V when Windows exposes a stable, writable field with readable text. Some editors with multiple paragraphs qualify. If an edit control hides the caret, the app pastes at its current selection. |
-| Unsupported destinations | Use **Copy text** if an app hides the field or its contents, blocks automated input or cannot confirm the edit. SignFlow refuses recognized sensitive and recipient fields. Labels can be incomplete. Never use the shortcut for secrets. |
+With context off, Windows quick dictation sends **Ctrl+V** once to the window active when you finish signing. The app uses the current caret or selection when it receives the paste. Try this in a custom web editor, a browser search box or a desktop app. There is no list of supported applications. The field can be invisible to Windows accessibility tools.
 
-With context off, double-tapping Caps Lock again or clicking ✓ captures the currently focused destination. SignFlow checks the application, field, contents and available selection again before writing. Keep the caret there until the edit finishes. An observed change after Finish invalidates the capture. A missing destination at Finish never falls back to the opening field.
+- Click where you want the text, then finish with ✓ or the shortcut. Switching to another app while the translation finishes can cancel the paste.
+- SignFlow does not check whether the field accepts text or verify what appeared. A read-only box can ignore the shortcut. Elevated windows may block simulated input. SignFlow never retries or presses Enter. Check the result before repeating a take.
+- **Choose the destination carefully.** Password and recipient fields can accept pasted text. Terminals can execute pasted commands and other apps may assign a different action to Ctrl+V.
+- SignFlow temporarily places the translation on the clipboard and tries to restore common formats up to 32 MB total unless you copied something new. Large or app-specific formats can be lost. Clipboard managers may see the translation.
 
-SignFlow chooses one method before it writes. It can edit a field directly, type Unicode text or temporarily put the translation on the clipboard and press Ctrl+V. It tries to restore common formats up to 32 MB in total unless you copied something new. Large or app-specific formats can be lost. Clipboard managers may see the translation. SignFlow never presses Enter to submit a draft or retries a write automatically. Apps can reformat, reject or delay an edit. If confirmation fails, **check the field before pressing Alt+Shift+Z or choosing Copy text** to avoid duplicates.
+With [screen context](windows-context.md) on, review and field verification still apply. Nova uses its own computer controls.
 
 ## Install or roll back the earlier 0.6.3 private build
 
@@ -100,7 +94,7 @@ The private Windows workflow verifies all three runtime architectures and the po
 
 The form checks exercise the Windows helper against Chrome, Edge and Electron. Fixtures include subject, website, phone, search, collapsed autocomplete search, chat, comment and ordinary text fields alongside separate ProseMirror editors with and without a textbox role. They check edits, surrounding content and the absence of submission. Windows Forms checks cover single and multiline text boxes and RichTextBox replacement and Undo. These are local fixtures, so the checks do not claim support for every site or application.
 
-A separate private Windows job installs a hash-pinned Comet build on an isolated runner. It clicks a URL, clears the field and opens a new tab. The new-tab test uses the staged shell, both shortcut callbacks, a synthetic camera, local WebRTC and a mock translation. All three cases check the exact inserted text and absence of navigation. A new stable download requires reviewing the new WinGet digest and updating the version and SHA-256 in `tests/windows-comet.ps1`. This job runs separately from packaging.
+A separate private Windows job installs a hash-pinned Comet build on an isolated runner. It tests one Ctrl+V apiece in a nested editable combobox and a read-only field on a synthetic page, then clicks a URL, clears the field and opens a new tab. The new-tab test uses the staged shell, both shortcut callbacks, a synthetic camera, local WebRTC and a mock translation. All three cases check the exact inserted text and absence of navigation. A new stable download requires reviewing the new WinGet digest and updating the version and SHA-256 in `tests/windows-comet.ps1`. This job runs separately from packaging.
 
 The tab-return checks use local ProseMirror pages in Chrome, Edge and Comet on isolated Windows machines. They use the Windows Caps Lock listener and key events, switch to a second tab, verify its foreground window and click back in the composer. They cover an empty placeholder, an editor recreated during the tab switch, a new caret and a selected word. They verify the resulting editor model, caret and surrounding text, an unchanged second tab and no submission. Recognition uses a local WebRTC peer. These tests use no signed-in ChatGPT account.
 
@@ -118,5 +112,5 @@ Use an ordinary text document and a real **unsent** email draft with harmless sa
 
 - At a caret, double-tap Caps Lock. Check the lock state is unchanged and the field keeps focus. Expect the roughly 160 × 40 bar, plus the rounded camera preview, above that display’s taskbar. Confirm camera startup without another click. Wait for **Sign now**, sign a short phrase, double-tap Caps Lock again and check for one insertion and camera shutdown.
 - Select a phrase in the document. Repeat with Ctrl+Shift+Space. Check that only the selection changes. In the email body, expect a single edit if supported or an explicit Copy path. Verify the draft stays unsent.
-- Cancel with × or Escape. Verify immediate camera shutdown and no late text. Switch fields during another take, then finish. Only the final field should change. Switch away from a draft and back before finishing and verify the new caret position. If you move again during translation, check for a safe review instead of an unintended edit.
-- Finish without a field, click an empty Notepad document and press **Alt+Shift+Z**. Check for one insertion and no further camera use.
+- Cancel with × or Escape. Verify immediate camera shutdown and no late text. Switch fields during another take, then finish. Only the final field should change. Switch away from a draft and back before finishing and verify the new caret position. Switch to a different app during translation and check that it receives nothing.
+- In a custom browser composer, compare pasting a sample manually with finishing a signed phrase. Check for one insertion, no submission and restoration of a short clipboard string. Try a read-only field and check that it stays unchanged.

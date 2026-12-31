@@ -242,6 +242,7 @@ export function QuickBar(){
   const visible=capturing&&preview
   const hint=capturing&&hiddenNote
   const nova=!!dive&&bar.name!=='macOS'
+  const plainPaste=!contextual&&!dive&&bar.name!=='macOS'
   const height=(visible?170:hint?86:44)+(nova?32:0)
   useLayoutEffect(()=>{
     const node=root.current
@@ -481,7 +482,8 @@ export function QuickBar(){
     commit.current='failed'
     setRecovery({checking:false})
     setTarget('')
-    setMessage('SignFlow couldn’t verify the insertion. Check the field first to avoid inserting twice.')
+    setMessage(plainPaste?'Paste may have failed. Check the field first to avoid inserting twice.':
+      'SignFlow couldn’t verify the insertion. Check the field first to avoid inserting twice.')
     setText(value)
     setPhase('review')
   }
@@ -888,11 +890,11 @@ export function QuickBar(){
           </div>
         </>}
         {!blocked&&<p className="quickTarget" role="status">
-          {target&&!recovery.checking&&<>Selected field · {target}<br/></>}
-          {recovery.checking?'Checking the selected text box…':!hasText?'Enter text to insert.':
+          {target&&!recovery.checking&&<>{plainPaste?'Destination':'Selected field'} · {target}<br/></>}
+          {recovery.checking?(plainPaste?'Pasting…':'Checking the selected text box…'):!hasText?'Enter text to insert.':
             contextual&&target?'Check the recipient before inserting.':hotkey==='unavailable'?recoverKeys+' is unavailable. Choose Copy text and paste it yourself.':
             hotkey==='loading'?'Preparing shortcut…':<>
-              {!target&&commit.current!=='failed'&&'SignFlow couldn’t confirm a text box. '}
+              {!target&&commit.current!=='failed'&&(plainPaste?'No active window for paste. ':'SignFlow couldn’t confirm a text box. ')}
               Click a text box, then press <b className="recoveryKeys">{recoverKeys}</b> to insert your text.
             </>}
         </p>}

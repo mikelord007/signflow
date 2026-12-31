@@ -284,7 +284,7 @@ async function exercise(page,app){
     }
   }
   if(app==='msedge'){
-    // Real staged shell + UIA helper, mocked local WebRTC peer. Move focus
+    // Real staged shell + Ctrl+V helper, mocked local WebRTC peer. Move focus
     // after capture starts, while the original native helper is watching it.
     const away=await page.context().newPage()
     await away.route('**/*',r=>r.abort())
@@ -300,6 +300,7 @@ async function exercise(page,app){
       await page.bringToFront()
       await prepare(original,'selection')
       const before=await snapshot()
+      const beforePastes=await page.evaluate(()=>window.pastes)
       let expected
       await runBar({button,move:async()=>{
         await away.bringToFront()
@@ -316,7 +317,9 @@ async function exercise(page,app){
       const pos=prefix.length+1
       const model=prefix+(button?'':'Maya!')
       const actual=await snapshot()
-      assert([1,text.length].includes(actual.edits),'Expected exactly one insertion')
+      assert.equal(await page.evaluate(()=>window.pastes),beforePastes+1)
+      // ProseMirror can apply the paste without a DOM input event.
+      assert(actual.edits<=1,'Unexpected extra edits')
       assert(actual.keys-expected.keys<=text.length,'Unexpected extra keys')
       expected.keys=actual.keys
       expected.edits=actual.edits

@@ -1102,7 +1102,7 @@ try{
   await button('Copy text').waitFor()
   await page.getByText('Alt + Shift + Z',{exact:true}).waitFor()
   assert.equal(await page.locator('.quickTarget').innerText(),
-    'SignFlow couldn’t confirm a text box. Click a text box, then press Alt + Shift + Z to insert your text.')
+    'No active window for paste. Click a text box, then press Alt + Shift + Z to insert your text.')
   assert.equal(await button('Insert text').count(),0)
   assert.deepEqual((await calls()).insert,[])
   assert.deepEqual((await calls()).copy,[])
@@ -1141,7 +1141,7 @@ try{
   await final()
   await page.getByText('Alt + Shift + Z',{exact:true}).waitFor()
   await page.evaluate(()=>window.retarget())
-  await page.getByText('Checking the selected text box…').waitFor()
+  await page.getByText('Pasting…').waitFor()
   await click('Cancel')
   await page.evaluate(()=>window.allowRecover())
   assert.equal((await calls()).close,1)
@@ -1183,7 +1183,7 @@ try{
       await click('Insert text')
       assert.deepEqual((await calls()).fields,[second])
     }else{
-      assert.match(prompt,/couldn’t confirm a text box/)
+      assert.match(prompt,/No active window for paste/)
       assert.doesNotMatch(prompt,/you forgot/i)
       assert.equal(await button('Insert text').count(),0)
       await click('Cancel')

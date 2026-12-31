@@ -43,6 +43,7 @@ class CometProbe {
         if(win.CurrentProcessId!=pid || !Process.GetProcessById(pid).ProcessName.Equals("comet",StringComparison.OrdinalIgnoreCase))
             return 2;
         if(mode!="new-tab" && mode!="verify" && !win.CurrentName.Contains("SignFlow Omnibox Fixture"))return 3;
+        if(mode=="window")return 0;
         var edits=win.FindAll((TreeScope)4,u.CreatePropertyCondition(30003,50004));
         for(int i=0;i<edits.Length;i++){
             var e=edits.GetElement(i);

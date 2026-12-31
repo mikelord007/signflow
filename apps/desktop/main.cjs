@@ -206,7 +206,7 @@ function pending(item,enabled) {
     if (bar!==item||item.hotkey!==trigger||item.canceled||inserting||quitting) return
     disarm(item)
     reset()
-    item.recovery={snapshot:captureTarget(),used:false}
+    item.recovery={snapshot:captureTarget(item.strict?'retarget':'dictation'),used:false}
     if (item.dismissed) {
       clearTimeout(item.timeout)
       item.dismissed=false
@@ -774,7 +774,7 @@ async function destination(item,action) {
       }else{
         reset()
         item.field=undefined
-        if(!item.dive)item.target=captureTarget()
+        if(!item.dive)item.target=captureTarget('dictation')
       }
     }
   }else if(action!==undefined||item.finishRequested)return ''
@@ -1010,15 +1010,17 @@ function pickTarget() {
   watchEscape()
   // Hiding our focused editor can expose a different application's field.
   // That field was never the destination of the user's shortcut.
-  openBar(panel.isFocused()?undefined:captureTarget(context.active()))
+  openBar(panel.isFocused()?undefined:captureTarget(context.active()?'context':'dictation'))
 }
 
-function captureTarget(strict=false) {
-  // The helper alone holds the snapshot. Never send the field value to Electron.
+function captureTarget(mode) {
+  // Ordinary Windows dictation needs only a foreground window. Context
+  // retargeting keeps its existing field snapshot without collecting context.
+  const flags=mode==='context'?['--context']:mode==='dictation'&&!mac?['--paste']:[]
   let helper
   try {
     if(mac&&!mac.trusted())return
-    helper = spawn(mac?mac.helper('SignFlowAX'):path.join(__dirname, 'SignFlowTarget.exe'), [String(process.pid),...(strict?['--context']:[])], {
+    helper = spawn(mac?mac.helper('SignFlowAX'):path.join(__dirname, 'SignFlowTarget.exe'), [String(process.pid),...flags], {
       windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore']
     })
   } catch { return }
@@ -1054,8 +1056,7 @@ async function insert(text,owner=panel,recovery=false) {
   clearTimeout(rec.timer)
   const target = rec.process
   // Minimize to let Windows restore the previous foreground window. Hiding
-  // an always-on-top panel can leave no foreground window at all. The helper
-  // still requires the same app, field, value and selection before writing.
+  // an always-on-top panel can leave no foreground window at all.
   if (!inPlace) {
     if(mac)app.hide()
     else owner.minimize()

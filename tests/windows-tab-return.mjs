@@ -1,5 +1,5 @@
 // Use a disposable hosted browser, local ProseMirror and the staged desktop
-// shell. No browser account, network recognition, user profile or clipboard.
+// shell. No browser account, network recognition, or user profile. Paste uses the disposable runner clipboard.
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {basename,resolve} from 'node:path'
@@ -58,7 +58,7 @@ try{
     window.reset=empty=>{
       const p=schema.node('paragraph',null,empty?null:schema.text('Hello Maya!'))
       view.updateState(EditorState.create({doc:schema.node('doc',null,p)}))
-      window.counts={edits:0,submits:0,enter:0,caps:0,otherKeys:0,sendClicks:0}
+      window.counts={pastes:0,edits:0,submits:0,enter:0,caps:0,otherKeys:0,sendClicks:0}
     }
     document.addEventListener('submit',e=>{e.preventDefault();counts.submits++})
     document.addEventListener('keydown',e=>{
@@ -70,6 +70,8 @@ try{
     document.addEventListener('beforeinput',e=>{
       if(['insertLineBreak','insertParagraph'].includes(e.inputType))counts.enter++
     })
+    // ProseMirror may consume the paste itself without a DOM input event.
+    document.addEventListener('paste',()=>counts.pastes++,true)
     document.addEventListener('input',()=>counts.edits++)
   })
   const away=await ctx.newPage()
@@ -146,10 +148,10 @@ try{
       const pos=finish.caret+text.length
       await wait(250)
       const actual=await snapshot()
-      assert([1,text.length].includes(actual.edits),'Unexpected edit count')
+      assert(actual.edits<=1,'Unexpected edit count')
       assert(actual.otherKeys<=text.length,'Unexpected extra keys')
       assert.deepEqual(actual,{focused:true,placeholder:'none',inside:true,collapsed:true,dom:expected,model:expected,caret:pos,end:pos,
-        edits:actual.edits,caps:4,otherKeys:actual.otherKeys,enter:0,submits:0,sendClicks:0})
+        pastes:1,edits:actual.edits,caps:4,otherKeys:actual.otherKeys,enter:0,submits:0,sendClicks:0})
       assert(await away.evaluate(()=>changes===0&&document.querySelector('input').value==='Untouched'))
       console.log(label+' inserted once in the clicked editor, caret and suffix intact, no Enter or submit.')
     }catch(error){

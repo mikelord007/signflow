@@ -206,7 +206,7 @@ app.whenReady().then(async()=>{
       stage='initial browser destination'
       const initial=await wc.executeJavaScript('window.quickBar.destination()')
       if(edge||caps){
-        if(edge)assert(/^msedge - text field - replace 4 characters$/i.test(initial),stage)
+        if(!contextual)assert.equal(initial,'Active window',stage)
         if(contextual){
           assert(initial,'Opening field not found')
           await wc.executeJavaScript("fixture.reading='I can do the second one. Could we meet online?'")
@@ -265,10 +265,10 @@ app.whenReady().then(async()=>{
           assert.equal(resolutions,1);assert.equal(external,0)
           return finish(0,mode+' · double Caps, approved excerpt, scripted model, re-sign, Undo and Insert')
         }
-        assert(!await wc.executeJavaScript('window.quickBar.destination()'),'Opening target did not expire')
+        // A tab switch inside the same window does not invalidate a window-only snapshot.
         assert(await wc.executeJavaScript("fixture.tracks[0].readyState==='live'&&fixture.starts===1"))
       }else{
-        assert(/^comet - address bar/i.test(initial),stage)
+        assert.equal(initial,'Active window',stage)
         await wait(2300)
       }
       stage=edge||caps?mode:'repeat shortcut to finish in Comet'

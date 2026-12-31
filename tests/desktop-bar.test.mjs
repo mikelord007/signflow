@@ -55,6 +55,7 @@ function fixture(t,proxy,initial) {
     }},
     globalShortcut:{register(key,fn){if(keys.has(key))return false;keys.set(key,fn);return true},unregister:key=>keys.delete(key)},
     screen:{
+      getAllDisplays:()=>[],
       getPrimaryDisplay:()=>({workArea:{x:0,y:0,width:1280,height:800}}),
       getCursorScreenPoint:()=>({x:0,y:0}),
       getDisplayNearestPoint:()=>({workArea:{x:0,y:0,width:1920,height:1040}}),
@@ -65,9 +66,9 @@ function fixture(t,proxy,initial) {
       }
     }
   }
-  t.mock.method(children,'spawn',()=>{
+  t.mock.method(children,'spawn',(file,args)=>{
     const child=Object.assign(new EventEmitter(),{
-      stdin:new PassThrough(),stdout:new PassThrough(),
+      args,stdin:new PassThrough(),stdout:new PassThrough(),
       kill(){this.killed=true}
     })
     helpers.push(child)
@@ -98,6 +99,38 @@ function fixture(t,proxy,initial) {
     .permission(win.webContents,'media',done,{isMainFrame:true,mediaTypes}))
   return {open,close,invoke,pickTarget,panel,keys,events,windows,helpers,preference,permit,sessions,profile,syncTypedShortcut,screenService}
 }
+
+test('Windows dictation pastes without a field snapshot, while screen context still requests one',async t=>{
+  const {pickTarget,windows,helpers,invoke,close,panel}=fixture(t)
+  for(const context of [false,true]){
+    if(context)await invoke(panel,'context',{once:true,scope:'pins'})
+    pickTarget()
+    const win=windows.at(-1),opening=helpers.at(-1)
+    assert.deepEqual(opening.args,[String(process.pid),context?'--context':'--paste'])
+    const initial=context?label:'Active window'
+    opening.stdout.write(initial+'\n')
+    const ready=invoke(win,'bar-ready')
+    win.emit('ready-to-show')
+    await ready
+    const target=invoke(win,'bar-destination','finish')
+    const helper=helpers.at(-1)
+    if(context)assert.equal(helper,opening)
+    else{
+      assert(opening.killed)
+      assert.deepEqual(helper.args,[String(process.pid),'--paste'])
+      helper.stdout.write('Active window\n')
+    }
+    assert.equal(await target,initial)
+    if(!context){
+      const write=invoke(win,'bar-insert','signed text')
+      assert.equal(helper.stdin.read().toString(),Buffer.from('signed text').toString('base64')+'\n')
+      helper.emit('exit',0)
+      assert(await write)
+      assert.equal(await invoke(win,'bar-insert','duplicate'),false)
+    }
+    close(win)
+  }
+})
 
 test('shortcut waits for first paint, keeps 150% display caret focus, commits once',async t=>{
   const {open,close,invoke,panel,keys,events,permit,pickTarget,helpers}=fixture(t)
@@ -307,6 +340,7 @@ test('missing field at Finish never falls back or retries, and an explicit recov
   assert.equal(helpers.length,2)
   keys.get(destinationKey)()
   const recovery=helpers[2]
+  assert.deepEqual(recovery.args,[String(process.pid),'--paste'])
   assert.equal(await invoke(win,'bar-destination','finish'),'')
   const write=invoke(win,'bar-recover','edited')
   recovery.stdout.write('Fresh\n')

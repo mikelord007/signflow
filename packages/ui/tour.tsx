@@ -88,7 +88,7 @@ function InsertExample({shortcut,done,complete}:{shortcut:string,done:boolean,co
         <button className="primary" disabled={done} onClick={complete}>{done?<><Check/>Inserted once</>:'Insert sample'}</button>}
     </div>
     <p className="tourTip">{app?
-      <>When connected, the shortcut starts your camera immediately unless you turn it off in <b>Settings &amp; privacy</b>. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Cancel with × or Escape. If you signed without a field, click one after translation and press <kbd>{recover}</kbd>.</>:
+      <>When connected, the shortcut starts your camera immediately unless you turn it off in <b>Settings &amp; privacy</b>. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Cancel with × or Escape. If a draft stays open, click a text box and press <kbd>{recover}</kbd>.</>:
       'To write in your own apps, use SignFlow for Windows.'}</p>
   </div>
 }

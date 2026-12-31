@@ -7,6 +7,7 @@ import {basename} from 'node:path'
 import {createInterface} from 'node:readline'
 import {setTimeout as wait} from 'node:timers/promises'
 import {chromium} from 'playwright'
+import {pasteControls} from './paste-controls.mjs'
 import {runBar} from './comet-bar.mjs'
 
 assert(process.platform==='win32' && process.env.GITHUB_ACTIONS==='true' &&
@@ -16,8 +17,8 @@ assert.equal(basename(executablePath),'comet.exe')
 assert.equal(basename(probe),'CometProbe.exe')
 assert.equal(basename(helper),'SignFlowTarget.exe')
 
-async function insert(selected){
-  const child=spawn(helper,[String(process.pid)],{windowsHide:true,stdio:['pipe','pipe','inherit']})
+async function insert(selected,shortcut=false){
+  const child=spawn(helper,[String(process.pid),...(shortcut?['--paste']:[])],{windowsHide:true,stdio:['pipe','pipe','inherit']})
   const closed=once(child,'close')
   child.stdin.on('error',error=>{if(error.code!=='EPIPE')throw error})
   const lines=createInterface({input:child.stdout})
@@ -25,15 +26,16 @@ async function insert(selected){
   try {
     const label=await Promise.race([once(lines,'line').then(([s])=>s),closed.then(()=>null)])
     clearTimeout(deadline)
-    assert(label,'Comet address bar capture failed')
-    assert.match(label.split('\t')[0],selected?/^comet - address bar - replace [1-9]\d* characters$/i:/^comet - address bar$/i)
+    assert(label,'Comet capture failed')
+    if(shortcut)assert.equal(label,'Active window')
+    else assert.match(label.split('\t')[0],selected?/^comet - address bar - replace [1-9]\d* characters$/i:/^comet - address bar$/i)
     // Exercise the background focus guard for the duration of a short take.
     await wait(2300)
     assert.equal(child.exitCode,null,'Comet target expired before insertion')
     deadline=setTimeout(()=>child.kill(),3500)
     child.stdin.end(Buffer.from('signflow example').toString('base64')+'\n')
     const [code]=await closed
-    assert.equal(code,0,'Helper did not confirm the Comet insertion')
+    assert.equal(code,0,'Comet helper failed')
   }finally{
     clearTimeout(deadline)
     lines.close()
@@ -60,6 +62,11 @@ try {
   await original.goto(url)
   await original.bringToFront()
   await wait(400)
+  await pasteControls(original,async()=>{
+    fixture('window')
+    await insert(false,true)
+  })
+  console.log('One Ctrl+V each for the nested editor and read-only field.')
   let page=original
   for(const mode of ['url','clear','new-tab']){
     console.log('Checking Comet address bar ('+mode+')')

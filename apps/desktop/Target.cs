@@ -1,4 +1,4 @@
-// One process per shortcut, one possible insertion. Choose a direct edit or one guarded paste before writing.
+// One process per destination, one possible insertion. --paste never queries the focused control.
 using System;
 using System.Diagnostics;
 using System.Globalization;
@@ -49,7 +49,7 @@ internal sealed class Target {
     string title, value, name, automationId, labelName, labelId, placement;
     int[] identity, document;
     string help, className, framework, controlClass, placeholder;
-    bool address, unicode, search, paste;
+    bool address, unicode, search, paste, windowOnly;
     UIA.IUIAutomationTextPattern pasteText;
     static UIA.IUIAutomation client;
     UIA.IUIAutomationValuePattern setter; // Only for verified plain UIA edits.
@@ -561,6 +561,8 @@ internal sealed class Target {
             GetWindowThreadProcessId(active,out current);
             return current==ownPid ? Restore.Waiting : Restore.Changed;
         }
+        if (windowOnly) return GetWindowThreadProcessId(active,out current)!=0 && current==pid
+            ? Restore.Ready : Restore.Changed;
         IntPtr child=Focus(window,out current);
         if (current!=pid) return Restore.Changed;
         if (child==IntPtr.Zero || (child==window && field!=window)) return Restore.Waiting;
@@ -661,12 +663,18 @@ internal sealed class Target {
             Thread.Sleep(15);
         }
         Func<bool> ready=()=>ModifiersUp() && GetAsyncKeyState(0x56)>=0 &&
-            Unchanged(Read(ownPid)) && StillFocused(ownPid);
+            (windowOnly || Unchanged(Read(ownPid))) && StillFocused(ownPid);
         if(!ready())return false;
         var batch=new[]{Key(0x11,false),Key(0x56,false),Key(0x56,true),Key(0x11,true)};
+        string clipboardText=Regex.Replace(text,@"\r\n?|\n","\r\n");
+        Func<bool> send=()=>SendInput((uint)batch.Length,batch,InputSize)==batch.Length;
+        if(windowOnly){
+            // SendInput queues keystrokes. Give the app time to read the clipboard
+            // before restoring it. No readback or retry, even if it ignores paste.
+            return Paste.Once(clipboardText,ready,send,()=>{Thread.Sleep(500);return true;});
+        }
         string normalized=Regex.Replace(text,@"\r\n?|\n",value.Contains("\r\n") ? "\r\n" : value.Contains("\r") ? "\r" : "\n");
-        return Paste.Once(Regex.Replace(text,@"\r\n?|\n","\r\n"),ready,
-            ()=>SendInput((uint)batch.Length,batch,InputSize)==batch.Length,()=>{
+        return Paste.Once(clipboardText,ready,send,()=>{
                 clock.Restart();
                 do {
                     Thread.Sleep(35);
@@ -680,7 +688,7 @@ internal sealed class Target {
     bool Insert(uint ownPid, string text) {
         var clock=Stopwatch.StartNew();
         if (!WaitForFocus(()=>FocusState(ownPid),()=>clock.ElapsedMilliseconds,Thread.Sleep)) return false;
-        if (paste) return InsertPaste(ownPid,text);
+        if (windowOnly || paste) return InsertPaste(ownPid,text);
         if (unicode) return InsertUnicode(ownPid,text);
         var current=Read(ownPid);
         if (!Unchanged(current)) return false;
@@ -720,7 +728,7 @@ internal sealed class Target {
 
     bool StillFocused(uint ownPid) {
         if (FocusState(ownPid)!=Restore.Ready) return false;
-        if (!paste && !unicode && setter==null) return true;
+        if (windowOnly || (!paste && !unicode && setter==null)) return true;
         var focused=client.GetFocusedElement();
         return focused.CurrentProcessId==pid && focused.CurrentHasKeyboardFocus!=0 &&
             identity.SequenceEqual(focused.GetRuntimeId().Cast<int>());
@@ -738,11 +746,19 @@ internal sealed class Target {
         try {
             uint ownPid;
             contextMode=args.Length==2 && args[1]=="--context";
-            if ((!contextMode && args.Length!=1) || !UInt32.TryParse(args[0],out ownPid)) return 1;
-            Target t=Read(ownPid,true);
-            if (t==null || !t.StillFocused(ownPid)) return 1;
-            string app=Regex.Replace(Process.GetProcessById((int)t.pid).ProcessName,@"[^\w .-]","");
-            Console.WriteLine(app+(t.address?" - address bar":" - text field")+(t.end>t.start?" - replace "+(t.end-t.start)+" characters":"")+t.placement);
+            bool shortcut=args.Length==2 && args[1]=="--paste";
+            if ((!contextMode && !shortcut && args.Length!=1) || !UInt32.TryParse(args[0],out ownPid)) return 1;
+            Target t;
+            if (shortcut) {
+                t=new Target {windowOnly=true,window=GetForegroundWindow()};
+                if (t.window==IntPtr.Zero || GetWindowThreadProcessId(t.window,out t.pid)==0 || t.pid==ownPid) return 1;
+                Console.WriteLine("Active window");
+            } else {
+                t=Read(ownPid,true);
+                if (t==null || !t.StillFocused(ownPid)) return 1;
+                string app=Regex.Replace(Process.GetProcessById((int)t.pid).ProcessName,@"[^\w .-]","");
+                Console.WriteLine(app+(t.address?" - address bar":" - text field")+(t.end>t.start?" - replace "+(t.end-t.start)+" characters":"")+t.placement);
+            }
             var input=Task.Factory.StartNew(()=>Console.ReadLine());
             while (!input.Wait(100)) {
                 if (!PreserveFocus(t.FocusState(ownPid),()=>t.StillFocused(ownPid))) return 1;
