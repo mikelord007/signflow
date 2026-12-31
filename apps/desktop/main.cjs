@@ -407,70 +407,55 @@ function taskCard(item,task,label,review){
   return {id,labels:[label],review,computer:true,visual:task.visual,goal:task.goal,
     ...(review?{confirmKey:offerConfirmation(item,id)}:{})}
 }
+// Nova keeps no command list. Whatever was signed becomes the goal, and each
+// step is chosen by the model from a fresh screenshot. Only the drawing and
+// search overlays, which are not screen control, stay with the catalog.
 async function planComputer(item,text,signal){
-  const local=nova.commands(text)
-  if(local?.length===1&&local[0].kind==='open'&&require('./dive.cjs').known(local[0].value)&&!item.redirect)return
   if(!item.redirect&&/^(?:draw|circle|mark|point to|search)\b/i.test(text))return
-  // Opening Settings and simple local input remain usable offline.
-  const simple=local?.length===1&&(local[0].kind==='settings'||
-    !item.redirect&&['type','scroll','key'].includes(local[0].kind))
-  const enabled=!simple&&await nova.available(signal)
+  const enabled=await nova.available(signal)
   signal.throwIfAborted()
-  if(!enabled&&!local&&/\b(?:turn (?:on|off)|toggle|enable|disable|change|switch)\b/i.test(text)&&/\bsettings\b/i.test(text))
-    return {message:'Nova screen control isn’t available on the SignFlow service yet.'}
-  if(!enabled&&(!local||/^(?:click|choose) (?:settings|exit|help|back|forward|menu|preferences)\b/i.test(text)))return
-  if(local&&(!enabled||!item.redirect&&local.length===1)){
-    const task=nova.createTask(text,local)
-    try{
-      // Capture the first target before showing the review. If it changes
-      // during review, native code refuses the action.
-      const proposal=await nova.advance(task,{signal})
-      signal.throwIfAborted()
-      const effect=await nova.assess(task,proposal,{signal})
-      signal.throwIfAborted()
-      return taskCard(item,task,effect||proposal.label,!!effect)
-    }catch(error){
-      signal.throwIfAborted()
-      if(error.notice&&!error.needsScreen)return {message:error.notice}
-      if(!enabled&&!(simple&&error.needsScreen&&await nova.available(signal))){
-        if(error.notice)return {message:error.notice}
-        if(local[0].kind==='open'&&local.length===1)return
-        return {message:'I couldn’t identify that item. Select the right window and try again.'}
-      }
-    }
-  }
+  nova.trace('goal',text,enabled?'screen control':'service has no Nova')
+  if(!enabled)return
   const task=nova.createTask(text)
   task.prior=item.redirect
   return taskCard(item,task,'Start computer control',false)
 }
+// During a screen task Nova is the pointer. It flies to each target, stays
+// beside it while Windows clicks or types there, and goes on to the next one
+// from where it is. It returns to its place when the task pauses or ends.
 async function moveNova(item,target,step,signal){
   ink?.clear()
   const win=item.win
   const {screen,nativeTheme}=require('electron')
   const sleep=require('node:timers/promises').setTimeout
-  await sleep(110,undefined,{signal})
+  await sleep(60,undefined,{signal})
   if(!Number.isInteger(target?.x)||!win.getBounds||step.kind==='key')return
   const dest=screen.screenToDipPoint({x:target.x,y:target.y})
   const start=win.getBounds()
+  const from=item.parked?start:{x:start.x+start.width/2,y:start.y+start.height/2}
+  if(!item.parked)item.home=start
+  item.parked=true
   const mouse=screen.getCursorScreenPoint()
-  const frames=nativeTheme?.shouldUseReducedMotion?1:14
-  try{
-    win.setIgnoreMouseEvents(true)
-    for(let n=1;n<=frames;n++){
-      const p=1-Math.pow(1-n/frames,3)
-      const pos=screen.getCursorScreenPoint()
-      if(Math.hypot(pos.x-mouse.x,pos.y-mouse.y)>18)throw Object.assign(Error(),{notice:'You moved the mouse. Nova stopped.'})
-      win.setBounds({x:Math.round((start.x+start.width/2)*(1-p)+dest.x*p),
-        y:Math.round((start.y+start.height/2)*(1-p)+dest.y*p),width:42,height:44})
-      await sleep(16,undefined,{signal})
-    }
-    await sleep(165,undefined,{signal})
-  }finally{
-    if(!win.isDestroyed()){
-      win.setIgnoreMouseEvents(false)
-      win.setBounds(item.size||start)
-    }
+  const frames=nativeTheme?.shouldUseReducedMotion?1:12
+  // Click-through, with its corner just off the target pixel, so the helper
+  // still finds the real control underneath.
+  win.setIgnoreMouseEvents(true)
+  for(let n=1;n<=frames;n++){
+    const p=1-Math.pow(1-n/frames,3)
+    const pos=screen.getCursorScreenPoint()
+    if(Math.hypot(pos.x-mouse.x,pos.y-mouse.y)>18)throw Object.assign(Error(),{notice:'You moved the mouse. Nova stopped.'})
+    win.setBounds({x:Math.round(from.x*(1-p)+(dest.x+3)*p),y:Math.round(from.y*(1-p)+(dest.y+3)*p),width:42,height:44})
+    await sleep(16,undefined,{signal})
   }
+  await sleep(90,undefined,{signal})
+}
+function homeNova(item){
+  if(!item.parked)return
+  item.parked=false
+  const win=item.win
+  if(win.isDestroyed?.())return
+  win.setIgnoreMouseEvents(false)
+  win.setBounds(item.size||item.home)
 }
 async function runComputer(item,task){
   const signal=item.planning.signal
@@ -496,6 +481,7 @@ async function runComputer(item,task){
       }
       effect=await nova.assess(task,result,options)
       if(effect){
+        if(task.pending)task.pending.confirmed=true
         // Re-observe after this commitment. No later input from the same
         // model batch inherits an approval or assumes the outcome.
         if(task.visual)task.queue=[]
@@ -518,8 +504,10 @@ async function runComputer(item,task){
   }catch(error){
     if(!active())return {count:0,superseded:true}
     item.diveComplete=true
+    nova.trace('task error',error.notice||error.desktopNotice||String(error?.stack||error))
     return {count:0,error:error.notice||error.desktopNotice||'Nova couldn’t finish this task. Check the result before trying again.'}
   }finally{
+    homeNova(item)
     if(active()&&item.diveComplete){item.computer=undefined;item.watching=false;item.lifetime.abort();ink?.clear()}
   }
 }

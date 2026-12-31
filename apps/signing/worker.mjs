@@ -122,8 +122,11 @@ export class SigningLedger {
       this.exec('DELETE FROM dive_recent WHERE issued<=?',now-60000)
       if(this.exec('SELECT used FROM dive_budget WHERE id=1')[0].used>=Number(this.env.FLOW_DIVE_LIMIT))return 'budget'
       if(context&&this.exec('SELECT used FROM context_budget WHERE id=1')[0].used>=Number(this.env.SIGNFLOW_CONTEXT_LIMIT))return 'budget'
-      if(this.exec('SELECT COUNT(*) n FROM dive_recent WHERE client=?',id)[0].n>=8||
-        this.exec('SELECT COUNT(*) n FROM dive_recent WHERE network=?',network)[0].n>=20||
+      // A screen task is a run of quick steps: about one request every two
+      // seconds. Eight a minute made every task stall. The lifetime allowance
+      // above and the global window still bound spending.
+      if(this.exec('SELECT COUNT(*) n FROM dive_recent WHERE client=?',id)[0].n>=(computer?30:8)||
+        this.exec('SELECT COUNT(*) n FROM dive_recent WHERE network=?',network)[0].n>=(computer?40:20)||
         this.exec('SELECT COUNT(*) n FROM dive_recent')[0].n>=60)return 'rate_limited'
       this.exec('INSERT INTO dive_recent VALUES (?,?,?)',id,network,now)
       this.exec('UPDATE dive_budget SET used=used+1 WHERE id=1')
@@ -133,21 +136,35 @@ export class SigningLedger {
     await this.storage.sync()
     try{
       if(computer){
-        // One short-lived, single-use screenshot request per client. The
+        // One short-lived, single-use continuation per client and goal: the
+        // model's last call, answered by this app's next screenshot. The
         // follow-up and assessment paths must not consume a pending plan.
         const turn={}
         const plan=input.op==='plan'
-        const fingerprint=plan?await digest(salt+JSON.stringify([input.goal,input.history,input.prior,input.previous])):null
+        const fingerprint=plan?await digest(salt+JSON.stringify([input.goal,input.prior,input.previous])):null
         if(plan){
           for(const [client,entry] of this.frames)if(entry.expires<=Date.now())this.frames.delete(client)
           const cached=this.frames.get(id)
           this.frames.delete(id)
-          if(cached?.fingerprint===fingerprint)turn.pending=cached.next
+          // History only grows within a task. A shorter one is a new task.
+          if(cached?.fingerprint===fingerprint&&input.history.length>=cached.steps)turn.pending=cached.next
+        }
+        // Answering the model's own screenshot request costs a second
+        // provider call. Count it against the lifetime allowance, not the
+        // per-minute window, and make it durable before the call.
+        if(plan)turn.reserve=async()=>{
+          const allowed=this.storage.transactionSync(()=>{
+            if(this.exec('SELECT used FROM dive_budget WHERE id=1')[0].used>=Number(this.env.FLOW_DIVE_LIMIT))return false
+            this.exec('UPDATE dive_budget SET used=used+1 WHERE id=1')
+            return true
+          })
+          if(allowed)await this.storage.sync()
+          return allowed
         }
         const result=await nova(input,this.env.OPENAI_FLOW_DIVE_KEY,req.signal,fetch,turn)
         if(turn.next&&!req.signal.aborted){
           if(this.frames.size>=60)this.frames.delete(this.frames.keys().next().value)
-          this.frames.set(id,{fingerprint,next:turn.next,expires:Date.now()+90000})
+          this.frames.set(id,{fingerprint,next:turn.next,steps:input.history.length,expires:Date.now()+180000})
         }
         return Response.json(result,{headers})
       }

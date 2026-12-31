@@ -365,37 +365,62 @@ test('Nova rejects unsupported input before billing and withholds provider error
   assert.equal(f.provider.mock.callCount(),2)
 })
 
-test('Nova binds screenshot continuations to one client and goal, consumes once and keeps them off disk',async t=>{
+test('Nova chains each screenshot to the model’s last call, one provider request per step, and reserves any extra call',async t=>{
   const f=fixture(t)
   const request={op:'plan',goal:'Open settings',history:[],image:'/9j/AAAA'}
   const client=randomUUID()
   const post=(input=request,id=client)=>f.post({path:'nova',client:id,input})
   const bodies=[]
+  let stubborn=false
   f.provider.mock.mockImplementation(async(url,options)=>{
     const body=JSON.parse(options.body)
     bodies.push(body)
-    const frame=body.input.at(-1).type==='computer_call_output'
+    const frame=!stubborn&&body.input.at(-1).type==='computer_call_output'
     return Response.json({status:'completed',output:[
-      {type:'reasoning',encrypted_content:'opaque'},
+      {type:'reasoning',encrypted_content:'opaque-'+bodies.length},
       {type:'computer_call',call_id:'private-'+bodies.length,status:'completed',
         actions:[frame?{type:'click',button:'left',x:42,y:16}:{type:'screenshot'}]}]})
   })
-  const first=await post()
-  assert.deepEqual(await first.json(),{actions:[{type:'screenshot'}]})
-  assert.equal((await post(request,randomUUID())).status,200)
-  assert.equal(bodies[1].input.length,1)
-  const second=await post({...request,image:'/9j/BBBB'})
-  assert.equal((await second.json()).actions[0].type,'click')
-  assert.equal(bodies[2].input[1].encrypted_content,'opaque')
-  assert.deepEqual(bodies[2].input.at(-1),{type:'computer_call_output',call_id:'private-1',
-    output:{type:'computer_screenshot',image_url:'data:image/jpeg;base64,/9j/BBBB'}})
-  assert.equal((await post()).status,200)
-  assert.equal(bodies[3].input.length,1)
-  assert.equal((await post({...request,goal:'Now open Bluetooth'})).status,200)
-  assert.equal(bodies[4].input.length,1)
+  const used=()=>f.db.prepare('SELECT used FROM dive_budget').get().used
+  const answered=(body,call,image)=>assert.deepEqual(body.input.at(-1),{type:'computer_call_output',call_id:call,
+    output:{type:'computer_screenshot',image_url:'data:image/jpeg;base64,'+image}})
+  // A new task: the model asks for a screenshot and gets the one in hand.
+  assert.equal((await (await post()).json()).actions[0].type,'click')
+  assert.equal(bodies.length,2)
+  assert.equal(bodies[0].input.length,1)
+  assert.equal(bodies[1].input[0].content.length,1)
+  assert.equal(bodies[1].input[1].encrypted_content,'opaque-1')
+  answered(bodies[1],'private-1','/9j/AAAA')
+  assert.equal(used(),2)
+  // The next step of the same task answers the click's call: one request.
+  const step={...request,history:['Click'],image:'/9j/BBBB'}
+  assert.equal((await (await post(step)).json()).actions[0].type,'click')
+  assert.equal(bodies.length,3)
+  assert.equal(bodies[2].input[1].encrypted_content,'opaque-2')
+  assert.equal(JSON.parse(bodies[2].input[0].content[0].text).history[0],'Click')
+  answered(bodies[2],'private-2','/9j/BBBB')
+  assert.equal(used(),3)
+  // Another app, another goal, a restarted task or a restarted service start fresh.
+  for(const [input,id] of [[step,randomUUID()],[{...step,goal:'Now open Bluetooth'},client],[{...step,goal:'Now open Bluetooth',history:[]},client]]){
+    const before=bodies.length
+    await post(input,id)
+    assert.equal(bodies[before].input.length,1)
+  }
   f.restart()
-  assert.equal((await post({...request,goal:'Now open Bluetooth'})).status,200)
-  assert.equal(bodies[5].input.length,1)
-  assert.equal(f.db.prepare('SELECT used FROM dive_budget').get().used,6)
+  const before=bodies.length
+  await post({...step,goal:'Now open Bluetooth',history:[]})
+  assert.equal(bodies[before].input.length,1)
+  // With one request left the screenshot request goes back to the app.
+  f.config.FLOW_DIVE_LIMIT=String(used()+1)
+  const late=randomUUID()
+  assert.deepEqual(await (await post(request,late)).json(),{actions:[{type:'screenshot'}]})
+  f.config.FLOW_DIVE_LIMIT='100'
+  assert.equal((await (await post(request,late)).json()).actions[0].type,'click')
+  answered(bodies.at(-1),'private-'+(bodies.length-1),'/9j/AAAA')
+  // A model that keeps asking never loops inside one request.
+  stubborn=true
+  const count=bodies.length
+  assert.deepEqual(await (await post(request,randomUUID())).json(),{actions:[{type:'screenshot'}]})
+  assert.equal(bodies.length,count+2)
   assert.equal((await post({...request,pending:{call:'injected'}})).status,400)
 })

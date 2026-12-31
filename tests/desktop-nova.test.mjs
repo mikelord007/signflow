@@ -17,12 +17,24 @@ test('Windows discovers the shared service with no credentials or screenshot',as
   }
   assert.equal(nova.credentials,undefined)
 })
-test('local commands cover the reported Settings question and named apps without arbitrary paths',()=>{
-  assert.equal(nova.commands('can you open settings?')[0].kind,'settings')
-  assert.deepEqual(nova.commands('Nova, open Photo Editor, then type “Hi!”'),[
-    {kind:'open',value:'Photo Editor'},{kind:'type',value:'Hi!'}])
-  for(const text of ['Do not open settings','open c:\\Temp','open https://example.org','press Win+R','type one\ntwo'])
-    assert.equal(nova.commands(text),undefined)
+test('Nova keeps no command list and spells model keys the way the native helper expects',()=>{
+  assert.equal(nova.commands,undefined)
+  const task=nova.createTask('can you open settings?')
+  assert.deepEqual(task.queue,[])
+  assert(task.visual)
+  const key=keys=>nova.mapAction({type:'keypress',keys},frame)
+  assert.deepEqual(key(['CTRL','L']),{kind:'key',value:'ctrl+l'})
+  assert.deepEqual(key(['Return']),{kind:'key',value:'enter'})
+  assert.deepEqual(key(['ESC']),{kind:'key',value:'escape'})
+  assert.deepEqual(key(['ArrowDown']),{kind:'key',value:'down'})
+  assert.deepEqual(key(['Page_Down']),{kind:'key',value:'page down'})
+  assert.deepEqual(key(['Tab','Shift']),{kind:'key',value:'shift+tab'})
+  assert.deepEqual(key(['SHIFT','CTRL','TAB']),{kind:'key',value:'ctrl+shift+tab'})
+  assert.deepEqual(key(['Meta']),{kind:'key',value:'windows'})
+  assert.deepEqual(key(['Win','I']),{kind:'key',value:'windows+i'})
+  for(const keys of [['Win','R'],['Win','X'],['Ctrl','Alt','Delete'],['Alt','F4'],['Ctrl'],['F12']])assert.throws(()=>key(keys))
+  assert.deepEqual(nova.mapAction({type:'screenshot'},frame),{kind:'wait',again:true})
+  assert.deepEqual(nova.mapAction({type:'scroll',x:10,y:10,scroll_x:0,scroll_y:-300},frame).value,'up')
 })
 test('coordinates respect display offsets, scaling and hard input limits',()=>{
   const click={type:'click',button:'left',x:80,y:400}
@@ -80,14 +92,76 @@ test('an interruption during planning or cursor motion prevents further input',a
     assert(!ops.includes('apply'))
   }
 })
-test('a flagged action or changed target cannot run the rest of the task',async()=>{
+test('a flagged action stops the task and an approved step never repeats on a changed target',async()=>{
   const task=nova.createTask('Look here')
   await assert.rejects(nova.suggest(task,frame,signal,async()=>Response.json({blocked:true})),e=>e.notice.includes('safety'))
-  const local=nova.createTask('type Hello then press Enter',nova.commands('type Hello then press Enter'))
-  const options={signal,pause,show:pause,run:async()=>({stamp:'old'})}
-  await nova.advance(local,options)
-  await assert.rejects(nova.advance(local,options),e=>e.notice.includes('changed'))
-  assert.equal(local.history.length,0)
+  const steps=[{kind:'click',x:1,y:2}]
+  const options={signal,pause,show:pause,model:async()=>({steps:steps.splice(0)}),
+    run:async data=>data.op==='look'?frame:data.op==='prepare'?{stamp:'old'}:{}}
+  const approved=nova.createTask('Send it')
+  await nova.advance(approved,options)
+  approved.pending.confirmed=true
+  await assert.rejects(nova.advance(approved,options),e=>e.notice.includes('changed'))
+  assert.equal(approved.history.length,0)
+})
+
+test('refused or unsupported steps go back to the model as history instead of ending the task',async()=>{
+  const task=nova.createTask('Search for cats')
+  const seen=[],sent=[]
+  const plans=[
+    [{type:'type',text:'cats'}],
+    [{type:'keypress',keys:['Win','R']},{type:'click',x:5,y:5,button:'left'}],
+    [{type:'click',x:20,y:30,button:'left'},{type:'type',text:'cats'}]]
+  const request=async(url,options)=>{
+    const body=JSON.parse(options.body)
+    seen.push(body.history)
+    const actions=plans.shift()
+    return Response.json(actions?{actions}:{answer:'[DONE] Typed cats'})
+  }
+  let focused=false
+  const options={signal,pause,show:pause,model:(...args)=>nova.suggest(...args,request),
+    run:async data=>{
+      if(data.op==='look')return frame
+      if(data.op==='prepare'){
+        if(data.kind==='type'&&!focused)throw Object.assign(Error(),{desktopNotice:'private'})
+        return {stamp:'ok',app:'chrome',roleName:'ControlType.Edit',control:'Search\u200b box'}
+      }
+      sent.push(data.kind)
+      focused=true
+      return {ok:true}
+    }}
+  let result
+  for(let n=0;n<6&&!result?.done;n++)result=await nova.advance(task,options)
+  assert.deepEqual(result,{done:'Typed cats',completed:true})
+  assert.deepEqual(sent,['click','type'])
+  assert.deepEqual(seen[0],[])
+  assert.match(seen[1][0],/^Not done: Type “cats” — no editable text field has keyboard focus/)
+  assert.match(seen[2][1],/^Not done: the key combination Win\+R is not available/)
+  assert.deepEqual(seen[3].slice(2),['Click on “Search box” edit in chrome','Type “cats” with focus on “Search box” edit in chrome'])
+  assert(!JSON.stringify(seen).includes('private'))
+  const stuck=nova.createTask('Type forever')
+  const blocked={...options,model:async()=>({steps:[{kind:'type',value:'x'}]}),
+    run:async data=>{if(data.op==='look')return frame;throw Object.assign(Error(),{desktopNotice:'no'})}}
+  await assert.rejects(nova.advance(stuck,blocked),e=>e.notice.includes('progress'))
+  assert.equal(stuck.history.length,3)
+})
+
+test('a screenshot request from an older service is not counted as a turn and the minute limit is waited out',async()=>{
+  const task=nova.createTask('Open Settings')
+  let looks=0,calls=0
+  const options={signal,pause,show:pause,run:async data=>{if(data.op==='look')looks++;return data.op==='look'?frame:{stamp:'s'}},
+    model:async()=>looks%2?{steps:[nova.mapAction({type:'screenshot'},frame)]}:{steps:[{kind:'click',x:1,y:1}]}}
+  assert.equal((await nova.advance(task,options)).step.kind,'click')
+  assert.equal(looks,2)
+  assert.equal(task.turns,1)
+  const waits=[]
+  const request=async()=>++calls<3?Response.json({error:'rate_limited'},{status:429}):Response.json({intent:'stop'})
+  const original=globalThis.fetch
+  assert.equal(await nova.follow(task,'stop',signal,request,async ms=>waits.push(ms)),'stop')
+  assert.deepEqual(waits,[8000,8000])
+  await assert.rejects(nova.follow(task,'stop',signal,async()=>Response.json({error:'budget'},{status:429}),async()=>assert.fail('waited')),
+    e=>e.notice.includes('limit'))
+  assert.equal(globalThis.fetch,original)
 })
 
 test('follow-up classifier receives goal, steps and queue, never grants arbitrary actions',async()=>{
@@ -113,8 +187,18 @@ test('routine actions use local UI identity and explicit intent',()=>{
   const step={kind:'click'}
   const target={app:'SystemSettings',control:'Bluetooth',roleName:'ControlType.Button'}
   assert(nova.routine({step,target},'Turn off Bluetooth'))
-  assert(!nova.routine({step,target},'Turn off Wi-Fi'))
-  assert(!nova.routine({step,target:{...target,app:'browser'}},'Turn off Bluetooth'))
+  // A plainly named control needs no model call. Unnamed ones, generic
+  // commit buttons and anything about access still get the screenshot check.
+  assert(nova.routine({step,target:{...target,app:'CalculatorApp',control:'Seven'}},'Add numbers'))
+  assert(!nova.routine({step,target:{app:'StartMenuExperienceHost'}},'Open Notepad'))
+  assert(!nova.routine({step,target:{app:'SearchHost',control:'Paint, Install',roleName:'ControlType.ListItem'}},'Open Paint'))
+  for(const control of ['','OK','Save','Close','Yes','Pair device','Account settings'])
+    assert(!nova.routine({step,target:{...target,app:'browser',control}},'Turn off Bluetooth'),control)
+  assert(!nova.routine({step:{kind:'key',value:'space'},target},'Turn off Wi-Fi'))
+  assert(!nova.routine({step:{kind:'key',value:'enter'},target:{app:'chrome',roleName:'ControlType.Edit',control:'Message'}},'Say hi'))
+  assert(!nova.routine({step:{kind:'key',value:'enter'},target:{app:'SearchHost',roleName:'ControlType.Edit',control:'Search box'}},'Open Notepad'))
+  assert(nova.routine({step:{kind:'key',value:'enter'},target:{app:'chrome',roleName:'ControlType.Edit',control:'Search Wikipedia'}},'Find cats'))
+  assert(nova.routine({step:{kind:'type',value:'cats'},target:{app:'chrome',roleName:'ControlType.Edit',control:'Address and search bar'}},'Search cats'))
   assert(nova.routine({step:{kind:'type',value:'Hello'},target:{app:'Notepad'}},'Type hello'))
   assert(!nova.routine({step:{kind:'type',value:'Hello'},target:{app:'WindowsTerminal'}},'Type hello'))
 })
@@ -124,7 +208,6 @@ test('actions are checked for consequences independently of the overall goal',as
   const options={signal,run:async()=>assert.fail('unnecessary screenshot')}
   const check=(step,control,app='explorer',roleName='ControlType.Button')=>
     nova.assess(task,{step,target:{app,control,roleName}},options)
-  assert.equal(nova.commands('Open Settings and turn on Bluetooth'),undefined)
   assert.equal(await check({kind:'key',value:'tab'},'Delete'),undefined)
   assert.equal(await check({kind:'type',value:'Delete this message'},'Editor','Notepad'),undefined)
   assert.equal(await check({kind:'key',value:'delete'},'Editor','Notepad','ControlType.Edit'),undefined)
@@ -132,10 +215,13 @@ test('actions are checked for consequences independently of the overall goal',as
   assert.match(await check({kind:'click'},'Move to Recycle Bin'),/Delete/)
   assert.match(await check({kind:'key',value:'space'},'Place your order'),/purchase/)
   assert.match(await check({kind:'key',value:'enter'},'Message Sam','Chrome','ControlType.Edit'),/Send/)
-  assert.match(await check({kind:'label',value:'Buy now'},''),/payment/)
+  assert.match(await check({kind:'click'},'Buy now'),/payment/)
   assert.match(await check({kind:'double_click'},'Publish'),/share/)
   assert.match(await check({kind:'click'},'Send','Chrome','ControlType.TabItem'),/Send/)
   await assert.rejects(check({kind:'type',value:'hello'},'Search','powershell'),e=>e.notice.includes('system tool'))
+  await assert.rejects(check({kind:'key',value:'enter'},'','WindowsTerminal'),e=>e.notice.includes('system tool'))
+  assert.equal(await check({kind:'key',value:'windows'},'','WindowsTerminal'),undefined)
+  assert.equal(await check({kind:'key',value:'alt+tab'},'','cmd'),undefined)
 })
 
 test('ambiguous screen actions use a read-only effect check and fail closed on a missing decision',async()=>{
@@ -157,6 +243,12 @@ test('ambiguous screen actions use a read-only effect check and fail closed on a
   assert.match(await check('delete'),/Delete/)
   for(const effect of ['stop','click','constructor',null])await assert.rejects(check(effect),e=>e.notice.includes('take over'))
   assert.equal(captured.length,8)
+  // A refusal of the pending step is dropped unsent and reported to the model.
+  task.pending=proposal
+  assert.equal(await check('stop'),undefined)
+  assert.equal(task.pending,null)
+  assert.match(task.history.at(-1),/^Not done: Click — the safety check did not allow/)
+  captured.pop()
   for(const body of captured){
     assert.equal(body.op,'assess')
     assert.equal(body.image,frame.image)
@@ -170,21 +262,6 @@ test('ambiguous screen actions use a read-only effect check and fail closed on a
   }}),{name:'AbortError'})
   await assert.rejects(nova.assess(task,proposal,{...options,run:async()=>({...frame,window:'new'})}),
     e=>e.notice.includes('take over'))
-  await assert.rejects(nova.assess(nova.createTask('click here',[]),proposal,options),e=>e.needsScreen)
-})
-
-test('a local sequence never types into the previous app when the launch does not take focus',async()=>{
-  const goal='Open Notepad then type Hello'
-  const task=nova.createTask(goal,nova.commands(goal))
-  const inputs=[]
-  const options={signal,pause,show:pause,run:async data=>{
-    if(data.op==='prepare')return {app:'Chrome',roleName:'ControlType.Edit',stamp:'target'}
-    inputs.push(data.kind)
-    return {ok:true}
-  }}
-  await nova.advance(task,options)
-  await assert.rejects(nova.advance(task,options),e=>e.notice.includes('active window'))
-  assert.deepEqual(inputs,['open'])
 })
 
 test('Nova rechecks the display after opening Start before taking another input',async()=>{
@@ -199,67 +276,44 @@ test('Nova rechecks the display after opening Start before taking another input'
   await nova.advance(task,options)
   assert.equal((await nova.advance(task,options)).done,'Start is open')
   assert.deepEqual(inputs,['key'])
-})
-
-test('Settings opens locally across common translations without taking over unrelated instructions',()=>{
-  for(const text of ['Settings.', 'Please, open up my settings.', 'Go to Windows Settings',
-    'Could you bring up the Settings app for me?', 'Take me to system settings, please!',
-    'Actually, open Settings instead.', 'Nova, show me my PC settings.'])
-    assert.equal(nova.commands(text)?.[0].kind,'settings',text)
-  for(const text of ['Do not open Settings','Click Settings','Open Chrome settings',
-    'Type open Settings','Where are the settings?', 'Open Settings and turn on Bluetooth'])
-    assert.notEqual(nova.commands(text)?.[0].kind,'settings',text)
-  assert.equal(nova.commands('Type Hello  world')[0].value,'Hello  world')
-})
-
-test('Settings uses the fixed protocol, then Win+I only on rejection, without inspecting a control',async()=>{
-  for(const scenario of ['success','fallback','cancel','failed']){
-    const controller=new AbortController()
-    const task=nova.createTask('Open Settings',nova.commands('Open Settings'))
-    const calls=[]
-    const options={signal:controller.signal,pause,
-      openSettings:async uri=>{
-        calls.push(uri)
-        if(scenario==='cancel')controller.abort()
-        if(scenario!=='success')throw Error('private OS message')
-      },
-      run:async data=>{calls.push(data);return {ok:scenario==='fallback'}},
-      show:async()=>assert.fail('Unexpected cursor movement')}
-    const proposal=await nova.advance(task,options)
-    assert.equal(proposal.step.kind,'settings')
-    assert.equal(await nova.assess(task,proposal,options),undefined)
-    assert.deepEqual(calls,[])
-    const result=nova.advance(task,options)
-    if(scenario==='cancel')await assert.rejects(result,{name:'AbortError'})
-    else if(scenario==='failed')await assert.rejects(result,e=>e.notice.includes('Win + I')&&!e.notice.includes('private'))
-    else assert.match((await result).done,/Finished 1 step/)
-    assert.deepEqual(calls,['success','cancel'].includes(scenario)?['ms-settings:']:['ms-settings:',{op:'settings'}])
-    assert.equal(task.pending,null)
+  // Typing batched after the Windows key continues without another model turn.
+  const batch=nova.createTask('Open Notepad')
+  const sent=[]
+  const run=async data=>{
+    if(data.op==='look')return frame
+    if(data.op==='prepare'){if(sent.length)assert.equal(data.window,undefined);return {stamp:'t',app:'SearchHost',roleName:'ControlType.Edit'}}
+    sent.push(data.value)
+    return {ok:true}
   }
+  let looks=0
+  const model=async()=>looks++?{done:'ok'}:{steps:[{kind:'key',value:'windows',window:'10,1'},{kind:'type',value:'notepad',window:'10,1'},
+    {kind:'key',value:'enter',window:'10,1'},{kind:'click',x:1,y:1,window:'10,1'}]}
+  for(let n=0;n<4;n++)await nova.advance(batch,{signal,pause,show:pause,run,model})
+  assert.deepEqual(sent,['windows','notepad','enter'])
+  assert.equal(looks,2)
 })
 
-test('compound Settings requests launch once, recover a transient screen lookup, then plan from the new screen',async()=>{
-  const goal='Open Settings and turn on Bluetooth'
-  const task=nova.createTask(goal)
-  const calls=[]
-  const options={signal,pause,openSettings:async uri=>calls.push(uri),run:async data=>{
-    calls.push(data.op)
-    if(calls.length===2)throw Object.assign(Error('No active window'),{desktopNotice:'No frame'})
-    return frame
-  },model:async (current,observed)=>{
-    assert.equal(observed,frame)
-    assert.equal(current.goal,goal)
-    assert.deepEqual(current.history,['Open Windows Settings'])
-    return {done:'Bluetooth is on',completed:true}
-  }}
-  const proposal=await nova.advance(task,options)
-  assert.equal(proposal.step.kind,'settings')
-  assert.equal(await nova.assess(task,proposal,options),undefined)
-  assert.equal((await nova.advance(task,options)).completed,true)
-  assert.deepEqual(calls,['ms-settings:','look','look'])
-  task.after.push('After that, open Settings.')
-  assert(nova.nextGoal(task,{done:'Done',completed:true}))
-  assert.equal((await nova.advance(task,options)).step.kind,'settings')
+
+test('“Open Settings” is an ordinary goal: Nova looks at the screen first and recovers a transient capture failure',async()=>{
+  for(const goal of ['Open Settings','Open Settings and turn on Bluetooth']){
+    const task=nova.createTask(goal)
+    const calls=[]
+    const options={signal,pause,show:async()=>assert.fail('No input before the model has seen the screen'),run:async data=>{
+      calls.push(data.op)
+      if(calls.length===1)throw Object.assign(Error('No active window'),{desktopNotice:'No frame'})
+      return frame
+    },model:async (current,observed)=>{
+      assert.equal(observed,frame)
+      assert.equal(current.goal,goal)
+      assert.deepEqual(current.history,[])
+      return {done:'Settings is open',completed:true}
+    }}
+    assert.equal((await nova.advance(task,options)).completed,true)
+    assert.deepEqual(calls,['look','look'])
+    task.after.push('After that, open Settings.')
+    assert(nova.nextGoal(task,{done:'Done',completed:true}))
+    assert.deepEqual(task.queue,[])
+  }
 })
 
 test('a model Win+I or Start click invalidates further input planned for the old desktop',async()=>{
@@ -267,16 +321,17 @@ test('a model Win+I or Start click invalidates further input planned for the old
     const task=nova.createTask('Find the Bluetooth toggle')
     const actions=[]
     let looks=0
-    const options={signal,pause,show:pause,openSettings:async uri=>actions.push(uri),
+    const options={signal,pause,show:pause,
       run:async data=>{
         if(data.op==='look'){looks++;return frame}
-        if(data.op==='prepare')return data.kind==='click'?{stamp:'Start'}:{windowChanged:true}
+        if(data.op==='prepare')return data.kind==='drag'?{windowChanged:true}:{stamp:'Start'}
         actions.push(data.kind)
         return {ok:true}
-      },model:async()=>looks===1?{steps:[first,{kind:'type',value:'stale'}]}:{done:'New screen'}}
+      },model:async()=>looks===1?{steps:[first,{kind:'drag',x:1,y:1,toX:2,toY:2}]}:{done:'New screen'}}
     await nova.advance(task,options)
     assert.equal((await nova.advance(task,options)).done,'New screen')
     assert.equal(looks,2)
-    assert.deepEqual(actions,[first.kind==='settings'?'ms-settings:':'click'])
+    assert.deepEqual(actions,[first.kind])
+    assert.deepEqual(task.history.length,1)
   }
 })

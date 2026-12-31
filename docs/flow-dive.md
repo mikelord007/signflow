@@ -1,6 +1,6 @@
 # Flow Dive on Windows
 
-Nova can open Windows Settings, find an installed app by name and perform simple actions locally. SignFlow supplies the OpenAI connection for catalog requests, screen control and signed follow-ups.
+Nova has no built-in command list. Whatever you sign becomes a goal. Nova takes a screenshot of the active display, asks the model for the next step, performs it with the pointer and keyboard, and looks again. SignFlow supplies the OpenAI connection for screen control, signed follow-ups and the drawing and search overlays.
 
 ## Computer control and interruptions
 
@@ -10,13 +10,15 @@ Nova can open Windows Settings, find an installed app by name and perform simple
 4. The same camera connection supports successive requests. Live recognition consumes Sign-Speak credits. Choose **Turn off camera** in a review to stop signing for this task or disable the setting for future tasks. Typed commands and the dedicated Search mode do not use this follow-up listener.
 5. Press **Esc** or choose **×** to cancel. Signing takes time to translate and the current task continues while a new request is being interpreted. Use Esc for an urgent stop. Actions already sent to Windows remain in effect.
 
-For “Open Settings” or “Go to my settings”, Nova asks Windows to open the Settings app directly. If Windows rejects that request, Nova tries Win + I once. There is no screen capture for this standalone command. “Click Settings” refers to a control in the current app. For “Open Settings and turn on Bluetooth”, Nova opens Settings first and then uses screen control for the remaining work.
+“Open Settings” is handled like any other goal. Nova typically presses the Windows key, types the name and picks the result it sees. Nothing is launched from a fixed list, so the same path works for any installed app. During a task Nova itself is the pointer: it flies to each target and stays beside it while Windows clicks or types there.
+
+When Windows refuses a step (no text field has focus, a control is protected, the screen changed) or the model asks for an unavailable key, Nova tells the model why and it tries another way. Three refusals in a row end the task.
 
 Nova observes the display after each group of actions. It can navigate with the pointer and keyboard, select identifiable Windows settings and type in supported fields. Routine clicks, typing, navigation and requested reversible settings changes run automatically. Windows rechecks the target before acting.
 
 Nova checks what an action will do. For example, pressing Enter in a text editor can start a new line, while pressing Enter in a chat can send the message. When Nova identifies a send, deletion, purchase or similar commitment, it asks before proceeding. Choose **Confirm** or use **Ctrl + Alt + Enter** when shown. That decision covers one action. Check the recipient, selected files or total on screen first. Choose **Cancel** or press **Esc** to stop. If Nova cannot establish the effect of an input, it stops. Windows controls and model decisions can be misleading, so supervise the task.
 
-The current limits are four queued goals, 16 model responses for screen actions and 32 actions in a task including queued goals. A queued goal begins only when the model reports completion of the preceding goal. Check the outcome yourself. Protected fields, elevated windows, unrecognized controls, unsupported keys and display changes can interrupt a task.
+The current limits are four queued goals, 16 model responses for screen actions and 32 actions in a task including queued goals. The service answers each screenshot as a continuation of the model’s previous step, so a step is normally one model request. Plainly named controls run without a separate check. Unnamed controls, Start and Search results, and buttons such as OK, Save, Close or Install are checked against a fresh screenshot first. A queued goal begins only when the model reports completion of the preceding goal. Check the outcome yourself. Protected fields, elevated windows, unrecognized controls, unsupported keys and display changes can interrupt a task.
 
 ## Try it
 
@@ -29,7 +31,7 @@ In the Windows editor, **Flow Dive** opens beside **Dictation** and **Support fo
 
 | Try signing | Expected behavior |
 | --- | --- |
-| “Can you open Settings?” | Open the Windows Settings app directly without a screenshot or API key. |
+| “Can you open Settings?” | Nova looks at the screen, opens Start, finds Settings and opens it. |
 | “Open Settings and turn on Bluetooth.” | With the updated service, Nova can navigate to the switch and turn it on without asking for each click. |
 | “Go to Chrome, open Gmail.” | Open the Gmail inbox in installed Chrome, using the browser’s existing profile. The website may ask you to sign in. |
 | “Open Calendar there.” | The model can refer to the previous site and browser for one minute. The resolved destination opens automatically. |
@@ -77,3 +79,7 @@ In *Meet Skydive in ChatGPT*, a calendar request becomes a rescheduling task (0:
 ## Verification
 
 Run `npm run check` and `npm run test:packaged-camera` for isolated checks. Hosted Windows tests separately verify the native locator, foreground invocation, the actual mascot and a Chrome launch in an isolated profile. Normal builds use simulated model responses. Private live evaluations are separate, capped runs. Tests of typed instructions establish model behavior only. Tests of genuine signed queries check the ASL pipeline. Neither guarantees that every person signing every example will receive the same interpretation.
+
+## Diagnosing a task
+
+`node scripts/nova-live.cjs "open settings"` runs the same loop from a terminal and prints each helper call, service call and model step. Add `--act` to send the input. Starting SignFlow.exe with `SIGNFLOW_NOVA_LOG` set to a file path records the same events from the app. Neither stores screenshots. Both are for development only.

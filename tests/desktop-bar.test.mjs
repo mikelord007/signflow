@@ -1299,18 +1299,23 @@ test('the Windows Flow Dive shortcut summons Nova for one command when idle disp
   assert.equal(options.enabled(),false)
 })
 
-test('Open Settings works without the catalog, screen or personal key',async t=>{
+test('“Open Settings” has no local shortcut: Nova takes it as a goal and observes the screen before any input',async t=>{
   const {win,invoke,requests,close,screenService}=await commandBar(t)
-  win.setContentProtection=()=>assert.fail('Local launch requested screen setup')
+  screenService.mock.mockImplementation(async()=>true)
   const opened=[]
   require('electron').shell={openExternal:async uri=>opened.push(uri)}
+  const nova=require('../apps/desktop/nova.cjs')
+  const tasks=[]
+  t.mock.method(nova,'advance',async task=>{tasks.push({...task});return {done:'Settings is open',completed:true}})
+  for(const text of ['can you open settings?','Open Notepad then type Hello','Press Delete']){
+    const action=await invoke(win,'bar-dive-plan',text)
+    assert.deepEqual({...action,id:0},{id:0,labels:['Start computer control'],review:false,computer:true,visual:true,goal:text})
+    assert.equal(tasks.length,0)
+  }
   const action=await invoke(win,'bar-dive-plan','can you open settings?')
-  assert.equal(action.review,false)
+  assert.equal((await invoke(win,'bar-dive-run',action.id)).message,'Settings is open')
+  assert.deepEqual(tasks[0].queue,[])
   assert.deepEqual(opened,[])
-  const result=await invoke(win,'bar-dive-run',action.id)
-  assert.equal(result.error,undefined)
-  assert.equal(screenService.mock.callCount(),0)
-  assert.deepEqual(opened,['ms-settings:'])
   assert.deepEqual(requests,[])
   await assert.rejects(invoke(win,'bar-dive-run',action.id),/Unavailable/)
   close(win)
@@ -1344,8 +1349,8 @@ test('Nova only revokes the live task after a replacement is understood',async t
   assert(interrupted.aborted)
   blocked.mock.restore()
   const replacement=await invoke(win,'bar-dive-plan','Actually open Settings instead')
-  assert(!replacement.review&&!replacement.visual)
-  assert.deepEqual(replacement.labels,['Open Windows Settings'])
+  assert(!replacement.review&&replacement.visual)
+  assert.deepEqual(replacement.labels,['Start computer control'])
   gate.resolve({done:'Late result'})
   assert.deepEqual(await pending,{count:0,superseded:true})
   await assert.rejects(invoke(win,'bar-dive-run',plan.id),/Unavailable/)
@@ -1401,7 +1406,9 @@ test('Windows shortcut finishes an active editor take without opening another ca
 test('Nova waits for service support and never needs customer credentials',async t=>{
   const {win,invoke,screenService,requests,close}=await commandBar(t)
   const goal='Open Settings and turn on Bluetooth'
-  assert.match((await invoke(win,'bar-dive-plan',goal)).message,/SignFlow service/)
+  // An older service without Nova still gets the catalog's answer.
+  await invoke(win,'bar-dive-plan',goal)
+  assert.equal(requests.splice(0)[0].text,goal)
   screenService.mock.mockImplementation(async()=>true)
   const plan=await invoke(win,'bar-dive-plan',goal)
   assert(plan.visual&&!plan.review)
@@ -1439,25 +1446,3 @@ test('Settings navigation runs through Enter and Space, then pauses only at a co
   close(win)
 })
 
-test('Local tasks check the very first action and subsequent actions without capturing a display',async t=>{
-  const {win,invoke,requests,close}=await commandBar(t)
-  const nova=require('../apps/desktop/nova.cjs')
-  const advance=t.mock.method(nova,'advance',async task=>{
-    assert(!task.visual)
-    const step=task.queue.shift()
-    if(!step)return {done:'Finished'}
-    const target=step.value==='delete'?{app:'explorer',roleName:'ControlType.ListItem',control:'report.pdf'}:
-      {app:'Notepad',roleName:'ControlType.Edit'}
-    return {step,target,label:nova.label(step)}
-  })
-  const guarded=await invoke(win,'bar-dive-plan','Press Delete')
-  assert(guarded.review)
-  assert.match(guarded.labels[0],/Delete/)
-  await assert.rejects(invoke(win,'bar-dive-run',guarded.id),/Unavailable/)
-  const routine=await invoke(win,'bar-dive-plan','Open Notepad then type Hello then press Enter')
-  assert(!routine.review)
-  assert.equal((await invoke(win,'bar-dive-run',routine.id)).message,'Finished')
-  assert.equal(advance.mock.callCount(),5)
-  assert.deepEqual(requests,[])
-  close(win)
-})

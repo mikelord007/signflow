@@ -60,8 +60,17 @@ internal static class NovaComputer {
             return r.value.SelectMany(c=>new[]{Key(c,false,true),Key(c,true,true)}).ToArray();
         }
         if(r.kind=="key"){
-            // No arbitrary key codes or shell shortcuts.
+            // A fixed table. No arbitrary key codes, Win+R or other shell
+            // shortcuts. Keep in step with allowedKeys in nova.cjs.
             var keys=new System.Collections.Generic.Dictionary<string,ushort[]>{
+                {"escape",new ushort[]{27}},{"f5",new ushort[]{116}},
+                {"windows+i",new ushort[]{91,73}},{"windows+e",new ushort[]{91,69}},{"windows+d",new ushort[]{91,68}},
+                {"windows+s",new ushort[]{91,83}},{"windows+a",new ushort[]{91,65}},
+                {"alt+left",new ushort[]{18,37}},{"alt+right",new ushort[]{18,39}},
+                {"ctrl+tab",new ushort[]{17,9}},{"ctrl+shift+tab",new ushort[]{17,16,9}},
+                {"ctrl+home",new ushort[]{17,36}},{"ctrl+end",new ushort[]{17,35}},
+                {"ctrl+c",new ushort[]{17,67}},{"ctrl+v",new ushort[]{17,86}},{"ctrl+x",new ushort[]{17,88}},
+                {"ctrl+n",new ushort[]{17,78}},{"ctrl+r",new ushort[]{17,82}},{"ctrl+w",new ushort[]{17,87}},
                 {"enter",new ushort[]{13}},{"tab",new ushort[]{9}},{"space",new ushort[]{32}},
                 {"delete",new ushort[]{46}},{"backspace",new ushort[]{8}},{"up",new ushort[]{38}},{"down",new ushort[]{40}},
                 {"left",new ushort[]{37}},{"right",new ushort[]{39}},{"home",new ushort[]{36}},
@@ -70,7 +79,8 @@ internal static class NovaComputer {
                 {"ctrl+a",new ushort[]{17,65}},{"ctrl+f",new ushort[]{17,70}},{"ctrl+l",new ushort[]{17,76}},
                 {"ctrl+t",new ushort[]{17,84}},{"ctrl+z",new ushort[]{17,90}},{"ctrl+s",new ushort[]{17,83}}
             };
-            var codes=keys[r.value];
+            ushort[] codes;
+            if(r.value==null||!keys.TryGetValue(r.value,out codes))return null;
             return codes.Select(k=>Key(k,false)).Concat(codes.Reverse().Select(k=>Key(k,true))).ToArray();
         }
         var move=Move(point);
@@ -114,6 +124,17 @@ internal static class NovaComputer {
         }
         return hit;
     }
+    // True when the element belongs to this top-level window. A packaged
+    // app's content runs in another process but is still a child window.
+    static bool Inside(AutomationElement e,IntPtr owner){
+        var node=e;
+        for(int i=0;node!=null&&i<64;i++){
+            int handle=node.Current.NativeWindowHandle;
+            if(handle!=0)return GetAncestor(new IntPtr(handle),2)==owner;
+            node=TreeWalker.RawViewWalker.GetParent(node);
+        }
+        return false;
+    }
     static Point Center(AutomationElement e){
         var r=e.Current.BoundingRectangle;
         if(r.IsEmpty||r.Width<2||r.Height<2)throw new Exception();
@@ -121,18 +142,6 @@ internal static class NovaComputer {
     }
     static bool InputIdle(){
         return !new[]{1,2,16,17,18,91,92}.Any(k=>GetAsyncKeyState(k)<0);
-    }
-    // Only after Windows rejected the fixed Settings protocol. Win+I is
-    // global and needs neither an active app nor a focused UIA element.
-    static void SettingsShortcut(){
-        var clock=Stopwatch.StartNew();
-        while(!InputIdle()||GetAsyncKeyState(0x49)<0){
-            if(clock.ElapsedMilliseconds>=500)return;
-            System.Threading.Thread.Sleep(15);
-        }
-        var keys=new[]{Key(0x5B,false),Key(0x49,false),Key(0x49,true),Key(0x5B,true)};
-        if(SendInput((uint)keys.Length,keys,Marshal.SizeOf(typeof(Input)))==keys.Length)
-            Reply(new{ok=true});
     }
     static void Reply(object obj){
         Console.Write(new JavaScriptSerializer().Serialize(obj));
@@ -160,7 +169,6 @@ internal static class NovaComputer {
     internal static void Run(uint excluded,Func<bool> enablePhysicalCoordinates){
         Console.OutputEncoding=new UTF8Encoding(false);
         var r=new JavaScriptSerializer().Deserialize<Request>(Encoding.UTF8.GetString(Convert.FromBase64String(Console.ReadLine())));
-        if(r.op=="settings"){SettingsShortcut();return;}
         if(r.kind=="open"){
             var thread=new System.Threading.Thread(()=>{try{App(r);}catch{ /* No unverified launch. */ }});
             thread.SetApartmentState(System.Threading.ApartmentState.STA);
@@ -168,7 +176,7 @@ internal static class NovaComputer {
             thread.Join();
             return;
         }
-        bool globalKey=r.kind=="key"&&(r.value=="windows"||r.value=="alt+tab");
+        bool globalKey=r.kind=="key"&&r.value!=null&&(r.value=="alt+tab"||r.value.StartsWith("windows"));
         if(!globalKey&&!enablePhysicalCoordinates())return;
         IntPtr hwnd=GetForegroundWindow();
         var window=Window(hwnd,excluded);
@@ -185,7 +193,7 @@ internal static class NovaComputer {
                     Reply(new{stamp=token,window,app=process.ProcessName});
             }else if(r.op=="apply"&&token==r.stamp&&InputIdle()&&GetForegroundWindow()==hwnd){
                 var keys=Events(r,Point.Empty);
-                if(SendInput((uint)keys.Length,keys,Marshal.SizeOf(typeof(Input)))==keys.Length)
+                if(keys!=null&&SendInput((uint)keys.Length,keys,Marshal.SizeOf(typeof(Input)))==keys.Length)
                     Reply(new{ok=true});
             }
             return;
@@ -220,7 +228,10 @@ internal static class NovaComputer {
             var node=focused;
             for(int i=0;node!=null&&i<64&&!Automation.Compare(node,root);i++)
                 node=TreeWalker.RawViewWalker.GetParent(node);
-            if(node==null||!Automation.Compare(node,root))return;
+            // Start and Search draw in a XAML island whose elements don't lead
+            // back to the window's own automation root. Accept focus that
+            // belongs to the foreground window's process as well.
+            if((node==null||!Automation.Compare(node,root))&&(uint)focused.Current.ProcessId!=Owner(hwnd,excluded))return;
             if(r.kind=="type"){
                 var c=focused.Current;
                 if(c.ControlType!=ControlType.Edit&&c.ControlType!=ControlType.Document&&
@@ -229,7 +240,10 @@ internal static class NovaComputer {
                 if(focused.TryGetCurrentPattern(ValuePattern.Pattern,out pattern)&&((ValuePattern)pattern).Current.IsReadOnly)return;
                 if(FieldPolicy.Recipient(c.Name)||FieldPolicy.Recipient(c.AutomationId,true))return;
             }
-            point=Center(focused);
+            // Start's search box reports no bounds. The point only places
+            // Nova's pointer for keyboard input, so fall back to the screen.
+            try{point=Center(focused);}
+            catch{point=new Point(bounds.X+bounds.Width/2,bounds.Y+bounds.Height/2);}
             roleName=focused.Current.ControlType.ProgrammaticName;
             control=focused.Current.Name??"";
             identity+="|"+Id(focused)+"|"+roleName;
@@ -261,7 +275,10 @@ internal static class NovaComputer {
             if(element.Current.IsPassword||!element.Current.IsEnabled)return;
             var role=element.Current.ControlType;
             bool sensitive=Sensitive(element)||Sensitive(hit);
-            if(!sensitive){
+            // UI Automation can miss a XAML surface such as Start and return
+            // the window underneath it. A name from another window would
+            // mislabel the click, so report none and let the screenshot decide.
+            if(!sensitive&&Inside(element,owner)){
                 roleName=role.ProgrammaticName;
                 control=element.Current.Name??"";
             }

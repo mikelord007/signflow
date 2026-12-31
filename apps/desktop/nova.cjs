@@ -4,105 +4,80 @@ const {join}=require('node:path')
 const fs=require('node:fs')
 const {setTimeout:delay}=require('node:timers/promises')
 
-function fail(message){throw Object.assign(Error('Nova stopped'),{notice:message})}
+// Opt-in diagnostics for a developer: set SIGNFLOW_NOVA_LOG to a file path to
+// record each helper call, service call and step. Never screenshots. Off by
+// default, because goals and typed text appear in it.
+const traceFile=process.env.SIGNFLOW_NOVA_LOG
+function trace(...parts){
+  if(!traceFile)return
+  try{fs.appendFileSync(traceFile,new Date().toISOString().slice(11,23)+' '+parts.map(part=>typeof part==='string'?part:JSON.stringify(part)).join(' ')+'\n')}
+  catch{ /* Diagnostics never affect a task. */ }
+}
+function fail(message){trace('stop',message);throw Object.assign(Error('Nova stopped'),{notice:message})}
 // Keep helper failures separate from service and launcher errors. Never
 // include a screenshot, target title, command text or raw OS error in a notice.
 function desktopError(data){
   const message=data.op==='look'?'Nova couldn’t capture the screen. Focus a window without a protected field and try again.':
     data.op==='apply'?'Windows didn’t confirm the action. Check the result before trying again.':
-    data.kind==='open'?'Nova couldn’t find that installed app.':
     'Nova couldn’t identify the target for this step. Check the active window and try again.'
   return Object.assign(Error('Desktop unavailable'),{desktopNotice:message})
 }
 function native(data,signal){
   signal.throwIfAborted()
+  const began=Date.now()
   return new Promise((resolve,reject)=>{
     const child=execFile(join(__dirname,'SignFlowLocate.exe'),['--nova',String(process.pid)],
       {signal,shell:false,windowsHide:true,timeout:5500,maxBuffer:1500000},(error,result)=>{
-        if(error||!result||signal.aborted)return reject(desktopError(data))
-        try{resolve(JSON.parse(result))}catch{reject(desktopError(data))}
+        const what=[data.op,data.kind,data.value,Number.isInteger(data.x)?data.x+','+data.y:''].filter(Boolean).join(' ')
+        if(error||!result||signal.aborted){
+          trace('helper',what,'refused',error?.killed?'timeout':error?.code??'',Date.now()-began+'ms')
+          return reject(desktopError(data))
+        }
+        try{
+          const reply=JSON.parse(result)
+          trace('helper',what,{...reply,image:reply.image?reply.image.length:undefined,stamp:undefined},Date.now()-began+'ms')
+          resolve(reply)
+        }catch{reject(desktopError(data))}
       })
     child.stdin.on('error',()=>{})
     child.stdin.end(Buffer.from(JSON.stringify(data)).toString('base64')+'\n')
   })
 }
 
-// Both routes are fixed system actions. Never turn a transcript or a model
-// response into a protocol URL. A successful handoff must never be repeated.
-async function launchSettings(signal,run=native,open=uri=>require('electron').shell.openExternal(uri)){
-  signal.throwIfAborted()
-  try{await open('ms-settings:');return}
-  catch{signal.throwIfAborted()}
-  try{
-    const result=await run({op:'settings'},signal)
-    if(result?.ok)return
-  }catch{signal.throwIfAborted()}
-  fail('Windows couldn’t open Settings. Try pressing Win + I on your keyboard.')
-}
-
-const allowedKeys=new Set(['enter','tab','space','up','down','left','right','home','end','page up','page down',
-  'windows','shift+tab','alt+tab','ctrl+a','ctrl+f','ctrl+l','ctrl+t','ctrl+s','ctrl+z','backspace','delete'])
+// Nova has no built-in commands, app list or shortcuts of its own. Every step
+// comes from the model looking at a fresh screenshot. This is only the set of
+// keys the native helper can send. Win+R and other shell shortcuts stay out.
+const allowedKeys=new Set(['enter','tab','space','escape','up','down','left','right','home','end','page up','page down',
+  'backspace','delete','f5','windows','windows+i','windows+e','windows+d','windows+s','windows+a',
+  'shift+tab','alt+tab','alt+left','alt+right','ctrl+tab','ctrl+shift+tab','ctrl+home','ctrl+end',
+  'ctrl+a','ctrl+c','ctrl+f','ctrl+l','ctrl+n','ctrl+r','ctrl+s','ctrl+t','ctrl+v','ctrl+w','ctrl+x','ctrl+z'])
+const globalKey=value=>value==='alt+tab'||value.startsWith('windows')
 const plain=(value,max)=>typeof value==='string'&&value.trim()&&value.length<=max&&!/[\p{Cc}\p{Cf}\p{Cs}]/u.test(value)
-const normalizeKey=s=>s.toLowerCase().replace(/control/g,'ctrl').replace(/^(win|super|meta)$/,'windows')
-  .replace(/arrow/,'').replace(/\s*\+\s*/g,'+').replace(/^(ctrl|shift|alt) /,'$1+')
-
-// Match a whole system launch, never an app's Settings button or an
-// instruction embedded in a quote, negative request or text to type.
-function instruction(text){
-  return text.trim().replace(/^(?:(?:can|could|would|will) you |please,? |nova[, ]+)+/i,'').replace(/[.?!]+$/,'')
+const keyNames={control:'ctrl',ctl:'ctrl',option:'alt',win:'windows',cmd:'windows',super:'windows',meta:'windows',
+  return:'enter',esc:'escape',del:'delete',spacebar:'space',arrowup:'up',arrowdown:'down',arrowleft:'left',
+  arrowright:'right',pageup:'page up',pagedown:'page down',pgup:'page up',pgdn:'page down'}
+const modifiers=['ctrl','alt','shift','windows']
+// The model names keys loosely (CTRL, Return, ArrowDown, Page_Down). Use one
+// spelling and one modifier order so they match the native key table.
+function normalizeKey(keys){
+  const parts=keys.flatMap(key=>key.split('+')).map(key=>{
+    const name=key.trim().toLowerCase().replace(/[\s_-]+/g,'')
+    return keyNames[name]||name
+  }).filter(Boolean)
+  const held=modifiers.filter(name=>parts.includes(name))
+  const rest=parts.filter(name=>!modifiers.includes(name))
+  if(!rest.length&&held.at(-1)==='windows')return held.join('+')
+  return [...held,...rest].join('+')
 }
-function settingsRequest(text){
-  text=text.replace(/ +/g,' ').replace(/^actually,? /i,'').replace(/ instead$/i,'')
-  return /^(?:(?:open(?: up)?|launch|go to|bring up|show(?: me)?|take me to|pull up) )?(?:(?:my|the) )?(?:(?:windows|system|pc|computer) )?settings(?: app)?(?: for me)?(?:,? please)?$/i.test(text)
-}
-function firstSteps(goal){
-  // For a compound task use the local launch first, then let the model
-  // see the new screen and the full goal before proposing further input.
-  if(!plain(goal,384))return []
-  const [first,rest]=instruction(goal).split(/(?:,? (?:and then|then|and) |[,;.] )/i,2)
-  if(rest&&/^(?:open|launch|go to|bring up|show|take me to|pull up) /i.test(first)&&settingsRequest(first)&&
-     /^(?:turn|change|enable|disable|switch|toggle|set|find|go|click|select|open|check|show|search|scroll|type|press)\b/i.test(rest))
-    return [{kind:'settings'}]
-  return []
-}
-
-// This path needs no model or display capture. Parse complete instructions only.
-// An unrecognized clause invalidates the whole sequence.
-function commands(text){
-  if(!plain(text,384))return
-  const request=instruction(text)
-  if(settingsRequest(request))return [{kind:'settings',value:'Settings'}]
-  const pieces=request.split(/(?:,?\s+(?:and then|then|and)\s+|,\s*)(?=(?:open|launch|click|scroll|type|press)\s)/i)
-  if(pieces.length>12||pieces.length===1&&firstSteps(text).length)return
-  const list=[]
-  for(const piece of pieces){
-    const m=/^(open|launch|click|scroll|type|press)\s+(.+)$/i.exec(piece)
-    if(!m)return
-    let value=m[2].trim().replace(/^["“](.*)["”]$/,'$1')
-    if(!value)return
-    switch(m[1].toLowerCase()){
-      case 'launch': case 'open':
-        value=value.replace(/^(?:the |my )/i,'').replace(/ app$/i,'')
-        if(/(?:,|\b(?:and|then))\s*(?:turn|change|enable|disable|switch|toggle|set|find|send|delete|buy|go)\b/i.test(value))return
-        if(!plain(value,80)||/[\\/:]/.test(value))return
-        list.push({kind:/^(?:(?:windows|system|pc) )?settings$/i.test(value)?'settings':'open',value})
-        break
-      case 'type': list.push({kind:'type',value});break
-      case 'press':{
-        const code=normalizeKey(value)
-        if(!allowedKeys.has(code))return
-        list.push({kind:'key',value:code});break
-      }
-      case 'scroll':
-        if(!/^(up|down)$/i.test(value))return
-        list.push({kind:'scroll',value:value.toLowerCase()});break
-      case 'click':
-        value=value.replace(/^(?:on |the )+/i,'').replace(/ button$/i,'')
-        if(!plain(value,80))return
-        list.push({kind:'label',value});break
-    }
-  }
-  return list
+// Feedback for the model when it asks for input Nova won't send. The task
+// continues from a new screenshot instead of ending.
+function unsupported(action){
+  const type=plain(action?.type,24)?action.type:'requested'
+  if(type==='keypress'&&Array.isArray(action.keys))
+    return 'the key combination '+action.keys.filter(key=>plain(key,16)).join('+').slice(0,60)+' is not available. Use the pointer or another key.'
+  if(type==='type')return 'typing takes one line of plain text. Press Enter as a separate key.'
+  if(type==='scroll')return 'only vertical scrolling is available.'
+  return 'the '+type+' action is not available or points outside the screenshot.'
 }
 function mapAction(action,frame){
   const bad=()=>fail('Nova couldn’t safely translate this step into Windows input.')
@@ -112,13 +87,14 @@ function mapAction(action,frame){
     return {x:frame.left+Math.floor((p.x+.5)*frame.width/frame.w),y:frame.top+Math.floor((p.y+.5)*frame.height/frame.h)}
   }
   switch(action.type){
-    case 'screenshot':case 'wait':return {kind:'wait'}
+    case 'screenshot':return {kind:'wait',again:true}
+    case 'wait':return {kind:'wait'}
     case 'click':
       if(!['left','right'].includes(action.button))return bad()
       return {kind:action.button==='left'?'click':'right_click',...point(action)}
     case 'double_click':case 'move':return {kind:action.type,...point(action)}
     case 'scroll':
-      if(!Number.isFinite(action.scroll_y)||!action.scroll_y||action.scroll_x)return bad()
+      if(!Number.isFinite(action.scroll_y)||!action.scroll_y)return bad()
       return {kind:'scroll',...point(action),value:action.scroll_y<0?'up':'down'}
     case 'drag':{
       if(!Array.isArray(action.path)||action.path.length<2||action.path.length>512)return bad()
@@ -130,8 +106,7 @@ function mapAction(action,frame){
       return {kind:'type',value:action.text}
     case 'keypress':{
       if(!Array.isArray(action.keys)||!action.keys.every(k=>plain(k,16)))return bad()
-      const value=normalizeKey(action.keys.join('+'))
-      if(/^(?:win|windows|super|meta)\+i$/.test(value))return {kind:'settings'}
+      const value=normalizeKey(action.keys)
       if(!allowedKeys.has(value))return bad()
       return {kind:'key',value}
     }
@@ -139,10 +114,28 @@ function mapAction(action,frame){
   }
 }
 function label(step,target){
-  const what={type:'Type “'+step.value+'”',key:'Press '+step.value,scroll:'Scroll '+step.value,label:'Click “'+step.value+'”',
-    open:'Open '+step.value,settings:'Open Windows Settings',click:'Click',double_click:'Double-click',right_click:'Right-click',
-    move:'Point',drag:'Drag',wait:'Wait'}[step.kind]
+  const what={type:'Type “'+step.value+'”',key:'Press '+step.value,scroll:'Scroll '+step.value,
+    click:'Click',double_click:'Double-click',right_click:'Right-click',move:'Point',drag:'Drag',wait:'Wait'}[step.kind]
   return what+(target?.app?' · '+target.app:'')
+}
+// What the model reads back on its next turn. Without the control name it
+// only saw “Click, Click, Click” and repeated itself.
+function describe(step,target={}){
+  const tidy=value=>typeof value==='string'?value.replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu,' ').replace(/\s+/g,' ').trim().slice(0,100):''
+  const name=tidy(target.control),role=tidy(target.roleName).replace(/^ControlType\./,'').toLowerCase(),app=tidy(target.app)
+  const what=[name&&'“'+name+'”',role].filter(Boolean).join(' ')
+  const keyboard=['type','key'].includes(step.kind)
+  if(keyboard&&globalKey(step.value))return label(step)
+  return label(step)+(what?(keyboard?' with focus on ':' on ')+what:'')+(app?' in '+app:'')
+}
+const missed={
+  type:'no editable text field has keyboard focus. Click the field first.',
+  key:'nothing in the active window has keyboard focus. Click the window first.',
+  drag:'Windows could not verify both ends of the drag.'}
+function setback(task,text){
+  if(++task.stuck>3)fail('Nova couldn’t make progress on this screen. Please take over.')
+  task.history.push('Not done: '+text)
+  task.queue=[]
 }
 // The same fixed, packaged HTTPS service as Flow Dive. Only the Worker
 // authenticates with OpenAI. No app preference or IPC can change the host.
@@ -165,12 +158,21 @@ async function available(signal,request=fetch){
     return ready
   }catch{signal.throwIfAborted();return false}
 }
-async function shared(input,signal,request){
+async function shared(input,signal,request,pause=delay){
   signal.throwIfAborted()
-  const res=await request(endpoint()+'nova',{method:'POST',redirect:'error',
-    signal:AbortSignal.any([signal,AbortSignal.timeout(input.op==='plan'?52000:20000)]),
-    headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(input)})
-  signal.throwIfAborted()
+  let res
+  for(let attempt=0;;attempt++){
+    const began=Date.now()
+    res=await request(endpoint()+'nova',{method:'POST',redirect:'error',
+      signal:AbortSignal.any([signal,AbortSignal.timeout(input.op==='plan'?52000:20000)]),
+      headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(input)})
+    signal.throwIfAborted()
+    trace('service',input.op,res.status,Date.now()-began+'ms',input.history||'')
+    // The service allows a few requests a minute per app. A long task waits
+    // for the window to move on. A spent allowance (budget) still ends it.
+    if(res.status!==429||attempt>=5||(await res.json().catch(()=>null))?.error!=='rate_limited')break
+    await pause(8000,undefined,{signal})
+  }
   if(!res.ok){
     if([403,404,503].includes(res.status))readyUntil=0
     fail(res.status===429?'Nova reached the shared usage limit. Try again later.':
@@ -184,18 +186,17 @@ async function shared(input,signal,request){
   if(data?.blocked)fail('Nova paused for safety. Please take over.')
   return data
 }
-async function follow(task,text,signal,request=fetch){
+async function follow(task,text,signal,request=fetch,pause){
   if(!plain(text,384))return 'unclear'
   const result=await shared({op:'follow',goal:task.goal,history:task.history.slice(-6),
-    queued:task.after,latest:text},signal,request)
+    queued:task.after,latest:text},signal,request,pause)
   return ['continue','append','replace','stop','unclear'].includes(result?.intent)?result.intent:'unclear'
 }
 function nextGoal(task,result){
   if(!task.after.length||!result.completed)return false
   task.previous={goal:task.goal,outcome:result.done.replace(/\s+/g,' ')}
   task.goal=task.after.shift()
-  const queued=instruction(task.goal).replace(/^(?:after that|when you(?:'re|’re| are) done|then),? /i,'')
-  task.queue=settingsRequest(queued)?[{kind:'settings'}]:firstSteps(queued)
+  task.queue=[]
   task.prior=undefined
   return true
 }
@@ -204,11 +205,22 @@ async function suggest(task,frame,signal,request=fetch){
     prior:task.prior,previous:task.previous},signal,request)
   if(typeof data?.answer==='string'&&data.answer.trim()){
     const answer=data.answer.trim()
+    trace('model answer',answer)
     return {done:answer.replace(/^\[DONE\]\s*/,'').slice(0,600)||'Finished.',completed:answer.startsWith('[DONE]')}
   }
   if(!Array.isArray(data?.actions)||!data.actions.length||data.actions.length>8)
     fail('Nova couldn’t verify the next steps.')
-  return {steps:data.actions.map(action=>({...mapAction(action,frame),window:frame.window}))}
+  const steps=[]
+  for(const action of data.actions){
+    try{steps.push({...mapAction(action,frame),window:frame.window})}
+    catch(error){
+      if(!error.notice)throw error
+      steps.push({kind:'note',value:unsupported(action)})
+      break
+    }
+  }
+  trace('model steps',steps.map(({window,...step})=>step))
+  return {steps}
 }
 // Check the effect of the next input, not the eventual goal. Navigating to
 // a draft or selecting a file is separate from sending or deleting it.
@@ -216,43 +228,52 @@ function directEffect({step,target={}}){
   const {app='',control='',roleName=''}=target
   const key=step.kind==='key'?step.value:''
   if(key==='delete'&&!(/^(?:Notepad|Wordpad)$/i.test(app)&&/\.(Edit|Document)$/.test(roleName)))return 'Delete the selection'
-  const activate=['click','label','double_click'].includes(step.kind)||['enter','space'].includes(key)
+  const activate=['click','double_click'].includes(step.kind)||['enter','space'].includes(key)
   if(!activate)return
   const edit=/\.(Edit|Document|ComboBox)$/.test(roleName)
   if(key==='enter'&&(edit&&!/\bsearch\b/i.test(control)&&/^(?:Slack|Discord|WhatsApp|Telegram|ms-teams|Teams)$/i.test(app)||
      /\b(?:message|chat|reply|comment|compose)\b/i.test(control)))return 'Send or post the current message'
-  if(edit&&key!=='enter'&&step.kind!=='label')return
-  const name=(step.kind==='label'?step.value:control).normalize('NFKC').replace(/[&\p{Cf}]/gu,'').trim()
+  if(edit&&key!=='enter')return
+  const name=control.normalize('NFKC').replace(/[&\p{Cf}]/gu,'').trim()
   if(/\b(?:delete|remove|trash|erase|discard|uninstall|overwrite|wipe|reset|empty recycle bin|move to (?:the )?recycle bin)\b/i.test(name))return 'Delete or change data'
   if(/\b(?:send|post|publish|share|submit|invite|upload|forward message)\b/i.test(name))return 'Send or share information'
   if(/\b(?:buy|pay|purchase|order now|place (?:your )?order|checkout|check out|subscribe|donate|transfer funds)\b/i.test(name))return 'Make a purchase or payment'
   if(/\b(?:grant access|allow access|install|shut down|restart now|sign out|disconnect|forget device)\b/i.test(name))return 'Change access or interrupt a service'
 }
+// Buttons whose name alone doesn't say what they commit. These, unnamed
+// controls and anything about access get the screenshot check. A plainly
+// named control such as a calculator key or a menu needs no model call.
+const unclear=/\b(?:ok|okay|yes|confirm|continue|proceed|apply|accept|agree|allow|done|finish|save|replace|run|close|exit|quit|end task|sign in|log in|sign up|connect|pair|security|permission|password|account|firewall|privacy)\b/i
 function routine({step,target={}},goal=''){
   if(!step||directEffect({step,target}))return false
-  if(['open','settings','move','scroll'].includes(step.kind))return true
+  if(['move','scroll','right_click'].includes(step.kind))return true
   const {app='',control='',roleName='',navigation}=target
   const key=step.kind==='key'?step.value:''
-  if(['windows','tab','shift+tab','ctrl+f','ctrl+l','ctrl+t','alt+tab','page up','page down'].includes(key))return true
+  if(globalKey(key)||['tab','shift+tab','escape','up','down','left','right','home','end','backspace','ctrl+a','ctrl+c','ctrl+f',
+    'ctrl+l','ctrl+t','ctrl+tab','ctrl+shift+tab','alt+left','alt+right','ctrl+home','ctrl+end','page up','page down'].includes(key))return true
   const shell=/^(?:StartMenuExperienceHost|SearchHost|SearchApp)$/i.test(app)
   const settings=/^SystemSettings$/i.test(app)
   const editor=/^(?:Notepad|Wordpad)$/i.test(app)
-  const search=/\.(Edit|ComboBox)$/.test(roleName)&&/\bsearch\b/i.test(control)
-  const requested=value=>value.length>=3&&goal.toLowerCase().includes(value.toLowerCase())
-  if(step.kind==='type'){
-    if(editor)return true
-    return (shell||search)&&/^[\p{L}\p{N} .,'’!?-]{1,120}$/u.test(step.value)
-  }
+  const field=/\.(Edit|Document|ComboBox)$/.test(roleName)
+  const search=field&&/\bsearch\b/i.test(control)
+  // Text in a field is a draft until something submits it. The helper has
+  // already refused password, protected and recipient fields.
+  if(step.kind==='type')return editor||shell||field
   if(key&&editor&&/\.(Edit|Document)$/.test(roleName)&&key!=='ctrl+s')return true
-  if(key==='enter'&&search&&settings)return true
-  if(!['click','label'].includes(step.kind)&&!['enter','space'].includes(key))return false
-  if(!key&&navigation===true)return true
-  if(app.toLowerCase()==='explorer'&&control==='Start')return true
-  if(shell)return control==='Settings'||requested(control)&&/\.(ListItem|Button)$/.test(roleName)
-  if(!settings||!control||/connect|pair|security|permission|password|account|firewall|privacy/i.test(control))return false
+  if(step.kind==='click'){
+    if(navigation===true)return true
+    // Start and Search often expose no control name, and a result there can
+    // be “Install” from the Store as easily as an app. Those keep the check.
+    return !!control&&!unclear.test(control)&&!/\b(?:install|get|download|uninstall|update)\b/i.test(control)
+  }
+  if(!['enter','space'].includes(key))return false
+  // Enter in an app's own search field only runs the search.
+  if(key==='enter'&&search&&!shell)return true
+  if(!settings||!control||unclear.test(control))return false
   if(/\.(?:ListItem|TreeItem|Hyperlink|TabItem)$/.test(roleName))return true
   const label=control.replace(/(?:[, ]+(?:on|off|toggle switch))+$/i,'')
-  return requested(label)&&/\b(?:turn|enable|disable|toggle|switch|change|open|show)\b/i.test(goal)
+  const requested=label.length>=3&&goal.toLowerCase().includes(label.toLowerCase())
+  return requested&&/\b(?:turn|enable|disable|toggle|switch|change|open|show)\b/i.test(goal)
 }
 const effects={
   delete:'Delete or overwrite data',send:'Send or share information',
@@ -264,19 +285,15 @@ async function assess(task,proposal,{signal,run=native,request=fetch}){
   signal.throwIfAborted()
   const {step,target}=proposal
   const {control='',app='',roleName=''}=target
+  // Never send input into a console or the registry editor. Start, Alt+Tab
+  // and the other desktop keys go to Windows, not to the app in front, so a
+  // task that begins with a terminal focused can still leave it.
   if(/^(?:cmd|powershell|pwsh|WindowsTerminal|conhost|regedit|wscript)$/i.test(app)&&
-     !['move','scroll'].includes(step.kind))fail('Nova stopped at a system tool. Please take over.')
+     !['move','scroll'].includes(step.kind)&&!(step.kind==='key'&&globalKey(step.value)))
+    fail('Nova stopped at a system tool. Please take over.')
   const explicit=directEffect(proposal)
   if(explicit)return explicit+(control?' · '+control:'')+(app?' · '+app:'')
   if(routine(proposal,task.goal))return
-  if(!task.visual){
-    // Local commands never upload a display. Limit these to a verified
-    // edit field or an identified navigation control when intent is clear.
-    if(step.kind==='type'&&/\.(Edit|Document)$/.test(roleName))return
-    if(step.kind==='label'&&/^(?:back|forward|settings|help|menu|preferences|zoom in|zoom out|more options)$/i.test(step.value))return
-    throw Object.assign(Error('Needs screen context'),{needsScreen:true,
-      notice:'Nova needs screen control for this task. The SignFlow service is unavailable.'})
-  }
   const uncertain=()=>fail('Nova couldn’t tell what this action would do. Please take over.')
   try{
     const frame=await run({op:'look',window:target.window},signal)
@@ -290,6 +307,13 @@ async function assess(task,proposal,{signal,run=native,request=fetch}){
     const {effect,detail}=await shared({op:'assess',goal:task.goal,history:task.history.slice(-5),
       action,image:frame.image},signal,request)
     signal.throwIfAborted()
+    if(effect==='stop'&&task.pending===proposal){
+      // The check refused this one input. Drop it unsent and let the model
+      // see why, so it can pick another route or hand over, not just end.
+      task.pending=null
+      setback(task,label(step)+' — the safety check did not allow this input because it looked unrelated to the goal, destructive or unclear. Leave it. Use another way or tell the user what they need to do.')
+      return
+    }
     if(effect==='routine'&&typeof detail==='string')return
     if(typeof effect!=='string'||!Object.hasOwn(effects,effect)||!plain(detail,180))return uncertain()
     return effects[effect]+' · '+detail
@@ -298,41 +322,57 @@ async function assess(task,proposal,{signal,run=native,request=fetch}){
     return uncertain()
   }
 }
-function createTask(goal,local){
-  return {goal,after:[],queue:local?.slice()||firstSteps(goal),visual:!local,history:[],turns:0}
+function createTask(goal){
+  return {goal,after:[],queue:[],visual:true,history:[],turns:0,acted:0,stuck:0,reshoots:0}
 }
 // One in-memory task per bar. A reviewed target is single-use. The screen
 // and the executable instructions never cross into the renderer.
-async function advance(task,{signal,run=native,show,openSettings,model=suggest,pause=delay}){
+async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
   const active=()=>signal.throwIfAborted()
   active()
   let continuingBatch=false
   if(task.pending){
-    const {step,target}=task.pending
+    const {step,target,confirmed}=task.pending
     task.pending=null
-    if(step.kind==='settings'){
-      await launchSettings(signal,run,openSettings)
-    }else{
-      await show(target,step)
+    await show(target,step)
+    active()
+    let sent=false,settle=0
+    try{sent=!!(await run({...step,op:'apply',stamp:target.stamp},signal))?.ok}
+    catch(error){
       active()
-      const result=await run({...step,op:'apply',stamp:target.stamp},signal)
-      if(!result?.ok)fail('The target changed. Check the active app before trying again.')
+      if(!error.desktopNotice)throw error
     }
-    // Opening Start or switching windows invalidates the remaining
-    // coordinates and keyboard focus in this batch.
-    if(task.visual&&(step.kind==='settings'||step.kind==='key'&&['windows','alt+tab'].includes(step.value)))task.queue=[]
-    if(!task.visual&&['open','settings'].includes(step.kind))
-      task.opened=step.kind==='settings'?'SystemSettings':step.value
-    continuingBatch=task.visual&&task.queue.length>0
-    task.history.push(label(step))
-    await pause(step.kind==='open'||step.kind==='settings'?950:380,undefined,{signal})
+    if(sent){
+      task.acted++
+      task.stuck=0
+      if(step.kind==='key'&&globalKey(step.value)){
+        // Pointer steps were aimed at the old screen. Keyboard steps the
+        // model sent in the same breath (Windows key, then the app name) go
+        // to whatever takes focus, which the helper verifies before typing.
+        const next=task.queue.findIndex(item=>!['type','key','wait'].includes(item.kind))
+        task.queue=task.queue.slice(0,next<0?undefined:next).map(({window,...item})=>item)
+        settle=650
+      }
+      // Picking something in Start or Search launches an app. Looking too
+      // soon shows the old desktop and the model opens Start again.
+      else if(step.kind!=='type'&&/^(?:StartMenuExperienceHost|SearchHost|SearchApp)$/i.test(target.app||''))settle=1600
+      continuingBatch=task.queue.length>0
+      task.history.push(describe(step,target))
+    }else{
+      // Windows refused because the control under the pointer or the focus
+      // changed after the check. Never repeat a step the user approved.
+      // Otherwise let the model look again and choose.
+      if(confirmed)fail('The target changed. Check the active app before trying again.')
+      setback(task,label(step)+' — the screen changed just before the input. Look again.')
+    }
+    // Give menus and new windows time to finish drawing before the next look.
+    await pause(settle||(task.queue.length?250:600),undefined,{signal})
     active()
   }
   while(true){
     active()
     if(!task.queue.length){
       continuingBatch=false
-      if(!task.visual)return {done:'Finished '+task.history.length+' step'+(task.history.length===1?'':'s')+'.'}
       if(++task.turns>16)fail('Nova reached the task limit. Check your screen before continuing.')
       let frame
       try{frame=await run({op:'look'},signal)}
@@ -355,22 +395,33 @@ async function advance(task,{signal,run=native,show,openSettings,model=suggest,p
       task.queue=next.steps
     }
     const step=task.queue.shift()
-    if(step.kind==='wait'){await pause(700,undefined,{signal});continue}
-    if(task.history.length>=32)fail('Nova reached the action limit. Please check your screen.')
-    const target=step.kind==='settings'?{}:await run({...step,op:'prepare'},signal)
+    if(step.kind==='wait'){
+      // An older service answers a new turn by asking for the screenshot it
+      // was just sent. That exchange isn't a step of the task.
+      if(step.again&&!task.queue.length&&++task.reshoots<=12)task.turns--
+      await pause(step.again?150:700,undefined,{signal})
+      continue
+    }
+    if(step.kind==='note'){setback(task,step.value);continue}
+    if(task.acted>=32)fail('Nova reached the action limit. Please check your screen.')
+    let target
+    try{target=await run({...step,op:'prepare'},signal)}
+    catch(error){
+      active()
+      if(!error.desktopNotice)throw error
+    }
     active()
     // A click can open a new window (for example Start). Discard all
     // remaining actions planned against the old screenshot before observing.
     if(continuingBatch&&target?.windowChanged){task.queue=[];continue}
-    if(step.kind!=='settings'&&!target?.stamp)fail('Nova couldn’t verify this target.')
-    if(task.opened&&!['open','settings'].includes(step.kind)){
-      // Don't type into the old app if a local launch hasn't taken focus.
-      const name=value=>value.toLowerCase().replace(/\s/g,'')
-      if(!target.app||name(target.app)!==name(task.opened))
-        fail('Nova couldn’t verify the app that opened. Check the active window.')
+    if(!target?.stamp){
+      // Tell the model why instead of ending the task. It sees this in the
+      // history beside the next screenshot and can click the field first.
+      setback(task,label(step)+' — '+(target?.windowChanged?'a different window is now active.':
+        missed[step.kind]||'Windows found no enabled, unprotected control at that point.'))
+      continue
     }
-    task.pending={step,target}
-    return {label:label(step,target),target,step}
+    return task.pending={label:label(step,target),target,step}
   }
 }
-module.exports={available,commands,mapAction,native,createTask,advance,suggest,label,routine,assess,follow,nextGoal}
+module.exports={trace,available,mapAction,native,createTask,advance,suggest,label,describe,routine,assess,follow,nextGoal}
