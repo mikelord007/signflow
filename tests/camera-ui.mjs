@@ -168,6 +168,7 @@ try {
   assert.match(await p.locator('.editor').innerText(),/Maya · 2\. Thursday at 3 PM/)
   await click('Preview camera')
   await status('Local only · move')
+  assert.equal(await p.evaluate(()=>fixture.tracks.at(-1).readyState),'live')
   await click('New message arrives')
   await p.waitForFunction(()=>fixture.tracks.at(-1).readyState==='ended')
   assert.deepEqual(await p.locator('.questionChange mark').allTextContents(),

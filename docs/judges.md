@@ -6,11 +6,16 @@ Open **/try** on the supplied site. In a local build, run `npm run dev` and open
 
 Open `SignFlow-0.6.2-Practice.html` and choose **Try the demo** and **Skip tour**. This optional walkthrough uses scripted text and no camera or credits.
 
-1. **0–10 seconds** — Choose **Start scripted take**, then **New message arrives**. Maya has offered a different pair of times in the same conversation.
-2. **10–20 seconds** — Compare the highlighted options. The original second choice is still Thursday at 3 PM. Choose **Use new options** and inspect **Monday at noon** to see the exact source.
-3. **20–30 seconds** — Choose **Approve reply**, then **Insert into Maya’s reply**. Check the single copy in the fictional composer. Nothing is sent.
+1. **0–10 seconds** — Leave **Use context** off and find “the second one” in the draft. Turn it on, then click **Thursday at 3 PM** to see Maya’s second option.
+2. **10–20 seconds** — Click **New message arrives**. The draft still says Thursday. Choose **Reply to original**, then **Re-sign last sentence**. The scripted correction asks for the meeting link. Inspect the time again to verify its source.
+3. **20–30 seconds** — Choose **Approve reply**, then **Insert into Maya’s reply**. Check for one copy with Thursday and the link request. Nothing is sent.
 
-Choose **Reset** and repeat with **Reply to original** to keep Thursday. An edit after approval requires another review. **Cancel** keeps a draft available to copy.
+Try **Reset → Start scripted take → New message arrives** to see the change during a simulated take. Choose **Use new options** to switch to Monday at noon. Open **How this worked** to check the simulation, time to final, selected items and correction status. After changing the reply, approve it again. **Cancel** leaves the draft available to copy.
+
+### Two separate silent rehearsals
+
+- **Missing detail** — Reset the email example, open **More scripted examples** and choose **Try a missing detail**. Compare both readings. You can choose **Keep final** or **Use earlier**, then **Apply readings**. Check that only your choice appears. Undo is available. No recognition error needs to happen during the demo.
+- **One missing answer** — Choose **Support form → Try a missing answer → Check answers**. Select the missing description and choose **View error in ASL**. Practice previews the English excerpt and simulates the flow. It generates no signing. Choose **Cancel → Re-sign this answer → Recheck this answer → Fill selected fields**. Check SF-1048, replacement and email. No submission occurs.
 
 ### More to try in 0.6.2
 

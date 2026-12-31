@@ -23,7 +23,7 @@ The project started with research notes, a scripted context experiment and an of
 
 ### Integration
 
-The SignFlow server requests one-use credentials from POST /v1/realtime/client_secrets. A consenting user’s camera sends video to Sign-Speak over WebRTC. The client posts an SDP offer to /v1/realtime/calls, waits for admission, then sends slr.start and slr.stop. IRIS 5 Glimpse provides provisional text and Glance provides the final English translation. The client checks a small set of reference patterns against user-selected evidence locally. The user can also work directly with the translation. Scripted practice makes no recognition call.
+The SignFlow server requests one-use credentials from POST /v1/realtime/client_secrets. A consenting user’s camera sends video to Sign-Speak over WebRTC. The client posts an SDP offer to /v1/realtime/calls, waits for admission, then sends slr.start and slr.stop. The connected browser default uses IRIS 5 Glimpse for provisional text and Glance for final English. The shared Windows default uses View for final English. The client checks a small set of reference patterns against user-selected evidence locally. The user can also work directly with the translation. Scripted practice makes no recognition call.
 
 ### Technical verification
 
@@ -41,9 +41,9 @@ Obtain separate permission for API processing, recording, judge replay and publi
 | --- | --- | --- |
 | 0:00–0:14 | Fictional email and empty reply | “Maya offered two times. I know how I want to reply in ASL. How do I put it in this English text box?” |
 | 0:14–0:45 | Show **Live camera → IRIS** and a consented take from setup through final text | “I start once, sign with both hands and finish. Here’s the translation I got.” Show what actually came back, including any error. |
-| 0:45–1:12 | Show the chosen invitation. If changing to the prepared example, keep **Scripted practice** visible | “I chose this invitation. The second time comes from this line.” Inspect the quote, change times, then show the two-invitation choice. |
+| 0:45–1:12 | Show the chosen invitation. If changing to the prepared example, keep **Scripted practice** visible | “I chose this invitation. The second time comes from this line.” Inspect **Thursday at 3 PM**, choose **New message arrives** and **Reply to original**. |
 | 1:12–1:36 | Select just the final sentence. Show whether the replacement used IRIS, a scripted correction or typing | “I want a link instead. The greeting and time stay in place.” Show undo and redo. |
-| 1:36–1:53 | Name the target and insert once, then leave the reply unsent | “I review what goes in. I still decide whether to send.” |
+| 1:36–1:53 | Choose **Approve reply** and **Insert into Maya’s reply** once, then leave the reply unsent | “I review what goes in. I still decide whether to send.” |
 | 1:53–2:18 | Pin A and B, then inspect names and prices in the comparison draft. Label any simulated tabs | “I choose the exact details to compare. I can check them before I copy the prompt.” |
 | 2:18–2:45 | Show camera off, clear, an observed limitation, and the frozen demo URL | “Context starts off. I can clear the draft. Try the scripted inbox without ASL or a camera.” State the actual scope of signer testing. |
 
