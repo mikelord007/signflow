@@ -15,3 +15,7 @@ The Windows branch `cloud/signflow-windows-workspace` starts at `01844f7` on `cl
 `scripts/build.mjs` includes the scoped Windows CSS last in the desktop bundle. Windows coverage lives in `tests/desktop-design.mjs`, `tests/editor-context.mjs` and `tests/tour-ui.mjs`. Check 1426 × 870 and 1920 × 1080, then 900, 464 and 320 px widths. Check tab order, preserved edits, shortcut cancellation and restore, camera selection, approval and Undo. The Windows workflow includes the new branch.
 
 The existing `tests/mac-ui.mjs` editor comparison assumes identical screenshots at 464 × 780. Expect a difference while the platforms have separate editor designs. Review that assertion when porting. The Flowbar and mascot comparisons are independent. No Mac build or Mac-specific test was run for this change.
+
+## Testing the Windows UI without Actions
+
+The private `cloud/signflow-windows-preview` branch carries a Windows testing kit for renderer commit `9ab6aae`. Its launcher copies a compatible installed Windows runtime and native helpers into a separate user folder. The preview uses an isolated profile and the same desktop renderer as the Windows workspace. Its optional HTML file uses a simulated bridge for offline practice. The kit changes no app behavior, production packaging, Mac code or platform permissions. There is no corresponding Mac feature to implement.
