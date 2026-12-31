@@ -95,6 +95,31 @@ function Test-InstallerChecks {
     Assert-BuildCheck ($script:launches -eq 3 -and !(Test-Path -LiteralPath $script:download)) 'Unexpected installer count or leftover files'
 }
 
+# Exercise the real packaging entry point with a broken npm launcher and
+# a stand-in for the Windows-only stage. No native tools are needed here.
+function Test-PackageBuild {
+    $scripts = Join-Path $source 'scripts'
+    $null = New-Item -ItemType Directory -Path $scripts
+    Copy-Item -LiteralPath "$project/scripts/package.ps1" -Destination $scripts
+    Set-Content -LiteralPath "$source/package.json" -Value '{"version":"0.7.0"}'
+    Set-Content -LiteralPath "$scripts/desktop.ps1" -Value "throw 'Reached desktop packaging'"
+    function npm { throw 'Unexpected nested npm invocation' }
+    function node {
+        Assert-BuildCheck ($PWD.Path -eq $source -and $args.Count -eq 1 -and $args[0] -eq './scripts/build.mjs') 'Wrong build entry point'
+        $build.Calls++
+        $global:LASTEXITCODE = $build.ExitCode
+    }
+    $build = @{Calls=0;ExitCode=37}
+    Push-Location -LiteralPath $results
+    try {
+        Expect-BuildFailure { & "$scripts/package.ps1" } 'node scripts/build.mjs failed with exit code 37'
+        $build.ExitCode = 0
+        Expect-BuildFailure { & "$scripts/package.ps1" } 'Reached desktop packaging'
+        Expect-BuildFailure { & "$scripts/package.ps1" -SkipBuild } 'Reached desktop packaging'
+        Assert-BuildCheck ($build.Calls -eq 2 -and $PWD.Path -eq $results) 'Incorrect build count or working directory'
+    } finally { Pop-Location }
+}
+
 function Test-BuildOutput {
     function Initialize-SignFlowBuildTools {}
     function git.exe {
@@ -104,11 +129,12 @@ function Test-BuildOutput {
     function npm.cmd {
         $global:LASTEXITCODE = 0
         if ($args[0] -eq 'ci') {
+            Assert-BuildCheck ($args -contains '--include=optional' -and $args -contains '--ignore-scripts') 'Expected native esbuild package without install scripts'
             if ($script:mode -eq 'dependencies') { $global:LASTEXITCODE = 1 }
             return
         }
         Assert-BuildCheck (($args -join ' ') -eq 'run package:win') 'Unexpected npm command'
-        if ($script:mode -eq 'packaging') { $global:LASTEXITCODE = 1; return }
+        if ($script:mode -eq 'packaging') { 'Original build error'; $global:LASTEXITCODE = 17; return }
         $null = New-Item -ItemType Directory -Path release -Force
         $file = 'SignFlow-0.7.0-Setup.exe'
         Set-Content -LiteralPath "release/$file" -Value $script:mode
@@ -121,10 +147,12 @@ function Test-BuildOutput {
     $script:mode = 'dependencies'
     Expect-BuildFailure { Invoke-SignFlowBuild } 'Dependency installation failed'
     $script:mode = 'packaging'
-    Expect-BuildFailure { Invoke-SignFlowBuild } 'Windows packaging failed'
+    Expect-BuildFailure { Invoke-SignFlowBuild } 'Windows packaging failed with exit code 17'
+    $logs = @(Get-ChildItem -LiteralPath $results -File -Filter 'package-1234567890-*.log')
+    Assert-BuildCheck ($logs.Count -eq 1 -and (Get-Content -LiteralPath $logs[0].FullName) -eq 'Original build error') 'Lost packaging diagnostics'
     $script:mode = 'badChecksum'
     Expect-BuildFailure { Invoke-SignFlowBuild } 'checksum does not match'
-    Assert-BuildCheck (!$script:opened -and !(Get-ChildItem -LiteralPath $results)) 'Failed build published a result'
+    Assert-BuildCheck (!$script:opened -and !(Get-ChildItem -LiteralPath $results -Directory)) 'Failed build published a result'
     foreach ($script:mode in 'first','second') {
         $script:opened = $false
         Invoke-SignFlowBuild
@@ -143,6 +171,7 @@ try {
     Test-BuildPrerequisites
     Test-SetupWithoutWinGet
     Test-InstallerChecks
+    Test-PackageBuild
     Test-BuildOutput
     Write-Host 'Local builder tests passed.'
 } finally {

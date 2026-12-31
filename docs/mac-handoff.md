@@ -13,6 +13,10 @@
 - **Verification** on Linux includes simulated Windows browser UI, shortcut and mascot tests, a C# reference compile and the pure clipboard guard tests. Run the native target and Chromium suites on Windows and verify clipboard restoration, including copying something else during a paste. The local Windows test kit uses this branch’s snapshot. The repository launcher still downloads the separate Windows workspace branch.
 - **Checks** include `npm test`, `node tests/desktop-design.mjs`, `node tests/tour-ui.mjs` and `node tests/quick-bar.mjs`. After building on the target OS, check switching apps, retained text, conflicting shortcuts, restart persistence and restoring defaults. Desktop browser fixtures simulate the platform bridge.
 
+### Windows builder update after the Nova preview at `61eeffa`
+
+The Windows packager now calls `node ./scripts/build.mjs` directly from the project root. This avoids a second npm launcher inside PowerShell that could stop packaging before any build output appeared. The local installer builder includes the locked optional esbuild binary, skips dependency install scripts and keeps a failed packaging log under `%LOCALAPPDATA%\SignFlow Builds`. Windows still downloads and verifies Electron separately. See `scripts/package.ps1`, `scripts/build-windows-local.ps1` and `tests/windows-local-build.ps1`. No Mac packaging or app changes are needed. PowerShell tests on Linux cover the failure and build handoff. Creating the installer still needs Windows.
+
 ## Earlier Windows workspace changes
 
 The Windows branch `cloud/signflow-windows-workspace` starts at `01844f7` on `cloud/signflow-ui-redesign` (0.7.0). The Windows renderer uses the existing desktop bridge name and the `.panel.windows` class. Mac UI, permissions, shortcuts, packaging and tests remain with the Mac agent. No preference keys, IPC methods or native shortcut registrations changed.

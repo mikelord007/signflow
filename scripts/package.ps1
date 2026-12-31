@@ -9,8 +9,11 @@ if ($version -notmatch '^\d+(\.\d+){1,3}$') { throw 'Invalid release version.' }
 if (-not $SkipBuild) {
     Push-Location -LiteralPath $root
     try {
-        & npm run build
-        if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
+        # The outer npm command already selected PowerShell. Run the same
+        # entry point as npm run build without resolving a second npm shim.
+        Write-Host 'Building the SignFlow desktop and practice files with Node.js...'
+        & node ./scripts/build.mjs
+        if ($LASTEXITCODE -ne 0) { throw "node scripts/build.mjs failed with exit code $LASTEXITCODE." }
     } finally { Pop-Location }
 }
 

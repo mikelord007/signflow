@@ -133,11 +133,21 @@ function Invoke-SignFlowBuild {
     foreach ($name in 'SIGNFLOW_ORIGIN','SIGNFLOW_SIGNING_ORIGIN','SIGNFLOW_WINDOWS_DOWNLOAD') {
         [Environment]::SetEnvironmentVariable($name,$null,'Process')
     }
-    $env:ELECTRON_SKIP_BINARY_DOWNLOAD = '1' # desktop.ps1 downloads and verifies all three architectures.
-    & npm.cmd ci --include=dev --no-audit --no-fund
+    # esbuild uses its locked platform package. desktop.ps1 fetches and
+    # verifies Electron for all three architectures, so no postinstall is needed.
+    & npm.cmd ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
-    & npm.cmd run package:win
-    if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed. See the first error above.' }
+    # The launcher cleans up the checkout even on failure. Keep diagnostics
+    # for a failed package outside it, distinct from the installer folders.
+    $log = Join-Path $PWD 'package.log'
+    & npm.cmd run package:win 2>&1 | Tee-Object -LiteralPath $log | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        $code = $LASTEXITCODE
+        $saved = Join-Path $OutputRoot "package-$($commit.Substring(0,10))-$([guid]::NewGuid()).log"
+        if (Test-Path -LiteralPath $log) { Move-Item -LiteralPath $log -Destination $saved }
+        else { Set-Content -LiteralPath $saved -Value "npm run package:win exited with code $code without output." }
+        throw "Windows packaging failed with exit code $code. Log saved in $saved"
+    }
     $dest = Publish-SignFlowInstaller $commit
     Write-Host "Verified Windows installer and checksums saved in $dest" -ForegroundColor Green
     try { Start-Process -FilePath "$env:WINDIR\explorer.exe" -ArgumentList ('"'+$dest+'"') }
