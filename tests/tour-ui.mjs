@@ -114,7 +114,7 @@ try{
   }
 
   await p.goto(origin+'/')
-  await ready()
+  await p.locator('.landing').waitFor()
   assert.equal(await tour.count(),0,'landing page should stay open')
   await p.goto(origin+'/try')
   await tour.waitFor()

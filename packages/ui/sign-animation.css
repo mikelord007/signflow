@@ -1,0 +1,32 @@
+/* Two matching gestures fill the two training slots. The still frame shows both checks. */
+@media(prefers-reduced-motion:no-preference){
+  .tourFilm .personalArm {transform-origin:248px 183px;animation:personalTake 6s ease-in-out infinite}
+  .tourFilm .personalHand {transform-origin:243px 108px;animation:personalWrist 6s ease-in-out infinite}
+  .tourFilm .takeOne {animation:firstTakeCheck 6s ease-in-out infinite}
+  .tourFilm .takeLine {animation:takeProgress 6s ease-in-out infinite;stroke-dasharray:69}
+  .tourFilm .takeTwo {animation:secondTakeCheck 6s ease-in-out infinite}
+  .tourFilm .takePrompt {animation:takePrompt 6s ease-in-out infinite}
+  .tourFilm .takeSaved {animation:takeSaved 6s ease-in-out infinite}
+}
+@keyframes personalTake {
+  0%,6%,32%,39%,65%,100% {transform:rotate(-6deg)}
+  20%,53% {transform:rotate(7deg)}
+}
+@keyframes personalWrist {
+  0%,6%,32%,39%,65%,100% {transform:rotate(0)}
+  20%,53% {transform:rotate(18deg)}
+}
+@keyframes firstTakeCheck {
+  0%,25%,100% {opacity:0;transform:scale(.6)}
+  31%,90% {opacity:1;transform:scale(1)}
+}
+@keyframes takeProgress {
+  0%,31%,100% {stroke-dashoffset:69}
+  59%,90% {stroke-dashoffset:0}
+}
+@keyframes secondTakeCheck {
+  0%,58%,100% {opacity:0;transform:scale(.6)}
+  64%,90% {opacity:1;transform:scale(1)}
+}
+@keyframes takePrompt {0%,57%,100% {opacity:1} 62%,94% {opacity:0}}
+@keyframes takeSaved {0%,62%,94%,100% {opacity:0} 67%,90% {opacity:1}}

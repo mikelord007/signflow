@@ -28,7 +28,7 @@ function Sleeve(){
   </>
 }
 
-function Hello(){
+export function WavingSigner(){
   return <>
     <Signer/>
     <g className="waveArm">
@@ -39,6 +39,12 @@ function Hello(){
       <Sleeve/>
     </g>
     <path className="waveLines" d="M267 34q12 2 15 13m-10 -25q18 3 23 21" stroke="#ffad86" strokeWidth="4" strokeLinecap="round"/>
+  </>
+}
+
+function Hello(){
+  return <>
+    <WavingSigner/>
     <path d="M90 54V33h21M91 134v20h20" stroke="#fff" strokeWidth="3" strokeLinecap="round"/>
     <g className="helloBubble">
       <path fill="white" d="M284 87q0 -14 14 -14h74q14 0 14 14v22q0 14 -14 14h-69l-19 13Z"/>

@@ -89,7 +89,7 @@ export function installerArt(){
 }
 
 export function icons(){
-  writeFileSync('dist/web/icon32.png',icon(32))
+  writeFileSync('dist/web/icon32.png',icon(32,windows))
   writeFileSync('dist/desktop/icon.ico',windowsIcon())
   mkdirSync('dist/windows',{recursive:true})
   const {side,header}=installerArt()

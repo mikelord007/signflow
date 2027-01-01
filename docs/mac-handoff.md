@@ -1,9 +1,14 @@
 # Mac handoff • Windows desktop refinements
 
+## SignFlow website
+
+- The public landing page uses the Windows palette, Nova and the onboarding signer. Browser practice remains at `/try` and uses sample translations. The Windows preview link requires repository access.
+- `WavingSigner` in `packages/ui/tour-art.tsx` and the My Signs motion rules in `packages/ui/sign-animation.css` are shared with the website. The desktop tour and Mac shortcuts are unchanged. No Mac port is required for the site.
+
 ## My Signs in the Windows Quick tour
 
 - In `packages/ui/tour.tsx`, **My Signs** follows **Meet Nova** when the Windows host provides `mySigns`. With both features enabled, this is step 2 of 4. **Continue** skips training without opening the camera.
-- The `signs` scene in `tour-art.tsx` and `windows.css` shows the same signer making a personal gesture twice for “See you soon!” Each take fills a checkmark. This example illustrates a user-defined shortcut. The six-second loop runs locally, pauses during training and has a static reduced-motion frame.
+- The `signs` scene in `tour-art.tsx` and `sign-animation.css` shows the same signer making a personal gesture twice for “See you soon!” Each take fills a checkmark. This example illustrates a user-defined shortcut. The six-second loop runs locally, pauses during training and has a static reduced-motion frame.
 - **Add a sign** opens the existing trainer in a modal. The user enters text, chooses **Record the sign**, repeats the movement, then can test the saved sign. Training and testing stay local and save no video. Done, Cancel and Escape return to the same tour step and release the camera. Reopening the underlying My Signs list loads the saved entry. Keep any unfinished edits safe when launching the tour.
 - The camera consent prompt in **Try a sign** has 16 px below the buttons, a divider and 14 px before the framing reminder. Keep the live status flush against the preview once capture starts.
 - `tests/desktop-design.mjs` checks scaling, consent and motion settings. `tests/my-signs-ui.mjs` exercises optional enrollment, matching, camera cleanup and persistence with simulated input. Mac behavior is unchanged. Check native camera permissions and local storage before adding this step on Mac.

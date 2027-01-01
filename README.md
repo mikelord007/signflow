@@ -41,6 +41,10 @@ Turn on **Use context**, click the highlighted time and choose **Re-sign last se
 
 Choose **Try a translation change** to resolve a simulated disagreement or **Add a missing thought** to preview an edit. **Support form** maps a single explanation and an order line into five proposed answers. Pin the line, inspect the source of each answer, then fill or undo. **Spellings & preferences** offers local corrections and optional saved contact instructions.
 
+### Publish the website
+
+Vercel builds the repository root with `vercel.json` and serves only `dist/web`. The homepage illustrates the Windows desktop flow. Browser practice at `/try` uses sample translations. Leave `SIGNFLOW_ORIGIN` unset for this static deployment. Connected signing requires the separate service described below. Set `SIGNFLOW_WINDOWS_DOWNLOAD` only when a public installer is available.
+
 ### Run checks and package
 
 On x64 Windows, double-click [Build SignFlow.cmd](Build%20SignFlow.cmd) to build the latest Windows branch in a separate checkout. See [first-run setup and output folders](docs/windows-local-build.md).

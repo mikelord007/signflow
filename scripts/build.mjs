@@ -32,11 +32,11 @@ for(const dir of ['desktop','web']){
       copyFileSync('node_modules/@mediapipe/tasks-vision/wasm/'+name,path+'/'+name)
     copyFileSync('packages/media/hands/hand_landmarker.task',path+'/hand_landmarker.task')
   }
-  put(dir,'style.css',['style','review','form','phone','lessons','tour',...(dir==='desktop'?['quick-bar','mascot','ink','desktop','windows','my-signs']:[])].map(name=>readFileSync('packages/ui/'+name+'.css','utf8')).join('\n'))
+  put(dir,'style.css',['style','review','form','phone','lessons','tour','sign-animation',...(dir==='desktop'?['quick-bar','mascot','ink','desktop','windows','my-signs']:[])].map(name=>readFileSync('packages/ui/'+name+'.css','utf8')).join('\n')+(web?'\n'+readFileSync('apps/web/site.css','utf8'):''))
   put(dir,'licenses.txt',dir==='desktop'?credits+'\n\npico facefinder\n'+readFileSync('packages/media/pico/LICENSE','utf8')+handCredits:credits)
   const prefix=web?'/':'./'
   const csp=web?'':'<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'wasm-unsafe-eval\'; object-src \'none\'; base-uri \'none\'; style-src \'self\' \'unsafe-inline\'; connect-src \'self\' '+(origin?origin+' https://api.sign-speak.com':'https://api.sign-speak.com')+'; media-src \'self\' blob:; img-src \'self\' data:">'
-  put(dir,'index.html','<!doctype html><html lang="en"><head><meta charset="utf-8">'+csp+'<meta name="viewport" content="width=device-width, initial-scale=1"><title>SignFlow · Sign in ASL. Write where you work.</title>'+(web?'<link rel="icon" href="/icon32.png">':'')+'<link href="'+prefix+'style.css" rel="stylesheet"></head><body><div id="root"></div><script src="'+prefix+'app.js"></script></body></html>')
+  put(dir,'index.html','<!doctype html><html lang="en"><head><meta charset="utf-8">'+csp+'<meta name="viewport" content="width=device-width, initial-scale=1"><title>SignFlow · Sign in ASL. '+(web?'Write and control your computer.':'Write where you work.')+'</title>'+(web?'<meta name="description" content="Turn American Sign Language into editable English in the apps you use. Explore SignFlow, Nova and My Signs or try a sample reply in your browser."><link rel="icon" href="/icon32.png">':'')+'<link href="'+prefix+'style.css" rel="stylesheet"></head><body><div id="root"></div><script src="'+prefix+'app.js"></script></body></html>')
 }
 icons()
 {

@@ -1,5 +1,6 @@
 import {useState,type ReactNode} from 'react'
-import {ArrowRight,ArrowUpRight,Video,Monitor,ShieldCheck,Menu,X,MousePointer2,Hand,TextSelect,Download,Play} from 'lucide-react'
+import {ArrowUpRight,ShieldCheck,Menu,X} from 'lucide-react'
+import {Landing} from './landing'
 import {Brand} from '../../packages/ui/brand'
 import {enabled} from '../../packages/ui/camera'
 
@@ -28,20 +29,14 @@ if(standalone){
 const practice=here.endsWith('/try')||here==='/try/'
 function Nav(){
   const [open,toggle]=useState(false)
-  return <nav><a className="logo" href="/" aria-label="SignFlow home"><Brand/></a>
-    <div className={'links '+(open?'open':'')} onClick={()=>toggle(false)}><a href="/#how">How it works</a><a href="/#platforms">Platforms</a><a href="/privacy">Privacy</a><a href="/support">Support</a></div>
-    <a className="button primary" href={practice?'/':'/try'}>{practice?'Home':'Try the demo'}<ArrowUpRight/></a>
-    <button className="hamburger icon" aria-expanded={open} aria-label="Menu" onClick={()=>toggle(!open)}>{open?<X/>:<Menu/>}</button>
+  return <nav aria-label="Main" onKeyDown={e=>{if(e.key==='Escape'){
+    toggle(false)
+    e.currentTarget.querySelector('button')?.focus()
+  }}}><a className="logo" href="/" aria-label="SignFlow home"><Brand/></a>
+    <div id="siteLinks" className={'links '+(open?'open':'')} onClick={()=>toggle(false)}><a href="/#how">How it works</a><a href="/#features">Features</a><a href="/#engineering">Under the hood</a><a href="/privacy">Privacy</a></div>
+    <a className="button primary" href={practice?'/':'/#platforms'}>{practice?'Home':'Get SignFlow'}<ArrowUpRight/></a>
+    <button className="hamburger icon" aria-controls="siteLinks" aria-expanded={open} aria-label="Menu" onClick={()=>toggle(!open)}>{open?<X/>:<Menu/>}</button>
   </nav>
-}
-
-function Waves(){
-  return <svg className="waves" viewBox="0 0 1440 550" preserveAspectRatio="none" aria-hidden="true" fill="none">
-    {Array.from({length:22},(_,i)=><g key={i} strokeWidth="1.25">
-      <path stroke="#60ab98" d={`M-40 ${100+i*10} C 95 ${75+i*7}, 108 ${425-i*6}, 283 ${342+i*4} S 519 ${463+i*6}, 621 530`}/>
-      <path stroke="#60ab98" d={`M1490 ${116+i*10} C1328 ${58+i*7} 1341 ${358+i*3} 1184 ${302+i*7} S 1014 ${492+i*3} 835 510`}/>
-    </g>)}
-  </svg>
 }
 
 function Privacy(){return <>
@@ -59,6 +54,9 @@ function Privacy(){return <>
   <p>Sign-Speak’s <a href="https://www.sign-speak.com/legal/customer">customer terms</a> allow it to use content for model training. Read its <a href="https://www.sign-speak.com/legal/privacy">privacy policy</a> before sharing. SignFlow cannot guarantee a date for deletion of provider data.</p>
   <p>SignFlow checks access, keeps session times and usage counts, and temporarily counts requests by network address. Signing video goes directly to the translation provider. If you pair a phone, SignFlow briefly relays draft and final translations to your computer. Pair only your own devices and check the names and numbers on both screens.</p>
 
+  <h3>What about My Signs and Nova?</h3>
+  <p>On Windows, adding and testing personal signs works locally. Your saved library contains hand positions, text and metadata, with no video. Live signing still sends video to Sign-Speak when personal matching is on, even if you hide the preview.</p>
+  <p>For screen tasks, Nova shares the active display, your request and relevant action history with OpenAI through SignFlow’s service. Close sensitive windows before starting. Routine steps can run automatically. Nova asks for confirmation when it identifies actions such as sending, deleting or buying. Press Escape to stop. Actions already completed stay in effect.</p>
   <h3>What if I choose to review a recording?</h3>
   <p>With replay turned on, up to three short recordings stay in memory for up to five minutes. You can delete a recording or clear your draft sooner. Replay is unavailable for phone sessions.</p>
   <p>When you choose View in ASL, review the exact passage before confirming. SignFlow sends that text to Sign-Speak to generate signing. The result may contain errors. Cancel stops playback and requests cancellation of pending work. Completed requests may still count toward your allowance.</p>
@@ -90,42 +88,13 @@ function Help(){return <>
 </>}
 
 export function Site({children}:{children:ReactNode}){
-  return <><Nav/><main>
-    {here==='/privacy'?<article className="read"><Privacy/></article>:here==='/support'?<article className="read"><Help/></article>:<>
-    {practice?<header className="practice"><h1>Try SignFlow</h1>
-      <p>Maya suggested two times. Turn on context to see how “the second one” becomes a specific time in your reply.</p>
-      </header>:<header className="hero">
-        <Waves/>
-        <div className="intro">
-          <div className="overline"><span/>ASL to English dictation</div>
-          <h1>Sign in ASL.<br/><em>Write where you work<span>.</span></em></h1>
-          <p>Turn American Sign Language into English for emails, messages<br className="wide"/> and forms. Choose where your words go.</p>
-          <div className="cta"><a className="button primary" href="/try">Try the demo <ArrowRight/></a><a className="button secondary" href={standalone?'/#windows':WINDOWS_DOWNLOAD||'#windows'}>Download for Windows <Download/></a></div>
-        </div>
-      </header>}
-    {children}
-    <p className="caption"><ShieldCheck/> Practice uses sample translations. No camera or ASL experience needed.</p>
-    {!practice&&<>
-      <section id="how" className="below">
-        <div className="overline">How it works</div><h2>From signing to a reply.</h2>
-        <div className="steps">
-          <div><Hand/><h3>Sign your message</h3><p>Choose where you want to write. Start signing with your camera and SignFlow turns your ASL into English.</p></div>
-          <div><TextSelect/><h3>Check the details</h3><p>Share an invitation to check a date or time. In the editor, you can sign a single phrase again without starting over.</p></div>
-          <div><MousePointer2/><h3>Insert when ready</h3><p>Insert your words in the selected text box. You can still edit them there and decide when to send.</p></div>
-        </div>
-      </section>
-      <section id="platforms" className="below"><div className="overline">Platforms</div><h2>Choose where to write.</h2>
-        <div className="steps">
-          <div><Play/><h3>Browser practice</h3><p>Reply to an invitation, compare two products or fill out a sample support form.</p><a className="more" href="/try">Try the demo <ArrowRight/></a></div>
-          <div><Video/><h3>Live web signing</h3><p>Use a camera and an access code to translate ASL on a connected site. Copy the result into your own app.</p><b>{enabled?'Choose Live signing in the editor':'Unavailable in this preview'}</b></div>
-          <div id="windows" tabIndex={-1}><Monitor/><h3>Windows desktop</h3><p>Focus a supported field in Chrome, Edge or a desktop app and tap Caps Lock twice. Review screen context before inserting.</p>
-            <b>Private preview · unsigned installer</b>
-            <p>{standalone?'Look for SignFlow-0.7.0-Setup.exe in your private Windows package.':'Use the installer from your invitation.'} Check the SHA-256 checksum with the owner before running it.</p>
-          </div>
-        </div>
-      </section>
-      <section className="below privacy"><ShieldCheck/><h2>Context is your choice.</h2><p>Context starts off. Share only the passage you want to use and check the exact words behind each suggestion.</p><a className="more" href="/privacy">Read the privacy guide <ArrowRight/></a></section>
-      <article className="read"><Help/></article>
-    </>}</>}
-  </main><footer><Brand/><a href="/privacy">Privacy</a><a href="/support">Support</a><a href="/try">Practice</a></footer></>
+  return <div className="webSite"><Nav/><main>
+    {here==='/privacy'?<article className="read"><Privacy/></article>:here==='/support'?<article className="read"><Help/></article>:
+      practice?<><header className="practice"><h1>Try SignFlow</h1>
+        <p>Maya suggested two times. Turn on context to see how “the second one” becomes a specific time in your reply.</p>
+      </header>
+      {children}
+      <p className="caption"><ShieldCheck/> Practice uses sample translations. No camera or ASL experience needed.</p></>:
+      <Landing download={standalone?'':WINDOWS_DOWNLOAD} standalone={standalone}/>}
+  </main><footer><Brand/><a href="/privacy">Privacy</a><a href="/support">Support</a><a href="/try">Practice</a></footer></div>
 }

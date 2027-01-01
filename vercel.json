@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm ci --ignore-scripts",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist/web",
+  "rewrites": [
+    { "source": "/try", "destination": "/index.html" },
+    { "source": "/:version(v[0-9.]+)/try", "destination": "/index.html" },
+    { "source": "/privacy", "destination": "/index.html" },
+    { "source": "/support", "destination": "/index.html" }
+  ]
+}
