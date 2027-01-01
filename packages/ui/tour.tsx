@@ -1,7 +1,8 @@
 import {useDraft,useFlowbarField} from './windows-draft'
+import {MySigns} from './my-signs'
 import {WelcomeArt} from './tour-art'
 import {useEffect,useRef,useState} from 'react'
-import {ArrowLeft,ArrowRight,Check,ChevronRight,ClipboardList,Hand,Layers,MessageCircle,Monitor,Smartphone,Video,X} from 'lucide-react'
+import {ArrowLeft,ArrowRight,Check,Plus,ChevronRight,ClipboardList,Hand,Layers,MessageCircle,Monitor,Smartphone,Video,X} from 'lucide-react'
 import {Brand} from './brand'
 import {CameraPanel,enabled,hosted} from './camera'
 import {ReviewPanel,useReview} from './review'
@@ -17,11 +18,16 @@ export function firstVisit(){
 }
 const permissions=window.platform?.macPermissions
 const windows=window.platform?.name==='Windows'
-const allSteps=['welcome',...(windows&&window.platform?.diveStart?['nova'] as const:[]),...(permissions?['permissions'] as const:[]),'camera','context','spelling','review','shortcut','finish'] as const
-const steps=windows?allSteps.filter(s=>s!=='context'&&s!=='spelling'&&s!=='review'):allSteps
-type Page=typeof allSteps[number]|'form'|'pins'|'preferences'|'phone'|'avatar'|'gap'
+const steps=windows?[
+  'welcome',...(window.platform?.diveStart?['nova'] as const:[]),
+  ...(window.platform?.mySigns?['signs'] as const:[]),'camera','shortcut','finish'
+] as const:[
+  'welcome',...(permissions?['permissions'] as const:[]),'camera','context','spelling','review','shortcut','finish'
+] as const
+type Page=typeof steps[number]|'form'|'pins'|'preferences'|'phone'|'avatar'|'gap'
 const copy:Record<Page,[string,string]>={
   welcome:['Hi, I’m SignFlow.','Sign in ASL. I’ll turn it into English you can edit and use in a reply.'],
+  signs:['My Signs','Teach SignFlow a sign for a name or phrase you use often.'],
   nova:['Meet Nova','Use Flow Dive to control your PC in ASL.'],
   permissions:['Set up your Mac.','Choose which features to use. You can change these permissions later in Settings & privacy.'],
   camera:enabled?['Try a sign.','Choose Start signing. When “Signing” appears, try a sign below and choose Finish.']:['Try your camera.','Practice a sign in the preview. Your video stays on this device.'],
@@ -185,6 +191,8 @@ export function Tour({close,shortcut,acceptDraft}:{close:(openEditor?:boolean)=>
   const extra=index<0
   const welcome=page==='welcome',finish=page==='finish'
   const [barActive,setBarActive]=useState(false)
+  const [enrolling,enroll]=useState(false)
+  const canContinue=page==='permissions'||page==='nova'||page==='signs'||done
   const [title,intro]=copy[page]
   const shortIntro=welcome?'Turn ASL into English text you can edit and use anywhere.':
     page==='shortcut'||finish?'':page==='camera'&&enabled?'Choose a sign to try, then start signing.':intro
@@ -209,7 +217,7 @@ export function Tour({close,shortcut,acceptDraft}:{close:(openEditor?:boolean)=>
     if(el)el.scrollTop=0
   },[page])
   const complete=()=>check(true)
-  return <dialog ref={dialog} className={windows?'tour winTour':'tour'} aria-labelledby="tourTitle" onCancel={e=>{e.preventDefault();if(!barActive)exit()}}>
+  return <><dialog ref={dialog} className={windows?'tour winTour':'tour'} aria-labelledby="tourTitle" onCancel={e=>{e.preventDefault();if(!barActive)exit()}}>
     <div className="tourTop">
       <Brand/>
       <button className="link tourExit" disabled={barActive} onClick={()=>exit()}>{finish?'Close':'Skip tour'}<X/></button>
@@ -221,7 +229,7 @@ export function Tour({close,shortcut,acceptDraft}:{close:(openEditor?:boolean)=>
             <div aria-hidden="true">{steps.slice(1,-1).map((s,i)=><i className={i<index?'lit':''} key={s}/>)}</div>
             <span>Step {index} of {steps.length-2}</span>
           </div>}
-        {page==='nova'&&<WelcomeArt scene="nova"/>}
+        {(page==='nova'||page==='signs')&&<WelcomeArt scene={page}/>}
         <h2 ref={heading} id="tourTitle" tabIndex={-1}>{welcome&&window.platform?'Sign in ASL.':windows&&page==='shortcut'?'Try the Flowbar.':title}</h2>
         {windows?shortIntro&&<p className="tourIntro">{shortIntro}</p>:<p className="tourIntro">{welcome&&window.platform?'Turn signing into an English draft. Review the words, then insert them where you work.':intro}</p>}
         {welcome&&windows&&<p className="tourTip">{enabled?'Sign-Speak receives video for translation and possible training. Your microphone stays off.':'Camera previews stay on this PC.'}</p>}
@@ -237,6 +245,10 @@ export function Tour({close,shortcut,acceptDraft}:{close:(openEditor?:boolean)=>
             <>You’re in practice mode. Camera previews stay on this device. You can try sample replies without using your camera.</>}
         </p>}
         {page==='nova'&&<MeetNova/>}
+        {page==='signs'&&<>
+          <button className="tourAddSign" onClick={()=>enroll(true)}><Plus/>Add a sign</button>
+          <p className="tourTip">Training stays on this PC. No video is saved.</p>
+        </>}
         {page==='permissions'&&permissions&&<MacAccess permissions={permissions}/>}
         {(page==='camera'||page==='phone')&&<LiveLesson phone={page==='phone'} result={result} accept={s=>{setResult(s);tell('');check(true)}}
           openResult={windows&&acceptDraft?useTranslation:undefined} note={windows?note:undefined}/>}
@@ -263,9 +275,11 @@ export function Tour({close,shortcut,acceptDraft}:{close:(openEditor?:boolean)=>
     </div>
     <div className="tourFoot">
       {welcome?<small>Camera optional</small>:<button className="link" disabled={barActive} onClick={()=>go(extra?'finish':steps[index-1])}><ArrowLeft/>{extra?'All tools':'Back'}</button>}
-      {!extra&&<button disabled={barActive} className={welcome||finish||page==='permissions'||page==='nova'||done?'primary':'skipStep'} onClick={()=>finish?exit(windows):go(steps[index+1])}>
-        {welcome?'Let’s start':finish?'Open editor':page==='permissions'||page==='nova'||done?'Continue':'Skip step'}<ArrowRight/>
+      {!extra&&<button disabled={barActive} className={welcome||finish||canContinue?'primary':'skipStep'} onClick={()=>finish?exit(windows):go(steps[index+1])}>
+        {welcome?'Let’s start':finish?'Open editor':canContinue?'Continue':'Skip step'}<ArrowRight/>
       </button>}
     </div>
   </dialog>
+  {enrolling&&<MySigns app={window.platform!} page enroll close={()=>enroll(false)}/>}
+  </>
 }

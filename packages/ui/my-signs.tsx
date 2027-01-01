@@ -115,11 +115,11 @@ type View={name:'list'}|{name:'meaning',text:string}|{name:'first',text:string,i
   {name:'verify',text:string,id?:string,first:Template}|{name:'saved',text:string}|
   {name:'example',sign:Sign}|{name:'test',expect?:Sign}
 
-export function MySigns({app,close,page=false}:{app:Platform,close:()=>void,page?:boolean}){
+export function MySigns({app,close,page=false,enroll=false}:{app:Platform,close:()=>void,page?:boolean,enroll?:boolean}){
   const sheet=useRef<HTMLDialogElement>(null)
   const help=useRef<HTMLDialogElement>(null)
   const [state,setState]=useState<SignsState>()
-  const [view,show]=useState<View>({name:'list'})
+  const [view,show]=useState<View>(enroll?{name:'meaning',text:''}:{name:'list'})
   const [note,notify]=useState('')
   const [busy,setBusy]=useState(false)
   const [editing,edit]=useState<{id:string,text:string}>()
@@ -128,7 +128,7 @@ export function MySigns({app,close,page=false}:{app:Platform,close:()=>void,page
   const heading=useRef<HTMLHeadingElement>(null)
   useEffect(()=>{
     // As a page it sits in the window like Flow Dive. Elsewhere it is a sheet.
-    if(page)sheet.current?.show()
+    if(page&&!enroll)sheet.current?.show()
     else sheet.current?.showModal()
     void send({op:'list'})
   },[])
@@ -156,7 +156,7 @@ export function MySigns({app,close,page=false}:{app:Platform,close:()=>void,page
   },[page,editing?.id,removing,view.name])
   // A non-modal Windows page doesn't receive the native dialog cancel event.
   useEffect(()=>{
-    if(!page)return
+    if(!page||enroll)return
     function escape(event:KeyboardEvent){
       if(event.key!=='Escape'||event.defaultPrevented||document.querySelector('dialog:modal'))return
       if(view.name==='list'&&!editing&&!removing)return
@@ -179,7 +179,14 @@ export function MySigns({app,close,page=false}:{app:Platform,close:()=>void,page
     finally{setBusy(false)}
   }
   const signs=state?.signs||[]
-  const go=(next:View,message='')=>{notify(message);setResults([]);edit(undefined);remove('');show(next)}
+  const go=(next:View,message='')=>{
+    if(enroll&&next.name==='list'){
+      // Restore focus and release the camera without waiting for the queued dialog close event.
+      sheet.current?.close()
+      return close()
+    }
+    notify(message);setResults([]);edit(undefined);remove('');show(next)
+  }
   const taken=(text:string,except?:string)=>signs.some(sign=>sign.id!==except&&sign.text.toLowerCase()===text.trim().replace(/\s+/g,' ').toLowerCase())
 
   function firstTake(take:Template|Issue){
@@ -221,7 +228,11 @@ export function MySigns({app,close,page=false}:{app:Platform,close:()=>void,page
   const readOnly=state?.locked||(page&&busy)
   const steps=(n:number,retrain=false)=><p className="signStep">{page&&retrain?'Retrain · ':''}Step {page&&retrain?n-1:n} of {page&&retrain?2:3}</p>
   let body:ReactNode
-  if(!state)body=<p role="status">{note||'Loading your signs…'}</p>
+  if(enroll&&(state?.locked||(!state&&note)))body=<>
+    <p role="alert">{note||'Update SignFlow to change signs saved by a newer version.'}</p>
+    {cancel}
+  </>
+  else if(!state)body=<p role="status">{note||'Loading your signs…'}</p>
   else if(view.name==='meaning')body=<form className="signForm" onSubmit={e=>{
     e.preventDefault()
     const text=view.text.trim().replace(/\s+/g,' ')
@@ -339,6 +350,12 @@ export function MySigns({app,close,page=false}:{app:Platform,close:()=>void,page
     </li>)}</ul>
     {!!state.skipped&&<p className="notice">{state.skipped===1?'One saved sign':state.skipped+' saved signs'} couldn’t be read and {state.skipped===1?'was':'were'} left out.</p>}
   </>
+  // The tour opens only the enrollment flow. Closing it restores the tour
+  // button and leaves the normal My Signs page and its saved list separate.
+  if(enroll)return <dialog ref={sheet} className="mySigns mySignsPage tourEnrollment"
+    data-view={view.name} aria-label="Add a sign" onCancel={e=>{e.preventDefault();if(!busy)go({name:'list'})}}>
+    {body}
+  </dialog>
   const explanation=<>
     <p>Your signs are matched on this computer by hand shape and movement. The examples are stored only in your Windows profile as hand positions. No video is saved, and adding or testing a sign sends nothing anywhere.</p>
     <p>Live signing still sends your camera video to Sign-Speak for ASL translation, including while you make a personal sign. SignFlow then offers your saved text for you to accept.</p>

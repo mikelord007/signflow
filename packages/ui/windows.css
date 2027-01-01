@@ -341,3 +341,49 @@
   .winTour .tourStep .capture .tourCue {padding:8px 10px;font-size:.9rem}
   .winTour .tourStep .capture .frame video {max-height:25dvh}
 }
+
+/* Space the framing reminder away from both camera consent actions. */
+.winTour .capture .cameraConsent {padding-bottom:16px}
+.winTour .cameraConsent+.localCamera .framingGuide {padding:14px 0 0;border-top:1px solid var(--line);border-radius:0}
+.winTour .tourAddSign {color:var(--sf-iris);background:var(--soft);border-color:#cecff8;min-height:40px}
+.winTour .tourStep.signs .tourTip {border:0;margin-top:12px;padding:0}
+.winTour:has(+.tourEnrollment) .tourFilm * {animation-play-state:paused}
+@media(max-height:540px){
+  .winTour .tourStep.signs .tourFilm {max-width:245px}
+  .winTour .tourStep.signs .tourIntro {font-size:.85rem;margin:0 0 8px;line-height:1.35}
+  .winTour .tourStep.signs .tourTip {margin-top:6px;font-size:.75rem}
+  .winTour .camera:has(.cameraConsent) .practiceSigns {display:none}
+}
+
+/* Two matching gestures fill the two training slots. The still frame shows both checks. */
+@media(prefers-reduced-motion:no-preference){
+  .winTour .personalArm {transform-origin:248px 183px;animation:personalTake 6s ease-in-out infinite}
+  .winTour .personalHand {transform-origin:243px 108px;animation:personalWrist 6s ease-in-out infinite}
+  .winTour .takeOne {animation:firstTakeCheck 6s ease-in-out infinite}
+  .winTour .takeLine {animation:takeProgress 6s ease-in-out infinite;stroke-dasharray:69}
+  .winTour .takeTwo {animation:secondTakeCheck 6s ease-in-out infinite}
+  .winTour .takePrompt {animation:takePrompt 6s ease-in-out infinite}
+  .winTour .takeSaved {animation:takeSaved 6s ease-in-out infinite}
+}
+@keyframes personalTake {
+  0%,6%,32%,39%,65%,100% {transform:rotate(-6deg)}
+  20%,53% {transform:rotate(7deg)}
+}
+@keyframes personalWrist {
+  0%,6%,32%,39%,65%,100% {transform:rotate(0)}
+  20%,53% {transform:rotate(18deg)}
+}
+@keyframes firstTakeCheck {
+  0%,25%,100% {opacity:0;transform:scale(.6)}
+  31%,90% {opacity:1;transform:scale(1)}
+}
+@keyframes takeProgress {
+  0%,31%,100% {stroke-dashoffset:69}
+  59%,90% {stroke-dashoffset:0}
+}
+@keyframes secondTakeCheck {
+  0%,58%,100% {opacity:0;transform:scale(.6)}
+  64%,90% {opacity:1;transform:scale(1)}
+}
+@keyframes takePrompt {0%,57%,100% {opacity:1} 62%,94% {opacity:0}}
+@keyframes takeSaved {0%,62%,94%,100% {opacity:0} 67%,90% {opacity:1}}

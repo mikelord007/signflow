@@ -377,6 +377,9 @@ export function Workspace(){
     return ()=>window.removeEventListener('focus',refresh)
   },[app])
   function launchTour(){
+    if(windows&&document.querySelector('.mySignsPage .signForm, .mySignsPage .signCamera')){
+      warn('Finish or cancel your sign before starting the tour.');return
+    }
     if(document.querySelector('.capture[data-active=true], .phoneWriter.isActive')){
       warn('Close the preview or finish your take before starting the tour.');return
     }
@@ -413,7 +416,7 @@ export function Workspace(){
         warn('');setMySigns(true)
       }}><Hand/></IconButton>}<IconButton label="Settings & privacy" onClick={()=>setSettings(true)}><SettingsIcon/></IconButton></span></header>
       {dive&&!signsPage&&<FlowDive app={app} settingsOpen={settings} pending={pendingRestart} close={()=>setDive(false)}/>}
-      {mySigns&&<MySigns app={app} page={signsPage} close={()=>setMySigns(false)}/>}
+      {mySigns&&(!windows||!tour)&&<MySigns app={app} page={signsPage} close={()=>setMySigns(false)}/>}
       {settings&&<Settings draft={draft} app={app} current={shortcut} update={update} close={()=>setSettings(false)} pending={pendingRestart} saved={setPendingRestart}/>}
       {app.liveSetup&&!tour&&(!enabled||pendingRestart)&&<div className="setupPrompt">
         <span>{pendingRestart?'Restart needed':'Live signing is off'}</span>

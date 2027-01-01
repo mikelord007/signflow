@@ -6,7 +6,8 @@ It works when the ASL translation comes back empty.
 
 ## Using it
 
-1. Open SignFlow and select the **My Signs** tab on Windows.
+1. On Windows, open the **My Signs** tab or go to **My Signs** in the Quick tour.
+   In the tour, **Continue** skips training without using the camera.
 2. Choose **Add a sign** and enter the text the sign should type.
 3. Choose **Record the sign**. Make the sign once, then hold still.
 4. Make the same sign again. SignFlow saves it only if the new take matches
