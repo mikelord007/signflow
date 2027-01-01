@@ -7,6 +7,9 @@ import {Live} from '../media/live'
 import {useQuickSounds} from './quick-sounds'
 import {MissingDetail} from './detail'
 import {checkOutput,Provisional,restarts,sentences,type Phrase} from '../core/review'
+import {suggest} from '../core/my-signs/suggest.ts'
+import type {SavedSign} from '../core/my-signs/match.ts'
+import {watchSigns} from './my-signs-client'
 import {desktopLiveError,signingStatus,recoveryShortcut,formatShortcut,type ActionKeys,type DiveMode,type DivePlan} from './platform'
 
 type Phase='opening'|'typing'|'starting'|'signing'|'finishing'|'inserting'|'review'|'error'|'done'
@@ -223,6 +226,39 @@ export function QuickBar(){
   const started=useRef(false)
   const confirmed=useRef(false)
   const commit=useRef<'ready'|'writing'|'recovering'|'failed'>('ready')
+  // Saved personal signs are matched locally on the same camera stream.
+  const [savedSigns,loadSigns]=useState<SavedSign[]>([])
+  const signed=useRef<string[]>([])
+  const signWatch=useRef<ReturnType<typeof watchSigns>>()
+  const signSeen=useRef<(text:string)=>void>()
+  const [personalSign,offerSign]=useState('')
+  const [signHint,hintSign]=useState('')
+  useEffect(()=>{
+    if(!stream||!savedSigns.length)return
+    const watch=signWatch.current=watchSigns(stream,savedSigns,text=>{
+      // A result from a closed bar or an earlier stream is stale.
+      if(closed.current||signWatch.current!==watch)return
+      signed.current.push(text)
+      signSeen.current?.(text)
+    })
+    return ()=>{
+      watch.finish()
+      watch.close()
+      if(signWatch.current===watch)signWatch.current=undefined
+    }
+  },[stream,savedSigns])
+  // End a gesture in progress, then take every saved sign seen in this take.
+  function signsSeen(){
+    signWatch.current?.finish()
+    return signed.current.splice(0)
+  }
+  // Flow Dive: a saved sign becomes the request only when nothing else was
+  // read. Otherwise the translation stays and the sign is shown beside it.
+  function withSigns(heard:string){
+    const sign=suggest(heard,signsSeen())
+    hintSign(sign.kind==='correction'?sign.text:'')
+    return sign.kind==='offer'?sign.text:heard
+  }
   const dive=mode.current
   const awaiting=useRef(false)
   const contextual=scope.current!=='off'
@@ -422,8 +458,9 @@ export function QuickBar(){
           else live.stop()
         },1800)
       },
-      final:async value=>{
+      final:async read=>{
         if(!active())return
+        const value=withSigns(read)
         window.clearTimeout(pauseTimer.current)
         last=''
         if(began){
@@ -489,7 +526,11 @@ export function QuickBar(){
       },
       failed:reason=>{
         if(!active())return
-        if(first)return failed(desktopLiveError(reason))
+        if(first){
+          const sign=suggest('',signsSeen())
+          if(sign.kind==='offer'&&/^No translation received/.test(reason)){first=false;return void offerSaved(sign.text)}
+          return failed(desktopLiveError(reason))
+        }
         endWatch()
         void bar.novaWatch?.(null).catch(()=>{})
         setWatchStatus('Camera off · Esc stops')
@@ -500,6 +541,19 @@ export function QuickBar(){
         }
       }
     })
+    // A saved sign on its own ends the request after the usual pause.
+    signed.current=[]
+    signSeen.current=text=>{
+      if(!active())return
+      if(session.current)hintSign(text)
+      if(last)return
+      window.clearTimeout(pauseTimer.current)
+      pauseTimer.current=window.setTimeout(()=>{
+        if(!active()||last)return
+        if(first)finish()
+        else live.stop()
+      },1800)
+    }
     take.current=live
     await live.start('app://signflow','local',undefined,false,false)
   }
@@ -513,6 +567,7 @@ export function QuickBar(){
     provisional.current?.cancel()
     take.current?.cancel()
     take.current=undefined
+    signWatch.current?.close()
   }
   function close(action:()=>void){
     stop()
@@ -539,6 +594,25 @@ export function QuickBar(){
     if(patch.current){patch.current=undefined;reviewLock.current=false}
     setMessage(reason)
     setPhase(retry.current&&latest.current?'review':'error')
+  }
+  // A saved sign is only ever offered. Using it takes the same explicit
+  // step, and the same single commit, as any reviewed translation.
+  async function offerSaved(value:string){
+    take.current=undefined
+    setStream(undefined)
+    if(mode.current){
+      if(!confirmed.current)return failed('Signing ended before you finished. No command ran.')
+      setText(value)
+      return void prepareDive(value)
+    }
+    setPhase('finishing')
+    const label=await destination.current
+    if(closed.current)return
+    if(scope.current!=='off'){accept(value);revise(n=>n+1)}
+    setTarget(label)
+    setText(value)
+    setMessage('SignFlow recognized your saved sign. Check it before inserting.')
+    setPhase('review')
   }
   async function insert(value:string,recover=false){
     if(reviewLock.current||mode.current||closed.current||commit.current==='writing'||commit.current==='recovering')return
@@ -666,6 +740,9 @@ export function QuickBar(){
     if(document.hidden)return cancel()
     if(handsFree.current)return beginNova()
     const review=provisional.current=new Provisional()
+    signed.current=[]
+    signSeen.current=undefined
+    offerSign('')
     let began=0,duration:number|undefined
     const elapsed=()=>(performance.now()-began)/1000
     const live=new Live({
@@ -696,11 +773,15 @@ export function QuickBar(){
       final:async(value,id,_segments,_turns,notice)=>{
         if(closed.current||take.current!==live)return
         take.current=undefined
+        // A conflicting saved sign is offered in review, never inserted.
+        const sign=suggest(value,signsSeen())
+        const fix=sign.kind==='correction'?sign.text:''
+        offerSign(fix)
         const rows=review.finish('quick',value,id,elapsed())
         // A Windows dictation Finish accepts the final wording. Keep incomplete
         // captures, context, re-signs and commands on their review paths.
         const directFinish=bar.name!=='macOS'&&confirmed.current&&!mode.current&&
-          scope.current==='off'&&!retry.current&&!notice
+          scope.current==='off'&&!retry.current&&!notice&&!fix
         const flagged=!directFinish&&(!!notice||checkOutput(value,duration)||restarts(rows).length||rows.some(row=>row.earlier))
         // Only publish a destination once the user has finished or the
         // provider has stopped. An opening lookup can finish out of order.
@@ -734,13 +815,20 @@ export function QuickBar(){
           return void prepareDive(value,!flagged)
         }
         // A time limit or early provider final is never a requested insert.
-        if(scope.current==='off'&&label&&confirmed.current&&!flagged)return void insert(value)
+        if(scope.current==='off'&&label&&confirmed.current&&!flagged&&!fix)return void insert(value)
         setTarget(label)
         setText(value)
         setMessage(notice||(flagged?'Check the wording before inserting.':confirmed.current?'':'Your camera stopped. Review the text before inserting.'))
         setPhase('review')
       },
-      failed:reason=>{review.cancel();if(take.current===live)failed(desktopLiveError(reason))}
+      failed:reason=>{
+        review.cancel()
+        if(take.current!==live)return
+        // Nothing was translated, but a saved sign was recognized locally.
+        const sign=suggest('',signsSeen())
+        if(sign.kind==='offer'&&!retry.current&&!patch.current&&/^No translation received/.test(reason))return void offerSaved(sign.text)
+        failed(desktopLiveError(reason))
+      }
     })
     take.current=live
     await live.start('app://signflow','local',undefined,true,autoFrame)
@@ -769,6 +857,7 @@ export function QuickBar(){
       session.current=!!talk&&followUps.current
       if(closed.current)return
       if(actionKeys)setKeys(actionKeys)
+      void bar.mySigns?.().then(list=>{if(!closed.current&&Array.isArray(list))loadSigns(list)}).catch(()=>{})
       // Standby windows can wait offscreen for hours. Open only on activation.
       if(animateBar())root.current?.animate([
         {clipPath:'inset(15px 75px round 40px)'},
@@ -915,6 +1004,7 @@ export function QuickBar(){
         </div>
       </div>}
       {caption&&<p className="novaCaption" aria-live="off"><b>Reading your signs<i/><i/><i/></b>{caption}</p>}
+      {signHint&&<p className="novaCaption" role="status"><b>Your saved sign</b>{signHint}</p>}
     </main>
   }
   return <><main data-nova={nova||undefined} data-context={contextual||undefined} data-dive={dive} data-phase={phase} className={'quickBar '+(expanded?'quickDetail':'quickPill')} ref={root} aria-label="SignFlow">
@@ -930,6 +1020,12 @@ export function QuickBar(){
       {dive&&phase==='review'&&!reviewLock.current&&(plan?.click||plan?.computer)&&
         <div className="diveRequest"><b>Your request</b><p>{text}</p></div>}
       {message&&<p role="status" className={replyOnly?'pipAnswer':undefined}>{replyOnly&&!nova&&<b>Nova</b>}{message}</p>}
+      {personalSign&&phase==='review'&&!dive&&!reviewLock.current&&!recovery.checking&&<p className="quickSign" role="status">Your saved sign: <b>{personalSign}</b>
+        <button onClick={()=>{
+          if(!backup){remember(text);previous.current=resolved}
+          if(contextual){result({draft:direct(personalSign),evidence:[]});revise(n=>n+1)}
+          setText(personalSign);offerSign('');setCopied(false)
+        }}>Use my sign</button></p>}
       {!blocked&&backup&&phase==='review'&&!reviewLock.current&&!plan&&!planning&&!recovery.checking&&<button onClick={()=>{
         if(contextual){result(previous.current||{draft:direct(backup),evidence:[]});previous.current=undefined;revise(n=>n+1)}
         setText(backup);remember('')

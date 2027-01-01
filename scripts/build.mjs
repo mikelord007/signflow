@@ -1,4 +1,4 @@
-import {bundle,framingWorker} from './bundle.mjs'
+import {bundle,framingWorker,handsWorker} from './bundle.mjs'
 import {mkdirSync,readFileSync,writeFileSync,copyFileSync,existsSync,rmSync} from 'node:fs'
 import {icons} from './icons.mjs'
 if(existsSync('.env'))process.loadEnvFile()
@@ -12,6 +12,10 @@ if(download){
 }
 const pkg=JSON.parse(readFileSync('package.json'))
 const credits=['react','react-dom','scheduler','lucide-react','@fontsource-variable/inter'].map(n=>n+'\n'+readFileSync('node_modules/'+n+'/LICENSE','utf8')).join('\n\n')
+const mediapipe='node_modules/@mediapipe/tasks-vision/'
+const handCredits='\n\n@mediapipe/tasks-vision '+JSON.parse(readFileSync(mediapipe+'package.json')).version+
+  ' and the MediaPipe Hand Landmarker model (hand_landmarker.task), Apache License 2.0\n'+
+  readFileSync(mediapipe+'NOTICE','utf8')+'\n'+readFileSync(mediapipe+'LICENSE','utf8')
 function put(dir,name,data){writeFileSync('dist/'+dir+'/'+name,data)}
 for(const dir of ['desktop','web']){
   const path='dist/'+dir
@@ -19,11 +23,19 @@ for(const dir of ['desktop','web']){
   const web=dir==='web'
   put(dir,'app.js',await bundle(web,origin,web?download:''))
   copyFileSync('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2',path+'/inter.woff2')
-  if(dir==='desktop')put(dir,'framing.js',await framingWorker())
-  put(dir,'style.css',['style','review','form','phone','lessons','tour',...(dir==='desktop'?['quick-bar','mascot','ink','desktop','windows']:[])].map(name=>readFileSync('packages/ui/'+name+'.css','utf8')).join('\n'))
-  put(dir,'licenses.txt',dir==='desktop'?credits+'\n\npico facefinder\n'+readFileSync('packages/media/pico/LICENSE','utf8'):credits)
+  if(dir==='desktop'){
+    put(dir,'framing.js',await framingWorker())
+    // My Signs tracks hands on this computer. Ship the tracker, its
+    // WebAssembly runtime and the model so it works with no network.
+    put(dir,'hands.js',await handsWorker())
+    for(const name of ['vision_wasm_internal.js','vision_wasm_internal.wasm'])
+      copyFileSync('node_modules/@mediapipe/tasks-vision/wasm/'+name,path+'/'+name)
+    copyFileSync('packages/media/hands/hand_landmarker.task',path+'/hand_landmarker.task')
+  }
+  put(dir,'style.css',['style','review','form','phone','lessons','tour',...(dir==='desktop'?['quick-bar','mascot','ink','desktop','windows','my-signs']:[])].map(name=>readFileSync('packages/ui/'+name+'.css','utf8')).join('\n'))
+  put(dir,'licenses.txt',dir==='desktop'?credits+'\n\npico facefinder\n'+readFileSync('packages/media/pico/LICENSE','utf8')+handCredits:credits)
   const prefix=web?'/':'./'
-  const csp=web?'':'<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; object-src \'none\'; base-uri \'none\'; style-src \'self\' \'unsafe-inline\'; connect-src \'self\' '+(origin?origin+' https://api.sign-speak.com':'https://api.sign-speak.com')+'; media-src \'self\' blob:; img-src \'self\' data:">'
+  const csp=web?'':'<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'wasm-unsafe-eval\'; object-src \'none\'; base-uri \'none\'; style-src \'self\' \'unsafe-inline\'; connect-src \'self\' '+(origin?origin+' https://api.sign-speak.com':'https://api.sign-speak.com')+'; media-src \'self\' blob:; img-src \'self\' data:">'
   put(dir,'index.html','<!doctype html><html lang="en"><head><meta charset="utf-8">'+csp+'<meta name="viewport" content="width=device-width, initial-scale=1"><title>SignFlow · Sign in ASL. Write where you work.</title>'+(web?'<link rel="icon" href="/icon32.png">':'')+'<link href="'+prefix+'style.css" rel="stylesheet"></head><body><div id="root"></div><script src="'+prefix+'app.js"></script></body></html>')
 }
 icons()
