@@ -129,6 +129,7 @@ try{
   await desktopOnly()
   await click('Insert sample')
   await click('Continue')
+  await button('Fill a support form').waitFor()
   await click('Open editor')
   assert.deepEqual(await calls(),actions)
   const granted=await page.evaluate(()=>window.access)
@@ -139,6 +140,7 @@ try{
   for(const [width,height] of [[320,568],[348,440],[464,780],[900,860],[1426,870],[1920,1080]]){
     await page.setViewportSize({width,height})
     await page.evaluate(()=>document.fonts.ready)
+    assert.deepEqual(await page.locator('.panelHeader .tabs button').allTextContents(),['Dictation','Flow Dive'])
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
       'Editor overflowed at '+width+' px and 2x device scale')
   }
@@ -203,6 +205,8 @@ try{
   await desktopOnly()
   assert.deepEqual(await calls(),[['camera',false,'fixture']])
   const context=page.getByRole('textbox',{name:'Context',exact:true})
+  const draft=page.getByLabel('Your draft',{exact:true})
+  await draft.fill('Keep me while exploring Flow Dive.')
   await context.fill('Avery')
   for(const name of ['References','Spelling','Context'])await page.getByRole('tab',{name,exact:true}).click()
   assert.equal(await context.inputValue(),'Avery')
@@ -211,7 +215,9 @@ try{
   await dive.getByText('Control + Option + Space').waitFor()
   await dive.getByText(/shares your active display/).waitFor()
   await click('Sign a command')
+  assert(!await draft.isVisible())
   await click('Dictation')
+  assert.equal(await draft.inputValue(),'Keep me while exploring Flow Dive.')
   assert.equal(await context.inputValue(),'Avery')
   const scope=page.getByLabel('Shortcut source')
   assert.deepEqual(await scope.locator('option').allTextContents(),['Off','Selected text','Active window','Display','Saved pins'])
@@ -223,8 +229,7 @@ try{
   await click('Copy draft')
   await page.evaluate(()=>window.aim())
   await click('Insert at cursor')
-  await click('Support form')
-  await page.getByText('No text box selected').waitFor()
+  assert.equal(await button('Support form').count(),0)
   await desktopOnly()
   assert.deepEqual(await calls(),[['camera',false,'fixture'],['dive','command'],['copy',text],['insert',text]])
   await page.goto(origin+'/#practice')
@@ -247,7 +252,7 @@ try{
     ['wide','',1426,870,'.openDive'],
     ['references','',900,750,'.openDive',()=>page.getByRole('tab',{name:'References'}).click()],
     ['spelling','',900,750,'.openDive',()=>page.getByRole('tab',{name:'Spelling'}).click()],
-    ['form','',900,750,'.openDive',()=>click('Support form')],
+    ['welcome','',900,750,'.openDive',()=>click('Quick tour')],
     ...['Flow Dive','Display & sound'].map(label=>['settings-'+label.split(' ')[0],'',760,720,'.openDive',async()=>{
       await click('Settings & privacy')
       await tab(label).click()

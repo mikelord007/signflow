@@ -8,7 +8,7 @@ import {accessSync,constants,copyFileSync,lstatSync,mkdirSync,mkdtempSync,readdi
 import {basename,join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {signingOrigin} from './desktop-origin.mjs'
-import {icon} from './icons.mjs'
+import {desktopIcon} from './icons.mjs'
 
 const identifier='org.signflow.desktop'
 const renderer=['index.html','app.js','framing.js','style.css','inter.woff2','licenses.txt','icon.ico']
@@ -33,7 +33,7 @@ export function stageApp(target,origin){
     for(const name of names)writeFileSync(join(target,name),checkedBytes(join(dir,name)))
   }
   writeFileSync(join(target,'signing-origin.txt'),origin)
-  writeFileSync(join(target,'icon.png'),icon(256))
+  writeFileSync(join(target,'icon.png'),desktopIcon(256))
 }
 
 export function verifyApp(target,version,origin){
@@ -86,7 +86,7 @@ function buildIcon(work,resources){
   for(const size of [16,32,128,256,512]){
     for(const scale of [1,2]){
       const pixels=size*scale
-      if(!sizes.has(pixels))sizes.set(pixels,icon(pixels))
+      if(!sizes.has(pixels))sizes.set(pixels,desktopIcon(pixels))
       const file='icon_'+size+'x'+size+(scale===2?'@2x':'')+'.png'
       writeFileSync(join(set,file),sizes.get(pixels))
     }

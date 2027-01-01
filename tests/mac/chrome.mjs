@@ -285,33 +285,31 @@ try{
       console.log('::notice::PASS Nova typed into Chrome and refused a stale target')
     }
   }else console.log('::warning::SKIP native Command+V. Event posting permission unavailable.')
-  // The browser may consume Meta+L or leave it in the page. Send a test
-  // edit only when the native helper identifies Chrome's actual address bar.
+  // Edit only when the native helper identifies Chrome's actual address bar.
   const url=page.url()
   const focus=join(temp,'Focus')
   execFileSync('xcrun',['swiftc','-parse-as-library','-D','AX_LIBRARY',
     'apps/desktop/mac/SignFlowAX.swift','tests/mac/ChromeFocus.swift','-o',focus])
   for(const paste of permitted.status===0?[false,true]:[false]){
+    // Chrome remembers an unsent omnibox edit across reloads. Start the
+    // second trial in a fresh tab with a known address and explicit selection.
+    const tab=paste?await context.newPage():page
     if(paste){
-      // Discard the previous edit so verification cannot succeed on stale text.
-      await simple.click()
-      await page.reload()
-      await simple.click()
+      await tab.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<title>Example draft</title><input>'}))
+      await tab.goto(url)
+      await tab.bringToFront()
+      await tab.locator('input').click()
       await delay(300)
     }
-    await page.keyboard.press('Meta+L')
-    await delay(300)
-    if(await page.evaluate(()=>document.hasFocus())){
-      const status=spawnSync(focus,[],{timeout:5000,env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)},
-        stdio:['ignore','inherit','inherit']})
-      assert.ifError(status.error)
-    }
+    const options={timeout:5000,env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)},
+      stdio:['ignore','inherit','inherit']}
+    execFileSync(focus,[],options)
     const address=await attempt(null,{address:true,paste,production:paste})
     await delay(250)
-    assert.equal(page.url(),url)
+    assert.equal(tab.url(),url)
     if(address.code===0){
       assert(address.offered)
-      execFileSync(focus,['--verify'],{timeout:5000,env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)}})
+      execFileSync(focus,['--verify'],options)
       console.log('PASS Chrome address bar',paste?'Command+V':'AX edit','without navigation')
     }else{
       diagnose()

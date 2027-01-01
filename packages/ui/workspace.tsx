@@ -312,12 +312,12 @@ export function Workspace(){
     }
     warn('');setDive(true)
   }
-  function showEditor(isForm:boolean){
-    warn('');setDive(false);setForm(isForm)
+  function showEditor(){
+    warn('');setDive(false)
   }
-  const navigation=app&&<div className="tabs"><button aria-pressed={!inlineDive&&!form} onClick={()=>showEditor(false)}><FileText/>Dictation</button>
+  const navigation=app&&<div className="tabs"><button aria-pressed={!inlineDive} onClick={showEditor}><FileText/>Dictation</button>
         {app.diveStart&&<button className="openDive" aria-pressed={dive} onClick={openDive}><MousePointer2/>Flow Dive</button>}
-        <button aria-pressed={!inlineDive&&form} onClick={()=>showEditor(true)}><ClipboardList/>Support form</button></div>
+      </div>
   const editor=form?<FormSession key={String(live)+reset} app={app} live={live&&!pendingRestart}/>:
     <Session key={String(compare)+live+reset} {...{app,compare,shortcut,take}} live={live&&!pendingRestart}/>
   return <div id="workspace" className={'workspace '+(app?'panel desktopWorkspace '+app.name.toLowerCase():'demo')}>

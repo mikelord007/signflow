@@ -4,6 +4,8 @@ import {createHash} from 'node:crypto'
 import {basename,join,relative} from 'node:path'
 import {crc32,createInflateRaw} from 'node:zlib'
 import assert from 'node:assert/strict'
+import {Data} from 'resedit'
+import {installerArt} from '../scripts/icons.mjs'
 import {auditPayload} from '../scripts/desktop-payload.mjs'
 import {signingOrigin} from '../scripts/desktop-origin.mjs'
 import nodePins from '../scripts/desktop-node.json' with {type:'json'}
@@ -20,6 +22,12 @@ function read(fd,offset,size){
   return data
 }
 
+const icons=Data.IconFile.from(readFileSync(join(stages[0],'resources/app/icon.ico'))).icons
+assert.deepEqual(icons.map(icon=>icon.data.width),[16,20,24,32,40,48,64,128,256])
+function checkIcons(bytes,path){
+  for(const {data} of icons)assert(bytes.includes(Buffer.from(data.bin)),path+' missing '+data.width+'px SignFlow icon')
+}
+
 function checkPE(path,arch,helper){
   const fd=openSync(path,'r')
   try{
@@ -31,6 +39,16 @@ function checkPE(path,arch,helper){
     const machine=header.readUInt16LE(4)
     if(!helper){
       assert.equal(machine,machines[arch],'Expected '+arch+' runtime: '+path)
+      if(basename(path)==='SignFlow.exe'){
+        const table=pe+24+header.readUInt16LE(20)
+        let resources
+        for(let i=0;i<header.readUInt16LE(6);i++){
+          const section=read(fd,table+i*40,40)
+          if(section.toString('ascii',0,5)==='.rsrc')resources=read(fd,section.readUInt32LE(20),section.readUInt32LE(16))
+        }
+        assert(resources,'Missing executable resources')
+        checkIcons(resources,path)
+      }
       return
     }
     // An AnyCPU executable is PE32 with an IL-only CLR header, without
@@ -69,6 +87,7 @@ async function archiveContents(){
     const start=stub.indexOf(Buffer.from('efbeadde4e756c6c736f6674496e7374','hex'))-4
     assert.equal(stub.readUInt16LE(),0x5a4d)
     assert(start>=512&&stub.readUInt32LE(start+24)===size-start,'Invalid NSIS header')
+    checkIcons(stub.subarray(0,start),installer)
     let checksum=0
     for await(const chunk of createReadStream(installer,{start:512,end:size-5}))checksum=crc32(chunk,checksum)
     assert.equal(checksum,read(fd,size-4,4).readUInt32LE(),'Invalid NSIS checksum')
@@ -94,6 +113,9 @@ async function archiveContents(){
 // local install may verify a single stage without the build-time environment.
 const expectedOrigin=stages.length===3?signingOrigin():undefined
 const contents=await archiveContents()
+for(const [name,bmp] of Object.entries(installerArt())){
+  assert(contents.has(createHash('sha256').update(bmp).digest('hex')),'Missing installer artwork: '+name)
+}
 for(const [i,stage] of stages.entries()){
   const arch=arches[i]
   const files=auditPayload(stage,expectedOrigin)
@@ -103,7 +125,7 @@ for(const [i,stage] of stages.entries()){
     // miss a stale build copied to both.
     const root=join(stage,'resources/app')
     const read=name=>readFileSync(join(root,name))
-    for(const name of ['app.js','style.css','index.html','framing.js','inter.woff2']){
+    for(const name of ['app.js','style.css','index.html','framing.js','inter.woff2','icon.ico']){
       assert(read(name).equals(readFileSync(new URL('../dist/desktop/'+name,import.meta.url))),'Renderer mismatch: '+arch+' '+name)
     }
     assert(read('app.js').includes('sfStatus')&&read('style.css').includes('.sfDesktop'),

@@ -384,6 +384,7 @@ try{
   await next()
   await click('Open editor')
   await closed()
+  assert.deepEqual(await p.locator('.panelHeader .tabs button').allTextContents(),['Dictation','Flow Dive'])
   const openDive=p.getByRole('button',{name:'Flow Dive',exact:true})
   const dive=p.getByRole('region',{name:'Flow Dive'})
   const dictation=p.getByRole('button',{name:'Dictation',exact:true})

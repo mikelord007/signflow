@@ -64,7 +64,7 @@ jobs:
           xcrun swiftc -parse-as-library -D AX_LIBRARY apps/desktop/mac/{SignFlowAX,SignFlowNova}.swift -o dist/mac/SignFlowNova
           node tests/mac/chrome.mjs
   native:
-    needs: [accessibility, browser]
+    needs: [accessibility]
     if: github.event.repository.private
     strategy:
       fail-fast: false

@@ -19,6 +19,13 @@ test('macOS renderer uses the production entry point and only the chosen shared 
   for(const name of ['app.js','style.css','index.html','framing.js']){
     assert(readFileSync(join(app,name)).equals(readFileSync(join('dist/desktop',name))))
   }
+  // The 256px PNG embedded in Explorer's ICO is also the Mac menu bar source.
+  const ico=readFileSync(join(app,'icon.ico'))
+  const last=6+16*(ico.readUInt16LE(4)-1)
+  assert(readFileSync(join(app,'icon.png')).equals(ico.subarray(ico.readUInt32LE(last+12))))
+  for(const module of ['nova.cjs','preload.cjs','main.cjs','shortcuts.cjs']){
+    assert(readFileSync(join(app,module)).equals(readFileSync(join('apps/desktop',module))))
+  }
   const css=readFileSync(join(app,'style.css'),'utf8')
   assert(css.includes('.sfDesktop')&&css.includes('.sfStatus'),'Desktop status styles missing from production archive')
   const js=readFileSync(join(app,'app.js'),'utf8')
