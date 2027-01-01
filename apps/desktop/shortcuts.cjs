@@ -108,14 +108,15 @@ function createShortcuts(globalShortcut, trigger, label, launch = spawn) {
 
 // Only Flow Dive is global while idle. Recovery and confirmation are claimed
 // by the relevant Flowbar for the lifetime of a single pending decision.
-const actionDefaults={dive:'Ctrl+Alt+Space',recover:'Alt+Shift+Z',confirm:'Ctrl+Alt+Enter'}
-const actionName=value=>shortcutName(value,false,true)
+const actionDefaults=mac?{dive:'Ctrl+Option+Space',recover:'Command+Option+Z',confirm:'Ctrl+Option+Enter'}:
+  {dive:'Ctrl+Alt+Space',recover:'Alt+Shift+Z',confirm:'Ctrl+Alt+Enter'}
+const actionName=value=>shortcutName(value,!!mac,true)
 function createActionKeys(globalShortcut,profile,runDive,typedKey){
   const {readFileSync,writeFileSync}=require('node:fs')
   const file=path.join(profile,'action-shortcuts.json')
   const actions=Object.keys(actionDefaults)
   let keys={...actionDefaults},registered=false
-  const allowed=key=>key&&key!=='Ctrl+Shift+Space'&&key!==typedKey
+  const allowed=key=>key&&key!==fallback&&key!==typedKey
   try{
     const data=JSON.parse(readFileSync(file,'utf8'))
     const saved=Object.fromEntries(actions.map(id=>[id,actionName(data[id])]))

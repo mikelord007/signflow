@@ -89,5 +89,5 @@ export function CameraChoice(){
       {value&&!choices.some(c=>c.deviceId===value)&&<option value={value}>Saved camera · check access</option>}
       {choices.map((c,i)=><option key={c.deviceId} value={c.deviceId}>{c.label||'Camera '+(i+1)}</option>)}
     </select></label>
-    <p>{error||(window.platform?.name==='Windows'?'Flowbar uses the system default.':'Applies next time you open the editor camera. Use Preview camera to grant access. The Flowbar uses the system default.')}</p></>
+    <p>{error||(window.platform?'Flowbar uses the system default.':'Applies next time you open the editor camera. Use Preview camera to grant access. The Flowbar uses the system default.')}</p></>
 }

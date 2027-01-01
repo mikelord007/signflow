@@ -188,7 +188,7 @@ export function CameraPanel({done,hasText,onCode,busy,setBusy,onText,replacing,a
     let continued=false
     let input:MediaStream|undefined
     const take=new Live({
-      manualFinish:window.platform?.name==='Windows',
+      manualFinish:!!window.platform,
       continuation:allowContinuation&&!piece&&!replacing&&!review?.replacing?offerContinuation:undefined,
       nextTurn:s=>{continued=true;review?.nextTurn(s);setInterim('')},
       status:s=>{

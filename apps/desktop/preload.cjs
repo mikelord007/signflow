@@ -19,7 +19,7 @@ if(process.argv.includes('--signflow-ink')){
     },
     move:phase=>ipcRenderer.send('signflow:mascot-move',phase),
     press:()=>ipcRenderer.send('signflow:mascot-press'),
-    ...(process.platform==='win32'?{close:()=>ipcRenderer.send('signflow:mascot-close')}:{}),
+    close:()=>ipcRenderer.send('signflow:mascot-close'),
     hide:()=>ipcRenderer.send('signflow:mascot-hide')
   })
 } else if (process.argv.includes('--signflow-bar')) {
@@ -65,20 +65,18 @@ if(process.argv.includes('--signflow-ink')){
   diveStart: mode => invoke('dive-start',mode),
   diveMascot: enabled => invoke('dive-mascot',enabled),
   diveKey: () => invoke('dive-key'),
-  ...(process.platform==='win32'?{
-    novaFollowUps:value=>invoke('nova-follow-ups',value),
-    recordShortcut(callback){
-      const handler=(_,key)=>callback(key)
-      ipcRenderer.on('signflow:recorded',handler)
-      void invoke('record-shortcut',true)
-      return ()=>{
-        ipcRenderer.removeListener('signflow:recorded',handler)
-        void invoke('record-shortcut',false)
-      }
-    },
-    actionKeys: () => invoke('action-keys'),
-    setActionKey: (id,value) => invoke('action-keys',{id,value})
-  }:{}),
+  novaFollowUps:value=>invoke('nova-follow-ups',value),
+  recordShortcut(callback){
+    const handler=(_,key)=>callback(key)
+    ipcRenderer.on('signflow:recorded',handler)
+    void invoke('record-shortcut',true)
+    return ()=>{
+      ipcRenderer.removeListener('signflow:recorded',handler)
+      void invoke('record-shortcut',false)
+    }
+  },
+  actionKeys: () => invoke('action-keys'),
+  setActionKey: (id,value) => invoke('action-keys',{id,value}),
   autoSign: value => invoke('auto-sign',value),
   preview: enabled => invoke('preview',enabled),
   autoFrame: enabled => invoke('auto-frame',enabled),
@@ -86,7 +84,7 @@ if(process.argv.includes('--signflow-ink')){
   effectiveModel: () => invoke('effective-model'),
   dismissSeconds: value => invoke('dismiss-seconds',value),
   sounds: value => invoke('sounds',value),
-  ...(process.platform==='win32'?{onFinishSigning:callback=>subscribe('signflow:finish-signing',callback)}:{}),
+  onFinishSigning:callback=>subscribe('signflow:finish-signing',callback),
   setCapturing: active => ipcRenderer.send('signflow:capturing',active),
   ...(process.platform==='darwin'?{name:'macOS',macPermissions:action=>invoke('mac-permissions',action)}:{name:'Windows'}),
   localLive: process.argv.includes('--signflow-local-mode'),

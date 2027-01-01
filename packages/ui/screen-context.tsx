@@ -30,17 +30,16 @@ export function ScreenSettings({app,clear}:{app:Platform,clear:()=>void}){
   },[])
   const current=config?.setting
   const change=(setting:Setting)=>save({...setting,once:config?.once??true})
-  const windows=app.name==='Windows'
-  const fields=<>
-    {(!windows||current?.scope!=='off')&&<p>{windows?'Review local text before sharing it with OpenAI.':
-      'Choose what to read locally when you use the shortcut. You’ll review the text before sharing anything with OpenAI.'}</p>}
-    {app.name==='macOS'&&<p>To read text from other apps, allow Accessibility in Settings &amp; privacy. Display and local OCR also need Screen Recording.</p>}
+  return <section className="screenOptions">
+    <h3><Monitor/>Screen context</h3>
+    {current&&current.scope!=='off'&&<p>Review local text before sharing it with OpenAI.</p>}
+    {app.name==='macOS'&&current&&['window','display','selection'].includes(current.scope)&&<p>To read text from other apps, allow Accessibility in Settings &amp; privacy. Display and local OCR also need Screen Recording.</p>}
     <label>Shortcut source <select value={current?.scope||'off'} disabled={!config}
       onChange={e=>{const scope=e.target.value as Scope
         void save({scope,display:config?.displays[0]?.id,once:config?.once||config?.base==='off'})}}>
       {Object.entries(labels).map(([id,name])=><option key={id} value={id}>{name}</option>)}
     </select></label>
-    {current&&(!windows||current.scope!=='off'||config?.once||!!config?.pins.length)&&<>
+    {current&&(current.scope!=='off'||config?.once||!!config?.pins.length)&&<>
       {current.scope==='display'&&<label>Screen <select value={current.display} onChange={e=>change({...current,display:Number(e.target.value)})}>
         {config?.displays.map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select></label>}
       {(current.scope==='window'||current.scope==='display')&&<>
@@ -59,15 +58,7 @@ export function ScreenSettings({app,clear}:{app:Platform,clear:()=>void}){
       <button onClick={()=>{clear();void save('clear')}}>Clear scope and pins</button>
     </>}
     {message&&<p role="status">{message}</p>}
-  </>
-  if(windows)return <section className="screenOptions">
-    <h3><Monitor/>Screen context</h3>
-    {fields}
   </section>
-  return <details className="screenOptions">
-    <summary>{window.platform&&<Monitor/>}Screen context · {current?labels[current.scope]:'Off'}{config?.once?' · next take':''}</summary>
-    {fields}
-  </details>
 }
 
 type Outcome=Awaited<ReturnType<typeof resolveContext>>

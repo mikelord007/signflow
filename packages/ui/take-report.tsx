@@ -35,7 +35,7 @@ export function useTakeReport(){
           <dt>Selected context items</dt><dd>{take.count}</dd>
           <dt>Correction applied</dt><dd>{corrected?'Yes':'No'}</dd>
         </dl>
-      if(window.platform?.name==='Windows')return <WindowsReport key={take.start}>{report}</WindowsReport>
+      if(window.platform)return <WindowsReport key={take.start}>{report}</WindowsReport>
       return <details key={take.start} className="takeReport">
         <summary>How this worked</summary>
         {report}

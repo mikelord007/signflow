@@ -8,7 +8,7 @@ import {ReviewPanel,useReview} from './review'
 import {AvatarReader} from './avatar'
 import {Lesson} from './lessons'
 import {MacAccess} from './mac-permissions'
-import {formatShortcut,recoveryShortcut,signingShortcut} from './platform'
+import {diveShortcut,formatShortcut,recoveryShortcut,signingShortcut} from './platform'
 
 const seen='signflow:tour:1'
 export function firstVisit(){
@@ -16,11 +16,11 @@ export function firstVisit(){
   try{return localStorage.getItem(seen)!=='done'}catch{return true}
 }
 const permissions=window.platform?.macPermissions
-const steps=['welcome',...(window.platform?.name==='Windows'&&window.platform.diveStart?['nova'] as const:[]),...(permissions?['permissions'] as const:[]),'camera','context','spelling','review','shortcut','finish'] as const
+const steps=['welcome',...(window.platform?.diveStart?['nova'] as const:[]),...(permissions?['permissions'] as const:[]),'camera','context','spelling','review','shortcut','finish'] as const
 type Page=typeof steps[number]|'form'|'pins'|'preferences'|'phone'|'avatar'|'gap'
 const copy:Record<Page,[string,string]>={
   welcome:['Hi, I’m SignFlow.','Sign in ASL. I’ll turn it into English you can edit and use in a reply.'],
-  nova:['Meet Nova','Sign a command in Flow Dive and Nova can do things for you on your PC.'],
+  nova:['Meet Nova','Sign a command in Flow Dive and Nova can do things for you on your computer.'],
   permissions:['Set up your Mac.','Choose which features to use. You can change these permissions later in Settings & privacy.'],
   camera:enabled?['Try a sign.','Choose Start signing. When “Signing” appears, try a sign below and choose Finish.']:['Try your camera.','Practice a sign in the preview. Your video stays on this device.'],
   context:['Which time works?','Try sharing Maya’s invitation to see what “the second one” means.'],
@@ -103,7 +103,7 @@ function MeetNova(){
   const [off,setOff]=useState(!app.localLive)
   useEffect(()=>{
     void Promise.all([app.diveKey?.(),app.actionKeys?.(),app.autoSign?.()]).then(([available,keys,automatic])=>{
-      if(available)setShortcut(formatShortcut(keys?.dive||'Ctrl+Alt+Space'))
+      if(available)setShortcut(diveShortcut(app.name,keys))
       if(automatic===false)setOff(true)
     }).catch(()=>{})
   },[app])
@@ -118,7 +118,7 @@ function MeetNova(){
       <p><b>“Circle the Settings button.”</b> Nova shows you where to look.</p>
       <p><b>“Find ASL lessons on YouTube.”</b> Review the search before Nova opens it.</p>
     </div>
-    <p className="tourTip">Sign-Speak translates video. Nova uses OpenAI for requests and screen tasks. Press Esc to cancel.</p>
+    <p className="tourTip">Sign-Speak translates video. For screen tasks, Nova shares the active display with OpenAI through Cloudflare. Press Esc to cancel.</p>
   </>
 }
 function PracticeSigns(){
@@ -216,7 +216,7 @@ export function Tour({close,shortcut,acceptDraft}:{close:()=>void,shortcut:strin
         {page==='permissions'&&permissions&&<MacAccess permissions={permissions}/>}
         {(page==='camera'||page==='phone')&&<LiveLesson phone={page==='phone'} result={result} accept={s=>{setResult(s);check(true)}}/>}
         {(page==='context'||page==='review'||page==='spelling'||page==='form'||page==='pins'||page==='preferences')&&<Lesson kind={page} onComplete={complete}/>}
-        {page==='context'&&<p className="tourTip">{window.platform?'In the editor, open Resolve references and paste the invitation. Check the excerpt before sharing.':'You choose which messages SignFlow can use.'}</p>}
+        {page==='context'&&<p className="tourTip">{window.platform?'In the editor, open References and paste the invitation. Check the excerpt before sharing.':'You choose which messages SignFlow can use.'}</p>}
         {page==='spelling'&&<p className="tourTip">Save a spelling for this site or app in Spellings & preferences.</p>}
         {page==='review'&&<p className="tourTip">You can also edit or re-sign just one sentence.</p>}
         {page==='shortcut'&&<InsertExample shortcut={shortcut} done={done} complete={complete}/>}

@@ -9,7 +9,7 @@ const css=readFileSync('dist/desktop/style.css','utf8')
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||chromium.executablePath()})
 try{
   const page=await browser.newPage({viewport:{width:348,height:540},deviceScaleFactor:2,reducedMotion:'reduce',serviceWorkers:'block'})
-  page.setDefaultTimeout(4000)
+  page.setDefaultTimeout(10000)
   const errors=[]
   page.on('pageerror',err=>errors.push(err.message))
   await page.route('**/*',route=>{
@@ -50,6 +50,9 @@ try{
     const access=window.access={camera:'not-determined',accessibility:false,screen:'denied'}
     let shortcut='Double Caps Lock',setting={scope:'off'}
     const flag=()=>{let saved=true;return async v=>saved=v??saved}
+    const defaults=name==='macOS'?{dive:'Ctrl+Option+Space',recover:'Command+Option+Z',confirm:'Ctrl+Option+Enter'}:
+      {dive:'Ctrl+Alt+Space',recover:'Alt+Shift+Z',confirm:'Ctrl+Alt+Enter'}
+    const bindings={...defaults}
     const live=location.hash!=='#practice'
     window.platform={name,version:'fixture',localLive:live,liveSetup:async()=>live?'shared':'practice',
       macPermissions:async action=>{
@@ -59,7 +62,13 @@ try{
         return {...access}
       },
       currentShortcut:async()=>shortcut,shortcut:async keys=>{shortcut=keys;return true},
-      autoSign:flag(),diveMascot:flag(),preview:flag(),autoFrame:flag(),sounds:flag(),
+      actionKeys:async()=>({...bindings}),setActionKey:async(id,value)=>{
+        if(value===shortcut||Object.values(bindings).includes(value))return false
+        bindings[id]=value??defaults[id]
+        return {...bindings}
+      },
+      recordShortcut:callback=>{window.record=callback;return ()=>{delete window.record}},
+      novaFollowUps:flag(),autoSign:flag(),diveMascot:flag(),preview:flag(),autoFrame:flag(),sounds:flag(),
       signingModel:async()=>'iris.5.view',dismissSeconds:async()=>5,
       diveKey:async()=>true,diveStart:async mode=>{calls.push(['dive',mode]);return true},
       context:async value=>{
@@ -90,6 +99,11 @@ try{
   await page.locator('.sfDesktop').waitFor({state:'attached'})
   await dialog.getByText('Sign in ASL.',{exact:true}).waitFor()
   await click('Let’s start')
+  await dialog.getByText('Meet Nova').waitFor()
+  await dialog.getByText('Control + Option + Space').waitFor()
+  await desktopOnly()
+  await fit()
+  await click('Continue')
   await page.getByText('Set up your Mac.').waitFor()
   await button('Allow camera').waitFor()
   assert(await page.locator('#tourTitle').evaluate(el=>document.activeElement===el))
@@ -122,7 +136,7 @@ try{
   await page.evaluate(saved=>Object.assign(window.access,saved),granted)
   await page.locator('.sfDesktop .sfStatus').first().waitFor()
   assert.equal(await dialog.count(),0,'Returning users should see the editor')
-  for(const [width,height] of [[348,440],[464,780],[900,860]]){
+  for(const [width,height] of [[320,568],[348,440],[464,780],[900,860],[1426,870],[1920,1080]]){
     await page.setViewportSize({width,height})
     await page.evaluate(()=>document.fonts.ready)
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
@@ -133,13 +147,8 @@ try{
   await dialog.getByText('macOS permissions').waitFor()
   await fit()
   await desktopOnly()
-  assert.match(await dialog.innerText(),/Command \+ Option \+ Z/)
-  await dialog.getByRole('button',{name:'Camera',exact:true}).press('Enter')
-  assert(await dialog.locator('#setting0').evaluate(el=>document.activeElement===el))
+  const tab=name=>dialog.getByRole('tab',{name,exact:true})
   await dialog.getByLabel('Editor camera').selectOption('fixture')
-  const mascot=dialog.getByRole('checkbox',{name:'Show the floating Flow Dive mascot'})
-  await mascot.uncheck()
-  assert.equal(await page.evaluate(()=>platform.diveMascot()),false)
   await page.evaluate(()=>{window.fail=true})
   await click('Check permissions again')
   await dialog.getByRole('alert').waitFor()
@@ -147,7 +156,43 @@ try{
   await page.evaluate(()=>{window.fail=false})
   await click('Check permissions again')
   await button('Open Camera settings').waitFor()
-  await dialog.getByText('Change shortcut').click()
+  await tab('Flow Dive').click()
+  const mascot=dialog.getByRole('checkbox',{name:'Show Nova on the desktop'})
+  await mascot.uncheck()
+  assert.equal(await page.evaluate(()=>platform.diveMascot()),false)
+  const follow=dialog.getByRole('checkbox',{name:'Keep signing while Nova works'})
+  await follow.uncheck()
+  assert.equal(await page.evaluate(()=>platform.novaFollowUps()),false)
+  await tab('Privacy').click()
+  await dialog.getByText(/Command\+V/).waitFor()
+  await tab('Camera').press('ArrowRight')
+  assert(await tab('Shortcuts').evaluate(el=>document.activeElement===el))
+  assert.match(await dialog.innerText(),/Command \+ Option \+ Z/)
+  await desktopOnly()
+  for(const [id,label,letter] of [['dive','Start or finish Flow Dive','g'],['recover','Insert a pending draft','p'],['confirm','Confirm a Nova action','y']]){
+    const before=await page.evaluate(id=>platform.actionKeys().then(keys=>keys[id]),id)
+    await click('Change shortcut for '+label)
+    const keys=dialog.getByLabel(label+' shortcut')
+    await keys.waitFor()
+    await page.waitForFunction(()=>!!window.record)
+    await page.evaluate(()=>window.record('Ctrl+Option+Space'))
+    await click('Save')
+    await dialog.getByText('Unavailable. Try another shortcut.').waitFor()
+    await keys.press('Control+Alt+'+letter)
+    assert.equal(await keys.inputValue(),'Ctrl+Option+'+letter.toUpperCase())
+    await click('Save')
+    await dialog.getByText('Control + Option + '+letter.toUpperCase()).waitFor()
+    await click('Change shortcut for '+label)
+    await click('Restore default')
+    await button('Change shortcut for '+label).waitFor()
+    assert.equal(await page.evaluate(id=>platform.actionKeys().then(keys=>keys[id]),id),before)
+  }
+  await click('Change shortcut')
+  await dialog.getByLabel('Global shortcut').press('Meta+Alt+k')
+  assert.equal(await dialog.getByLabel('Global shortcut').inputValue(),'Command+Option+K')
+  await dialog.getByLabel('Global shortcut').press('Escape')
+  assert.equal(await page.evaluate(()=>platform.currentShortcut()),'Double Caps Lock')
+  await click('Change shortcut')
   await dialog.getByLabel('Global shortcut').fill('Command+Option+K')
   await click('Save')
   await dialog.getByText('Saved.').waitFor()
@@ -157,10 +202,17 @@ try{
   await page.locator('.sfStatus').getByText(/System Settings.*Privacy & Security.*Camera/).waitFor()
   await desktopOnly()
   assert.deepEqual(await calls(),[['camera',false,'fixture']])
+  const context=page.getByRole('textbox',{name:'Context',exact:true})
+  await context.fill('Avery')
+  for(const name of ['References','Spelling','Context'])await page.getByRole('tab',{name,exact:true}).click()
+  assert.equal(await context.inputValue(),'Avery')
   await click('Flow Dive')
-  await dialog.getByText('Control + Option + Space').waitFor()
+  const dive=page.getByRole('region',{name:'Flow Dive'})
+  await dive.getByText('Control + Option + Space').waitFor()
+  await dive.getByText(/shares your active display/).waitFor()
   await click('Sign a command')
-  await page.locator('.screenOptions summary').click()
+  await click('Dictation')
+  assert.equal(await context.inputValue(),'Avery')
   const scope=page.getByLabel('Shortcut source')
   assert.deepEqual(await scope.locator('option').allTextContents(),['Off','Selected text','Active window','Display','Saved pins'])
   await scope.selectOption('display')

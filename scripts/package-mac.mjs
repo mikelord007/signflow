@@ -14,7 +14,7 @@ const identifier='org.signflow.desktop'
 const renderer=['index.html','app.js','framing.js','style.css','inter.woff2','licenses.txt','icon.ico']
 const desktop=['package.json','start.cjs','main.cjs','preload.cjs','mac.cjs','guard.cjs',
   'shortcuts.cjs','mascot.cjs','local-proxy.cjs','service-client.cjs','screen-context.cjs',
-  'context-resolver.cjs','context-protocol.mjs','context-source.cjs','dive.cjs','ink.cjs']
+  'context-resolver.cjs','context-protocol.mjs','context-source.cjs','dive.cjs','ink.cjs','nova.cjs']
 const forbidden=/s8k_(?:sk|ak)_|sk-proj-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY|Bearer\s+[a-zA-Z0-9_.-]{16,}|X-Amz-Signature=|OPENAI_(?:FLOW_DIVE|API)_KEY|SIGN_SPEAK_API_KEY|SIGNFLOW_(?:JUDGE|ACCESS)_CODE|SyntheticCamera|packaged-camera\.invalid|window\.fixture|use-fake-device-for-media-stream|--signflow-(?:mock|test|fake)|desktop-(?:live-)?smoke|SIGNFLOW_COMET_TEST/i
 
 function checkedBytes(path){
@@ -118,7 +118,7 @@ function signFrameworks(frameworks,version){
 
 function verifyBundle(bundle,arch,version,origin){
   const contents=join(bundle,'Contents')
-  for(const name of ['SignFlow','SignFlowAX','SignFlowVision','SignFlowLocate']){
+  for(const name of ['SignFlow','SignFlowAX','SignFlowVision','SignFlowLocate','SignFlowNova']){
     const path=join(contents,'MacOS',name)
     accessSync(path,constants.X_OK)
     assert.equal(run('lipo','-archs',path),arch,'Wrong architecture for '+name)
@@ -156,7 +156,7 @@ function packageMac(){
     stageApp(join(resources,'app'),origin)
     buildIcon(work,resources)
     brand(bundle,'Electron','SignFlow',identifier,version)
-    for(const name of ['SignFlowAX','SignFlowVision','SignFlowLocate']){
+    for(const name of ['SignFlowAX','SignFlowVision','SignFlowLocate','SignFlowNova']){
       const helper=join(contents,'MacOS',name)
       writeFileSync(helper,checkedBytes(join('dist/mac',name)),{mode:0o755,flag:'wx'})
       sign(helper,'--identifier',identifier+'.'+name.toLowerCase())

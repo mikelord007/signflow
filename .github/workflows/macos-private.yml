@@ -25,6 +25,13 @@ jobs:
       - name: Compile native Nova with the shared Accessibility guards
         if: ${{ !cancelled() }}
         run: xcrun swiftc -parse-as-library -D AX_TRACE -D AX_LIBRARY apps/desktop/mac/{SignFlowAX,SignFlowNova}.swift -o "$RUNNER_TEMP/TraceNova"
+      - name: Exercise native Nova against a disposable Cocoa window
+        if: ${{ !cancelled() }}
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          xcrun swiftc -parse-as-library tests/mac/NovaTests.swift -o "$RUNNER_TEMP/NovaTests"
+          "$RUNNER_TEMP/NovaTests" "$RUNNER_TEMP/TraceNova"
       - name: Test locating and pressing a reviewed native control
         if: ${{ !cancelled() }}
         env:

@@ -21,7 +21,13 @@ export function signingShortcut(name:DesktopName){
   return name==='macOS'?'Command + Shift + Space':'Ctrl + Shift + Space'
 }
 export type ActionKeys={dive:string,recover:string,confirm:string}
-export const formatShortcut=(keys:string)=>keys.replaceAll('+',' + ')
+export function formatShortcut(keys:string,name=window.platform?.name??window.quickBar?.name){
+  const label=name==='macOS'?keys.replace(/^Ctrl\+/,'Control+'):keys
+  return label.replaceAll('+',' + ')
+}
+export function diveShortcut(name:DesktopName,keys?:ActionKeys){
+  return formatShortcut(keys?.dive||(name==='macOS'?'Ctrl+Option+Space':'Ctrl+Alt+Space'),name)
+}
 export function recoveryShortcut(name?:DesktopName){
   return name==='macOS'?'Command + Option + Z':'Alt + Shift + Z'
 }

@@ -218,7 +218,7 @@ app.whenReady().then(async()=>{
     "document.querySelector('[aria-label=Translation]')?.value==='Hello Mac'&&document.body.innerText.includes('Command + Option + Z')"))
   assert(await quick("fixture.unexpected===0&&fixture.stops===1&&fixture.deletes===1&&fixture.tracks[0].readyState==='ended'"))
   await capture(bar,'recovery')
-  assert(globalShortcut.isRegistered('Command+Alt+Z'))
+  assert(globalShortcut.isRegistered('Command+Option+Z'))
   const expected=['/desktop/session','/desktop/session/release']
   if(permissions.accessibility){
     const {spawn,execFileSync}=require('node:child_process')
@@ -234,7 +234,7 @@ app.whenReady().then(async()=>{
       await until('focus external Cocoa fixture',()=>observed==='READY\n')
       await wait(300)
       active()
-      press('Command+Alt+Z')
+      press('Command+Option+Z')
       await until('recover into Cocoa fixture',()=>observed.includes('RECOVERED')&&bar.isDestroyed())
       const next=await until('another fresh standby',()=>bars.shift())
       assert(await run(next,'('+installPeer+')()'))
@@ -258,7 +258,7 @@ app.whenReady().then(async()=>{
     console.log('SKIP packaged native insertion, Accessibility unavailable')
     await quick("document.querySelector('.quickCancel').click()")
   }
-  await until('cleanup',()=>bar.isDestroyed()&&!globalShortcut.isRegistered('Command+Alt+Z'))
+  await until('cleanup',()=>bar.isDestroyed()&&!globalShortcut.isRegistered('Command+Option+Z'))
   assert.deepEqual(requests,expected)
 
   const typed=await until('typed standby',()=>bars.shift())
@@ -267,7 +267,7 @@ app.whenReady().then(async()=>{
   panel.show()
   panel.focus()
   await until('editor active',()=>panel.isFocused())
-  press('Ctrl+Shift+Alt+Space')
+  press('Ctrl+Shift+Option+Space')
   await until('typed Flow Dive',()=>typed.isVisible()&&typed.isFocused()&&run(typed,"!!document.querySelector('.diveReview textarea')"))
   await run(typed,`(()=>{
     const box=document.querySelector('.diveReview textarea')
