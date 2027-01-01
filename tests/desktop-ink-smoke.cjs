@@ -12,7 +12,7 @@ const ink=require('./ink.cjs')
 const wait=ms=>new Promise(done=>setTimeout(done,ms))
 const profile=app.getPath('userData')
 const clicked=join(profile,'clicked')
-const phrase='Click Settings'
+const phrase='Click Send'
 const typed=process.env.SIGNFLOW_FIXTURE_INPUT==='typed'
 let stage='startup',external=0,proposals=0,signingRequests=0
 function finish(code,detail){
@@ -72,27 +72,71 @@ app.whenReady().then(async()=>{
   assert(app.commandLine.hasSwitch('use-fake-device-for-media-stream')&&profile.toLowerCase()===process.cwd().toLowerCase())
   const fixture=process.env.SIGNFLOW_FIXTURE_PID
   assert.equal(fixture,String(process.ppid))
-  dive.interpret=async value=>{
-    assert.equal(value,phrase)
-    proposals++
-    return {kind:'click',control:'Settings',style:'circle'}
+  // Ordinary navigation no longer requires review. Exercise the actual
+  // Nova path with an inert WinForms button whose label needs approval.
+  // Intercept the service boundary before starting. Never transmit a frame.
+  const nova=require('./nova.cjs')
+  const native=nova.native
+  dive.interpret=dive.launch=()=>assert.fail('Unexpected catalog action')
+  let snapshot,frame,approved,invoked=false,verified=false,confirmed=false
+  async function target(signal){
+    const marker=await ink.locate('Send',signal)
+    const [x,y,w,h,window,pid]=marker.split(',')
+    assert.equal(pid,fixture)
+    if(snapshot)assert.equal(marker,snapshot)
+    snapshot=marker
+    return {x:Number(x)+Number(w)/2,y:Number(y)+Number(h)/2,window:window+','+pid}
   }
-  dive.launch=()=>assert.fail('Unexpected launch')
-  const locate=ink.locate
-  let snapshot,observedFocus=false,invoked=false
-  ink.locate=async(control,signal,verify)=>{
-    assert.equal(control,'Settings')
-    assert.equal(verify,snapshot)
-    if(verify){
-      assert(observedFocus&&!invoked)
-      assert.equal(verify.split(',')[5],fixture)
-      assert(!overlay||overlay.isDestroyed())
-      invoked=true
+  nova.native=async(data,signal)=>{
+    stage='Nova native '+data.op
+    const button=await target(signal)
+    if(data.op==='look'){
+      const seen=await native(data,signal)
+      assert.equal(seen.window,button.window)
+      frame=seen
+      return seen
     }
-    const result=await locate(control,signal,verify)
-    assert.equal(result.split(',')[5],fixture)
-    snapshot=result
-    return result
+    assert.equal(data.kind,'click')
+    assert.equal(data.window,button.window)
+    assert(Math.abs(data.x-button.x)<=4&&Math.abs(data.y-button.y)<=4)
+    if(data.op==='prepare'){
+      const proposal=await native(data,signal)
+      assert.equal(proposal.control,'Send')
+      assert.equal(proposal.window,button.window)
+      approved=proposal.stamp
+      return proposal
+    }
+    assert.equal(data.op,'apply')
+    assert(confirmed&&approved&&!invoked&&overlay.isDestroyed())
+    assert.equal(data.stamp,approved)
+    invoked=true
+    return native(data,signal)
+  }
+  globalThis.fetch=async(url,options)=>{
+    const route=new URL(url).pathname
+    stage='Nova simulated '+route
+    assert.equal(options.method,'POST')
+    if(route==='/desktop/status')return Response.json({},{headers:{'X-SignFlow-Nova':'1'}})
+    assert.equal(route,'/desktop/nova')
+    const request=JSON.parse(options.body)
+    stage='Nova simulated '+request.op
+    assert.equal(request.goal,phrase)
+    assert(frame?.image&&request.image===frame.image,'Expected a local display observation')
+    if(request.op==='verify'){
+      assert(invoked&&existsSync(clicked))
+      verified=true
+      return Response.json({complete:true,show:false})
+    }
+    assert.equal(request.op,'plan')
+    if(invoked){
+      await until(()=>existsSync(clicked))
+      return Response.json({answer:'[DONE] Fixture clicked.'})
+    }
+    assert.equal(++proposals,1)
+    const button=await target(options.signal)
+    return Response.json({actions:[{type:'click',button:'left',
+      x:Math.floor((button.x-frame.left)*frame.w/frame.width),
+      y:Math.floor((button.y-frame.top)*frame.h/frame.height)}]})
   }
   const barSession=session.fromPartition('signflow-bar',{cache:false})
   const inkSession=session.fromPartition('signflow-ink',{cache:false})
@@ -141,28 +185,28 @@ app.whenReady().then(async()=>{
     assert(!bar.isFocused())
     pickTarget()
   }
-  stage='locate WinForms Settings and enter review'
+  stage='locate WinForms button and enter review'
   await until(async()=>await phase()==='review')
-  assert.equal(await run("document.querySelector('.diveReview li')?.textContent"),phrase,await run('document.body.innerText'))
+  assert.match(await run("document.querySelector('.novaConfirm li,.diveReview li')?.textContent"),/^Send or share information · Send/)
   stage='review focus'
   assert(!bar.isFocusable()&&!bar.isFocused())
-  observedFocus=true
   stage='ink preview'
   assert(overlay.isVisible()&&!overlay.isFocused()&&!overlay.isFocusable())
   await until(()=>overlay.webContents.executeJavaScript(
-    "!!document.querySelector('.ink[data-kind=click] .inkMark')&&document.querySelector('.inkLabel')?.textContent==='Settings'"))
-  assert(snapshot&&!invoked&&!existsSync(clicked))
+    "!!document.querySelector('.ink[data-kind=click] .inkMark')&&document.querySelector('.inkLabel')?.textContent==='Nova'"))
+  assert(snapshot&&approved&&!invoked&&!existsSync(clicked))
   await capture(bar,typed?'typed-proposal':'signed-proposal')
-  stage='review Run'
-  assert.equal(await run("document.querySelector('.diveReview .quickPrimary')?.textContent"),'Run')
-  await run("document.querySelector('.diveReview .quickPrimary').click()")
+  stage='review Confirm'
+  assert.equal(await run("document.querySelector('.quickPrimary')?.textContent"),'Confirm')
+  confirmed=true
+  await run("document.querySelector('.quickPrimary').click()")
   stage='native revalidation after review'
-  await until(async()=>['done','error'].includes(await phase()))
-  assert.equal(await phase(),'done','Reviewed click failed. Bar still focused: '+bar.isFocused()+'; '+await run('document.body.innerText'))
+  await until(async()=>verified&&await phase()===(typed?'done':'signing'))
   assert(invoked&&overlay.isDestroyed()&&!bar.isFocused())
   assert.equal(proposals,1)
   assert.equal(external,0)
-  await until(()=>existsSync(clicked))
+  assert(existsSync(clicked))
   if(typed)assert.equal(signingRequests,0)
-  finish(0,'Verified staged '+(typed?'typed':'signed')+' Flow Dive reviewed a visible Settings overlay and had focus on WinForms before invoking once.')
+  else assert(await run("document.querySelector('.novaLive .novaTurns')?.innerText.includes('Fixture clicked.')"))
+  finish(0,'Verified staged '+(typed?'typed':'signed')+' Nova reviewed a visible overlay and clicked once in the foreground WinForms fixture.')
 }).catch(error=>finish(1,stage+' '+error.message))

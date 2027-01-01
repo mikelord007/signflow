@@ -58,9 +58,11 @@ class LocateFixture {
         Check(GetForegroundWindow()==form.Handle,"Expected foreground Settings fixture, visible="+form.Visible+" active="+(Form.ActiveForm==form)+" target="+form.Handle+" focused="+GetForegroundWindow()+" bounds="+form.Bounds);
     }
     static async Task ExerciseDesktop(string exe,string profile,string input){
-        var settings=Add<Button>("Settings",15);
+        // The fixture button has a consequential label to exercise Nova's
+        // confirmation policy, but only updates a local counter and flag.
+        var action=Add<Button>("Send",15);
         bool background=false;
-        settings.Click+=(s,e)=>{
+        action.Click+=(s,e)=>{
             // UI Automation can activate the button itself. Check its root
             // against this exact form, never just a matching process name.
             if(GetAncestor(GetForegroundWindow(),2)!=form.Handle)background=true;
@@ -70,6 +72,9 @@ class LocateFixture {
         form.Activate();
         await Task.Delay(250);
         await WaitForForeground();
+        // Keep the live panel clear of the synthetic target.
+        var workArea=Screen.FromControl(form).WorkingArea;
+        Cursor.Position=new Point(workArea.Right-15,workArea.Bottom-15);
         string args="--disable-gpu --in-process-gpu --user-data-dir=\""+profile+"\" "+
             "--disable-background-networking --use-fake-device-for-media-stream "+
             "--disable-features=WebRtcHideLocalIpsWithMdns "+

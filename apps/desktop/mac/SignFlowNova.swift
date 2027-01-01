@@ -363,6 +363,7 @@ private struct Plan {
     let reply: Reply
     let pointer: CGPoint?
     private(set) var splice: AXUIElement?
+    private(set) var press: AXUIElement?
 
     init(_ r: Request, _ scene: Scene, _ own: pid_t) throws {
         let value = r.value ?? ""
@@ -422,6 +423,17 @@ private struct Plan {
         if let e = chosen {
             identity.append(try inspect(e,typing:pointer == nil))
             let raw = try string(e,"AXRole") ?? ""
+            // For a native button, invoke the very control that was bound
+            // to the stamp. A successful event post alone cannot establish
+            // that AppKit received the click.
+            if kind == "click" && raw == "AXButton" {
+                var actions: CFArray?
+                if AXUIElementCopyActionNames(e,&actions) == .success,
+                   let names = actions as? [String], names.contains("AXPress") {
+                    press = e
+                    identity.append("AXPress")
+                }
+            }
             let roles = ["AXButton":"Button","AXLink":"Hyperlink","AXTextField":"Edit","AXTextArea":"Document",
                          "AXComboBox":"ComboBox","AXCheckBox":"CheckBox","AXMenuItem":"MenuItem"]
             role = "ControlType." + (roles[raw] ?? String(raw.dropFirst(2)))
@@ -466,7 +478,10 @@ private func perform(_ request: Request, _ own: pid_t) throws -> Reply {
     #if !AX_TRACE
     guard getppid() == own else { throw Stop.target }
     #endif
-    if let field = plan.splice, let value = request.value {
+    if let button = plan.press {
+        guard AXUIElementPerformAction(button,kAXPressAction as CFString) == .success
+        else { return ["uncertain":true] }
+    } else if let field = plan.splice, let value = request.value {
         // Splice once, preserving selection and non-ASCII text. Never fall
         // through to events when an AX write may already have succeeded.
         guard AXUIElementSetAttributeValue(field,"AXSelectedText" as CFString,value as CFString) == .success
