@@ -73,9 +73,55 @@ export function recognize(take:Template,library:Library):Recognition{
   }
   ranked.sort((a,b)=>a.score-b.score)
   const [best,next]=ranked
-  if(!best||best.score>tuning.threshold)return {kind:'none',reason:'weak',closest:best}
-  if(next&&next.score-best.score<tuning.margin)return {kind:'none',reason:'ambiguous',closest:best,other:next}
-  return {kind:'match',...best,next}
+  if(best&&best.score<=tuning.threshold){
+    if(next&&next.score-best.score<tuning.margin)return {kind:'none',reason:'ambiguous',closest:best,other:next}
+    return {kind:'match',...best,next}
+  }
+  // The movement did not match. Look for the saved sign's final shape being
+  // held anywhere in the take.
+  const held:Candidate[]=[]
+  for(const sign of library){
+    let score=Infinity
+    for(const example of sign.examples)score=Math.min(score,holds(probe,example))
+    if(score<Infinity)held.push({id:sign.id,text:sign.text,score})
+  }
+  held.sort((a,b)=>a.score-b.score)
+  const [pose,other]=held
+  if(!pose)return {kind:'none',reason:'weak',closest:best}
+  if(other&&other.score-pose.score<tuning.poseMargin)return {kind:'none',reason:'ambiguous',closest:pose,other}
+  return {kind:'match',...pose,next:other}
+}
+
+function shape(a:Float32Array,b:Float32Array){
+  let total=0
+  for(let i=2;i<42;i+=2)total+=Math.hypot(a[i]-b[i],a[i+1]-b[i+1])
+  return total/20
+}
+// Hand shapes, and for two hands where one sits relative to the other. The
+// position of the pair in the picture does not matter.
+function pose(a:Float32Array[],b:Float32Array[]){
+  if(a.length!==b.length)return Infinity
+  if(a.length===1)return shape(a[0],b[0])
+  const between=(p:number,q:number)=>(shape(a[0],b[p])+shape(a[1],b[q]))/2+tuning.pathWeight*
+    Math.hypot((a[0][0]-a[1][0])-(b[p][0]-b[q][0]),(a[0][1]-a[1][1])-(b[p][1]-b[q][1]))
+  return Math.min(between(0,1),between(1,0))
+}
+// How closely the take holds the example's final shape: the best run of
+// consecutive frames, scored by its worst frame. Infinity when never held.
+function holds(take:Ready,example:Ready){
+  const target=example.frames.at(-1)!
+  // One hand's shape alone is shared by too many signs to identify one.
+  if(target.length!==2)return Infinity
+  const one=false
+  const need=one?tuning.poseFramesOne:tuning.poseFrames,limit=one?tuning.poseThresholdOne:tuning.poseThreshold
+  const near=take.frames.map(frame=>pose(frame,target))
+  let best=Infinity
+  for(let i=0;i+need<=near.length;i++){
+    let worst=0
+    for(let j=i;j<i+need;j++)worst=Math.max(worst,near[j])
+    if(worst<best)best=worst
+  }
+  return best<=limit?best:Infinity
 }
 
 export type Verdict={ok:true}|{ok:false,reason:'different'}|{ok:false,reason:'conflict',text:string}

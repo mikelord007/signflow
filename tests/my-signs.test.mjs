@@ -85,10 +85,10 @@ test('several examples of one phrase never compete',()=>{
   assert.deepEqual([result.kind,result.id],['match','a'])
 })
 test('an example learned at another speed widens what a phrase accepts',()=>{
-  const fast=learn(signs.wave,{speed:.45,seed:5})
+  const fast=learn(signs.wave,{speed:.3,seed:5})
   assert.equal(recognize(fast,library).kind,'none')
   const wider=prepare([...saved.filter(sign=>sign.id!=='wave'),
-    {id:'wave',text:'w',examples:[saved.find(sign=>sign.id==='wave').examples[0],learn(signs.wave,{speed:.5,seed:6})]}])
+    {id:'wave',text:'w',examples:[saved.find(sign=>sign.id==='wave').examples[0],learn(signs.wave,{speed:.33,seed:6})]}])
   assert.equal(recognize(fast,wider).id,'wave')
 })
 test('an empty library and corrupt examples return no match',()=>{

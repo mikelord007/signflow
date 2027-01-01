@@ -101,3 +101,7 @@ real signers have not been measured.
 ## When a saved sign replaces the translation
 
 A take that consists of the saved sign (at least as many matched gestures as unmatched ones) produces the saved text, in dictation and in Flow Dive, even when Sign-Speak returned a sentence: the translator invents unrelated text for gestures that are not ASL. Inside a longer signed sentence the translation stays and the sign is offered beside it. Live signing also retries a gesture without its first or last part, because the hands travel to the sign and on to the keyboard. On Windows, My Signs is a page beside Dictation and Flow Dive in the main window.
+
+## Held shapes
+
+Measured on real takes (1 Jan 2027): two examples of one two-handed sign were 0.19 apart by movement (the limit is 0.30), and a saved example is often only half a second of movement, because the still hold is trimmed. The way into the sign varied by up to 1.9 hand lengths per frame, while the held shape stayed within about 0.1. So when the movement does not match, `recognize()` looks for the final shape of a saved two-handed example being held for at least two frames anywhere in the take (`poseThreshold` 0.2, `poseMargin` 0.05). One-handed shapes are not matched this way, because one hand's shape is shared by too many signs. The duration limit was widened from 2.2× to 3×.
