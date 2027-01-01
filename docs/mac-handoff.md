@@ -8,6 +8,16 @@ Service changes in `apps/signing/nova.mjs` apply to both platforms once deployed
 - `talk` now treats "show me…", "take me…" and anything about the user's own screen as a task, and never offers to do something instead of doing it.
 - A final answer can end with `POINT x y w h` in screenshot pixels. `suggest()` strips it and returns `point` in screen pixels; `main.cjs` draws a circle with the existing ink overlay (`kind:'mark'`). `highlight`, `circle`, `mark` and `point at` no longer bypass Nova; only `draw` and `search` keep the overlay path.
 
+Added later the same day:
+
+- `talk` can return `kind:'draw'` with the subject in `reply`. The desktop then sends `draw <subject>` down the existing sketch path, so the user does not have to begin with the word "draw". Mac can adopt this by handling the new kind where it calls `talk`; until it does, treat `draw` like `task`.
+- Sketches are drawn straight on the transparent overlay without a card (`packages/ui/ink.css`, shared by both platforms).
+- `verify` accepts the placeholder answer `No report yet.` so the desktop can start it beside the model's own look when a step brings up a different window (`task.early` in `advance()`), and reuse the verdict in `review()`.
+- The helper's `apply` reports why a step was refused on stderr, and `review()` sends the model back (at most twice) when it claims success right after a refused step.
+- Restarting during development: end `SignFlowLauncher.exe` and its local session before `SignFlow.exe`, or the launcher shows "SignFlow stopped unexpectedly".
+
+My Signs (personal signs matched locally with hand tracking) is being built on Windows and is not in this push.
+
 Windows only: `Nova.cs` draws the new pointer and the click ripple (`ripple:true` on `apply`), and reports refusal reasons on stderr. The live panel keeps the tentative translation at the bottom (dashed, italic, shimmer, "Reading your signs") and shows at most two earlier lines. `bar-nova-timing` records signing, pause and translation times from the renderer. Limits are 24 turns and 40 actions.
 
 ## Live Flow Dive sessions, the Nova pointer and direct replies on Windows
