@@ -43,7 +43,7 @@ Choose **Try a translation change** to resolve a simulated disagreement or **Add
 
 ### Publish the website
 
-Vercel builds the repository root with `vercel.json` and serves only `dist/web`. The homepage illustrates the Windows desktop flow. Browser practice at `/try` uses sample translations. Leave `SIGNFLOW_ORIGIN` unset for this static deployment. Connected signing requires the separate service described below. The desktop installers and checksums are public Vercel Blob files linked from `apps/web/downloads.tsx`. Set `SIGNFLOW_WINDOWS_DOWNLOAD` to override the default Windows download. Leave `videoUrl` in `apps/web/landing.tsx` empty until the film is published.
+Vercel builds the repository root with `vercel.json` and serves `dist/web` plus the download and release functions in `api/`. The homepage illustrates the Windows desktop flow. Browser practice at `/try` uses sample translations. Leave `SIGNFLOW_ORIGIN` unset for the landing page. Connected signing requires the separate service described below. [Publishing an installer release](docs/installer-releases.md) updates the Windows and Mac downloads without a website rebuild. Leave `SIGNFLOW_WINDOWS_DOWNLOAD` unset to follow releases. Leave `videoUrl` in `apps/web/landing.tsx` empty until the film is published.
 
 ### Run checks and package
 
@@ -61,7 +61,7 @@ npm run package:win
 
 ### Install the Windows preview
 
-**Download for Windows** points to private setup instructions until the owner supplies a public HTTPS installer URL via `SIGNFLOW_WINDOWS_DOWNLOAD` at build time. Leave it blank for private builds. The standalone practice file always runs offline.
+**Download for Windows** follows the latest verified Windows release. The standalone practice file always runs offline.
 
 **Windows** — Quit from the tray before upgrading. The unsigned per-user installer updates the app and its signing service together. Open SignFlow from Start. A connected installer signs automatically without a login or API key. The [Cloudflare owner setup](docs/shared-signing.md) supplies the shared signing address at build time. A test installer with no address opens practice mode on fresh profiles. Older live setups keep their existing configuration and usage ledger. [Installation guide](docs/onboarding.md#private-windows-live-preview) Right-click the bar to open the editor. Remap the shortcut or disable shortcut camera use in **Settings & privacy**. Check the original field before using Copy if insertion cannot be confirmed.
 

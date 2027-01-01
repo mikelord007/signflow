@@ -79,8 +79,18 @@
 .draftExample,.settingExample {width:min(100%,410px);padding:24px;background:white;border-radius:18px}
 .illustration strong {display:flex;align-items:center;gap:9px;font-size:17px}
 .draftExample svg,.bluetooth svg.lucide {color:var(--iris)}
-.draftExample p {font-size:21px;color:var(--ink);line-height:1.55;margin:16px 0}
-.draftExample mark {color:var(--ink);background:#cfcfff;border-radius:4px}
+.signToText,.exampleActions {display:flex;align-items:center;gap:12px}
+.signToText {justify-content:center;margin-bottom:8px}
+.signToText svg:first-child {width:100px;border-radius:10px;background:#e4e4ff}
+.signToText svg:last-child {width:36px;height:36px}
+.draftExample label {font-weight:640}
+.draftExample textarea {width:100%;resize:vertical;margin:6px 0 12px;line-height:1.45;min-height:92px}
+.exampleActions {justify-content:space-between;flex-wrap:wrap;color:var(--muted);font-size:13px}
+.exampleActions button {font-size:13px;padding:8px 11px}
+@media(max-width:420px){
+  .draftExample textarea {min-height:118px}
+  .exampleActions {gap:5px;justify-content:center}
+}
 .bluetooth {position:relative;display:flex;align-items:center;gap:9px;border-block:1px solid var(--line);padding:20px 8px;margin:17px 0}
 .bluetooth span {margin-left:auto;font-size:14px}
 .bluetooth i {width:40px;height:22px;border-radius:20px;padding:3px;border:1px solid #595978}

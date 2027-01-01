@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {Play,Video,Bluetooth,Check,ChevronDown,FileText,Hand,MousePointer2,RefreshCw,Undo2,X} from 'lucide-react'
+import {Play,Video,Bluetooth,Check,ChevronDown,FileText,Hand,MousePointer2,ArrowRight,X} from 'lucide-react'
 import {Nova} from '../../packages/ui/pip'
 import {WavingSigner,WelcomeArt} from '../../packages/ui/tour-art'
 import {Portrait} from './portrait'
@@ -30,12 +30,24 @@ function How(){
   </section>
 }
 
-function Correction(){
-  const [changed,correct]=useState(false)
+const messages=[
+  'Can you pick up dinner on your way home? I’ll be back by six.',
+  'Thanks for the notes. I’ll send the revised proposal tomorrow.',
+  'I had a great time at the park today. Let’s go again soon!'
+]
+function Dictation(){
+  const [example,select]=useState(0)
   return <div className="draftExample">
-    <strong><FileText/> Your draft</strong>
-    <p aria-live="polite">Hi <mark>{changed?'Ada':'Maya'}</mark>, Thursday at three works for me.</p>
-    <button onClick={()=>correct(!changed)}>{changed?<><Undo2/>Undo</>:<><RefreshCw/>Change Maya to Ada</>}</button>
+    <div className="signToText" aria-hidden="true">
+      <svg viewBox="20 0 320 186" fill="none"><WavingSigner/></svg>
+      <ArrowRight/><FileText/>
+    </div>
+    <label htmlFor="exampleDraft">Your draft</label>
+    <textarea id="exampleDraft" key={example} defaultValue={messages[example]} rows={3}/>
+    <div className="exampleActions">
+      <span role="status">Example {example+1} of {messages.length}</span>
+      <button onClick={()=>select((example+1)%messages.length)}>Next example <ArrowRight/></button>
+    </div>
   </div>
 }
 
@@ -52,7 +64,7 @@ function FindSetting(){
 }
 
 const examples=[
-  {name:'Dictation',Icon:FileText,title:'Change just one name.',body:'Select a word in your SignFlow draft and sign its replacement. The rest of the sentence stays put. Undo brings the original back.',Scene:Correction},
+  {name:'Dictation',Icon:FileText,title:'Sign whatever’s on your mind.',body:'Write a quick reply, a work email or a longer story. Sign in ASL and SignFlow turns your words into English you can edit right where you’re writing.',Scene:Dictation},
   {name:'Flow Dive',Icon:MousePointer2,title:'Ask Nova to show you.',body:'Sign a request and Nova can open Windows Settings, circle a switch or draw on your screen. Sign a follow-up to change direction. Press Esc to stop.',Scene:FindSetting},
   {name:'My Signs',Icon:Hand,title:'A sign for someone you know.',body:'Give a name like “Manuj” or a favorite phrase its own sign. Repeat the movement twice, test it on your PC, then use it in dictation or a request to Nova.',Scene:()=> <WelcomeArt scene="signs"/>}
 ]

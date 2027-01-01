@@ -1,0 +1,12 @@
+name: Update public installer links
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  publish:
+    uses: mikelord007/signflow/.github/workflows/publish-installers.yml@main
+    with:
+      tag: ${{ github.event.release.tag_name }}

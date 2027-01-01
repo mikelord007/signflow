@@ -96,10 +96,10 @@ jobs:
       - name: Store only the private setup and checksum
         uses: actions/upload-artifact@v6
         with:
-          name: SignFlow-0.7.0-Windows
+          name: SignFlow-Windows
           path: |
-            release/SignFlow-0.7.0-Setup.exe
-            release/SignFlow-0.7.0-Setup.exe.sha256
+            release/SignFlow-*-Setup.exe
+            release/SignFlow-*-Setup.exe.sha256
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -128,7 +128,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v6
         with:
-          name: SignFlow-0.7.0-Windows
+          name: SignFlow-Windows
           path: release
       - name: Retrieve the private 0.6.3 setup while it is retained
         if: matrix.profile == 'upgrade'
@@ -186,7 +186,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v6
         with:
-          name: SignFlow-0.7.0-Windows
+          name: SignFlow-Windows
           path: release
       - name: Install the same setup on ARM64 and test both bar activations
         env:
