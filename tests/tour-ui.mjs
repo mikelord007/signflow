@@ -489,6 +489,7 @@ try{
   assert.equal(await model.inputValue(),'iris.5.gaze')
   await tour.getByText('Last session used Glance.').waitFor()
   await model.selectOption('iris.5.glance')
+  await modelStatus.waitFor({state:'hidden'})
   assert.equal(await modelStatus.textContent(),'')
   await model.selectOption('iris.5.view')
   assert.equal(await p.evaluate(()=>window.platform.signingModel()),'iris.5.view')

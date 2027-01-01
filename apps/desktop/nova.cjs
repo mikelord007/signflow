@@ -314,7 +314,7 @@ async function suggest(task,frame,signal,request=fetch){
 function directEffect({step,target={}}){
   const {app='',control='',roleName=''}=target
   const key=step.kind==='key'?step.value:''
-  if(key==='delete'&&!(/^(?:Notepad|Wordpad)$/i.test(app)&&/\.(Edit|Document)$/.test(roleName)))return 'Delete the selection'
+  if(key==='delete'&&!(/^(?:Notepad|Wordpad|TextEdit)$/i.test(app)&&/\.(Edit|Document)$/.test(roleName)))return 'Delete the selection'
   const activate=['click','double_click'].includes(step.kind)||['enter','space'].includes(key)
   if(!activate)return
   const edit=/\.(Edit|Document|ComboBox)$/.test(roleName)
@@ -340,13 +340,14 @@ function routine({step,target={}},goal=''){
   if(globalKey(key)||['tab','shift+tab','escape','up','down','left','right','home','end','backspace','ctrl+a','ctrl+c','ctrl+f',
     'ctrl+l','ctrl+t','ctrl+tab','ctrl+shift+tab','alt+left','alt+right','ctrl+home','ctrl+end','page up','page down'].includes(key))return true
   const shell=launcher.test(app)
-  const settings=/^SystemSettings$/i.test(app)
+  const settings=/^System ?Settings$/i.test(app)
   const editor=/^(?:Notepad|Wordpad)$/i.test(app)
   const field=/\.(Edit|Document|ComboBox)$/.test(roleName)
   const search=field&&/\bsearch\b/i.test(control)
   // Text in a field is a draft until something submits it. The helper has
   // already refused password, protected and recipient fields.
   if(step.kind==='type')return editor||shell||field
+  if(mac&&app==='TextEdit'&&field&&['enter','space','delete'].includes(key))return true
   if(key&&editor&&/\.(Edit|Document)$/.test(roleName)&&key!=='ctrl+s')return true
   if(step.kind==='click'){
     if(mac&&shell)return false

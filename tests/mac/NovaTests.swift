@@ -59,7 +59,7 @@ private func requireNova(_ ok: Bool, _ message: String = "check failed", line: I
         settle()
         typealias JSON = [String:Any]
         let helper = URL(fileURLWithPath:CommandLine.arguments[1])
-        func invoke(_ request: JSON, _ stamp: String? = nil) throws -> JSON? {
+        func invoke(_ request: JSON, _ stamp: String? = nil, cancelOnMove: Bool = false) throws -> JSON? {
             requireNova(window.isKeyWindow && app.isActive)
             let client = Process(), pipe = Pipe(), source = Pipe()
             client.executableURL = helper
@@ -70,11 +70,20 @@ private func requireNova(_ ok: Bool, _ message: String = "check failed", line: I
             body["op"] = stamp == nil ? "prepare" : "apply"
             body["stamp"] = stamp
             let line = try JSONSerialization.data(withJSONObject:body).base64EncodedString()
+            let original = CGEvent(source:nil)?.location
             try client.run()
             source.fileHandleForWriting.write(Data((line+"\n").utf8))
             source.fileHandleForWriting.closeFile()
-            pump { !client.isRunning }
+            var cancelled = false
+            pump {
+                if cancelOnMove && !cancelled && client.isRunning && CGEvent(source:nil)?.location != original {
+                    cancelled = true
+                    client.terminate()
+                }
+                return !client.isRunning
+            }
             requireNova(!client.isRunning)
+            if cancelOnMove { requireNova(cancelled,"Expected cancellation during glide") }
             guard client.terminationStatus == 0 else { return nil }
             return try JSONSerialization.jsonObject(with:pipe.fileHandleForReading.readDataToEndOfFile()) as? JSON
         }
@@ -123,6 +132,15 @@ private func requireNova(_ ok: Bool, _ message: String = "check failed", line: I
         let denied = try invoke(action,stamp)
         requireNova(denied == nil && fixture.count == 0)
         button.title = "Help"
+        // Abort the same way Electron does when a user cancels during
+        // movement. The pointer must have moved, with no subsequent click.
+        let start = CGPoint(x:point.x+150,y:CGDisplayBounds(CGMainDisplayID()).height-point.y)
+        requireNova(CGWarpMouseCursorPosition(start) == .success)
+        guard let first = try invoke(action)?["stamp"] as? String else { novaFailure("Missing click target") }
+        let cancelled = try invoke(action,first,cancelOnMove:true)
+        settle()
+        requireNova(cancelled == nil && fixture.count == 0,"Canceled glide dispatched a click")
+        print("PASS cancellation during actual pointer movement")
         guard let fresh = try invoke(action)?["stamp"] as? String,
               try invoke(action,fresh)?["ok"] as? Bool == true else { novaFailure("Click refused") }
         pump { fixture.count > 0 }

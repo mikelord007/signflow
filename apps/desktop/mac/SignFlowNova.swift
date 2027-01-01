@@ -1,5 +1,5 @@
 // One foreground observation or one locally revalidated input per child.
-// No arbitrary key codes, app launches, files, clipboard, or model-selected display.
+// No arbitrary key codes, app launches, files, or model-selected display.
 import AppKit
 import ApplicationServices
 import CryptoKit
@@ -272,21 +272,17 @@ private let chords: Set<String> = [
     "cmd+r","cmd+s","cmd+t","cmd+v","cmd+w","cmd+x","cmd+z"
 ]
 private func keyEvents(_ value: String, text: Bool) throws -> [CGEvent] {
-    func pair(_ code: CGKeyCode, _ flags: CGEventFlags, _ units: [UniChar]) throws -> [CGEvent] {
+    func pair(_ code: CGKeyCode, _ flags: CGEventFlags) throws -> [CGEvent] {
         guard let down = CGEvent(keyboardEventSource:nil,virtualKey:code,keyDown:true),
               let up = CGEvent(keyboardEventSource:nil,virtualKey:code,keyDown:false) else { throw Stop.input }
         down.flags = flags
         up.flags = flags
-        if !units.isEmpty {
-            down.keyboardSetUnicodeString(stringLength:units.count,unicodeString:units)
-            up.keyboardSetUnicodeString(stringLength:units.count,unicodeString:units)
-        }
         return [down,up]
     }
     if text {
         guard value.utf16.count <= 1500, !value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
               value.range(of:#"[\p{Cc}\p{Cf}]"#,options:.regularExpression) == nil else { throw Stop.input }
-        return try value.unicodeScalars.flatMap { try pair(0,[],Array(String($0).utf16)) }
+        return []
     }
     let components = value.components(separatedBy:"+")
     guard chords.contains(value), let name = components.last, let code = keys[name] else { throw Stop.input }
@@ -295,7 +291,7 @@ private func keyEvents(_ value: String, text: Bool) throws -> [CGEvent] {
     if components.contains("ctrl") { flags.insert(.maskControl) }
     if components.contains("alt") { flags.insert(.maskAlternate) }
     if components.contains("shift") { flags.insert(.maskShift) }
-    return try pair(code,flags,[])
+    return try pair(code,flags)
 }
 
 private func idle() throws {
@@ -475,12 +471,33 @@ private func perform(_ request: Request, _ own: pid_t) throws -> Reply {
         // through to events when an AX write may already have succeeded.
         guard AXUIElementSetAttributeValue(field,"AXSelectedText" as CFString,value as CFString) == .success
         else { return ["uncertain":true] }
+    } else if request.kind == "type", let value = request.value {
+        // Chromium ignores AXSelectedText and can drop individual key
+        // events. Reuse the dictation transaction, including clipboard
+        // restoration and newer-copy protection. Verify the same target
+        // both before and after preparing the transient text.
+        guard CGPreflightPostEventAccess() else { throw Stop.input }
+        let paste = try keyEvents("cmd+v",text:false)
+        let delivered = try QuickPaste.once(value,board:.general,ready:{
+            try idle()
+            let fresh = try Scene(own)
+            guard fresh.owner == scene.owner, try Plan(request,fresh,own).stamp == plan.stamp,
+                  try foregroundID() == scene.owner else { throw Stop.target }
+            #if !AX_TRACE
+            guard getppid() == own else { throw Stop.target }
+            #endif
+        },dispatch:{
+            // Once dispatch starts, finish pasteboard cleanup even if the
+            // owner cancels during the receiver's short processing window.
+            // This one-shot helper performs no further input.
+            signal(SIGTERM,SIG_IGN)
+            for event in paste { event.postToPid(scene.owner) }
+            Thread.sleep(forTimeInterval:0.5)
+        })
+        guard delivered else { throw Stop.input }
     } else {
         guard CGPreflightPostEventAccess() else { throw Stop.input }
-        for event in plan.events {
-            if request.kind == "type" { event.postToPid(scene.owner) }
-            else { event.post(tap:.cghidEventTap) }
-        }
+        for event in plan.events { event.post(tap:.cghidEventTap) }
     }
     return ["ok":true]
 }

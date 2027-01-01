@@ -198,6 +198,11 @@ try{
      await input.waitFor()
      await p.waitForFunction(()=>!!window.record)
      await p.evaluate(()=>window.record('Ctrl+Alt+Space'))
+     await input.evaluate(el=>new Promise(resolve=>{
+       const end=performance.now()+2500
+       const rendered=()=>el.value==='Ctrl+Alt+Space'||performance.now()>end?resolve():requestAnimationFrame(rendered)
+       rendered()
+     }))
      assert.equal(await input.inputValue(),'Ctrl+Alt+Space')
      await click(p,'Save')
      await settings.getByText('Unavailable. Try another shortcut.').waitFor()
