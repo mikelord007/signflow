@@ -20,85 +20,87 @@
 }
 .desktopWorkspace .winTabs button:focus-visible {outline-offset:-2px}
 .desktopWorkspace [role=tabpanel][hidden] {display:none}
-.desktopWorkspace .winTools {
-  border-top:1px solid var(--line); background:#fff; min-width:0;
-  padding:20px var(--gutter); overflow-wrap:anywhere;
+/* Dictation and Nova share a single action area. The actual Flowbar stays in its own window. */
+.sfDesktop .desktopWorkspace .panelHeader {padding-block:14px 0;background:white;border-bottom:1px solid var(--line)}
+.sfDesktop .desktopWorkspace .panelHeader .tabs {border:0}
+.sfDesktop .desktopWorkspace .panelHeader .icon {border:0;color:var(--muted)}
+.desktopWorkspace .panelHeader .tourButton {min-width:34px}
+.desktopWorkspace .panelHeader .tourButton span {display:none}
+.desktopWorkspace .winDraft {
+  padding:var(--gutter);flex:1;display:flex;flex-direction:column;gap:16px;
+  min-width:0;overflow-wrap:anywhere
 }
-.desktopWorkspace .winTools h2,.desktopWorkspace .winReport h2 {
-  font:650 1.05rem/1.4 Inter,sans-serif; letter-spacing:-.025em; margin:0 0 14px;
+.desktopWorkspace .draftPaper {
+  flex:1;display:flex;flex-direction:column;background:white;
+  border:1px solid #c8cce2;overflow:hidden;border-radius:var(--sf-radius)
 }
-.desktopWorkspace .winTools h3,.desktopWorkspace .writing h3 {
-  display:flex; align-items:center; gap:9px; font-size:.94rem; font-weight:620;
-  margin:0 0 10px; line-height:1.4;
+.desktopWorkspace .draftPaper:focus-within {border-color:#716ad4;box-shadow:0 0 0 3px #7774ed16}
+.desktopWorkspace .draftRow {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:9px 12px 9px 18px;font-size:var(--sf-small);color:var(--muted)
 }
-.desktopWorkspace .winTools h3 svg,.desktopWorkspace .writing h3 svg {color:var(--sf-iris)}
-.desktopWorkspace .winTools [role=tabpanel] {padding:22px 0 0}
-.desktopWorkspace .winTools .screenOptions {gap:8px}
-.desktopWorkspace .winTools .screenOptions :is(h3,p,small,label) {margin:0}
-.desktopWorkspace .winTools .screenOptions label {font-size:var(--sf-small);color:var(--muted)}
-.desktopWorkspace .winTools .screenOptions select {color:var(--ink);background:var(--sf-paper);margin:5px 0 0}
-.desktopWorkspace .winTools .screenOptions+.winPassage {border-top:1px solid var(--line);margin-top:20px;padding-top:20px}
-.desktopWorkspace .winTools :is(button,textarea,input) {min-width:0;max-width:100%}
-.desktopWorkspace .winTools :is(.row,form) {flex-wrap:wrap;gap:6px}
-.desktopWorkspace .winTools .row button {white-space:normal;padding:7px 10px}
-.desktopWorkspace .winTools textarea {width:100%;display:block;padding:11px;border:1px solid #888da5;border-radius:10px;resize:vertical}
-.desktopWorkspace .winTools .winPassage textarea {min-height:108px;margin-bottom:8px}
-.desktopWorkspace .winTools textarea::placeholder {color:#626680}
-.desktopWorkspace .editor>.actions {flex-wrap:wrap}
-.desktopWorkspace .editor>.actions .winReport {margin-right:auto}
-.desktopWorkspace .winReport button.link {padding:0 3px;min-height:36px}
-@media(max-width:439px){
-  .desktopWorkspace .editor>.actions .winReport {flex-basis:100%}
+.desktopWorkspace .draftRow:first-child {border-bottom:1px solid #ebeef7}
+.desktopWorkspace .draftRow h2 {font:660 1rem/1.35 Inter,sans-serif;letter-spacing:-.02em;color:var(--ink);margin:0}
+.desktopWorkspace .draftRow>div {display:flex}
+.desktopWorkspace .draftRow button.link:disabled {background:transparent;color:#797d99}
+.sfDesktop .desktopWorkspace .draftPaper textarea {
+  resize:none;display:block;width:100%;flex:1;min-height:100px;padding:16px 18px;
+  background:white;color:var(--ink);border:0;border-radius:0;outline:none;box-shadow:none;
+  font:400 1rem/1.65 Inter,sans-serif
 }
-.desktopWorkspace .winReport button svg {width:16px}
-.desktopWorkspace .winReport dialog {
-  width:min(460px,94vw);padding:20px;background:white;color:var(--ink);border:0;border-radius:16px
+.desktopWorkspace .draftPaper textarea::placeholder {color:#686e8b}
+.desktopWorkspace .winDraft .capture {padding:0;background:none}
+.desktopWorkspace .winDraft .frame {max-width:min(100%,40vh);margin:0 auto}
+.desktopWorkspace .winDraft .frame video {width:100%;max-height:30vh;display:block}
+.desktopWorkspace .winDraft p {margin:0 auto 8px;text-align:center;color:var(--muted)}
+.desktopWorkspace .winDraft .cameraConsent {padding:15px;background:white;border:1px solid var(--line);border-radius:14px}
+.desktopWorkspace .winDraft .cameraConsent p {text-align:left;margin:6px 0 12px}
+.desktopWorkspace .winDock,.desktopWorkspace .draftActive {
+  background:var(--sf-night);border-radius:15px;padding:13px;display:flex;align-items:center;
+  justify-content:center;color:white;gap:9px
 }
-.desktopWorkspace .winReport h2 {margin:0}
-.desktopWorkspace .winReport dialog::backdrop {background:#15163477}
-.desktopWorkspace .winReport dt {color:var(--muted)}
-/* A desktop-wide work surface, with independently sized capture and writing areas. */
+.sfDesktop .desktopWorkspace .winDock button {
+  color:white;border:1px solid #ffffff42;background:#ffffff12;min-height:46px;padding:8px 12px
+}
+.sfDesktop .desktopWorkspace .winDock button.primary {
+  color:#202344;background:#a7f2d3;border-color:transparent;flex:1;
+  font-size:.94rem;font-weight:680;flex-wrap:wrap;gap:7px
+}
+.sfDesktop .desktopWorkspace .winDock button:hover:not(:disabled) {background:white;color:var(--sf-night)}
+.sfDesktop .desktopWorkspace .winDock button:disabled {background:#444578;color:white}
+.sfDesktop .desktopWorkspace .winDock button:focus-visible {outline-color:var(--sf-peach)}
+.desktopWorkspace .winDock kbd {font:560 .75rem Inter,sans-serif;border:1px solid #24245640;border-radius:6px;padding:3px 6px}
+.desktopWorkspace .draftActive {min-height:58px}
+.desktopWorkspace .winSettings :is(.screenOptions,.writing) :is(input,textarea,select,button) {max-width:100%;min-width:0}
+.desktopWorkspace .winSettings :is(.screenOptions,.writing) .row {flex-wrap:wrap;gap:6px}
+.desktopWorkspace .winSettings .writing fieldset {display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.desktopWorkspace .winSettings .writing form input {flex:1 1 140px}
+.desktopWorkspace .winSettings .writing h3 {display:flex;align-items:center;gap:8px}
 @media(min-width:900px){
   .sfDesktop .panel.desktopWorkspace {--gutter:clamp(22px,2.2vw,44px)}
   .sfDesktop .desktopWorkspace .panelHeader {
-    display:grid;grid-template-columns:1fr clamp(300px,30vw,420px) 1fr;align-items:center;
-    padding-block:0; background:white; border-bottom:1px solid var(--line)
+    display:grid;grid-template-columns:1fr clamp(364px,37vw,540px) 1fr;align-items:center;padding-block:0
   }
-  .sfDesktop .desktopWorkspace .panelHeader .tabs {order:0;border:0}
+  .desktopWorkspace .panelHeader .tourButton span {display:inline}
+  .sfDesktop .desktopWorkspace .panelHeader .tabs {order:0}
   .sfDesktop .desktopWorkspace .panelHeader .tabs button {min-height:64px;font-size:.9rem}
   .desktopWorkspace .panelHeader>.row {justify-self:end}
-  .sfDesktop .panel.desktopWorkspace .winEditorPage>.columns {
-    display:grid;flex:1;grid-template-columns:minmax(0,1fr) clamp(340px,30vw,480px);
-  }
-  .desktopWorkspace .winTools {border:0;border-left:1px solid var(--line);padding:26px clamp(20px,1.8vw,32px)}
-  .sfDesktop .desktopWorkspace .winEditorPage>.columns>.editor {padding-block:24px;gap:16px}
-  .desktopWorkspace .winEditorPage>.columns>.editor>.editbox {
-    flex:1;display:flex;flex-direction:column;gap:8px;padding:20px;
-  }
-  .desktopWorkspace .editbox>:is(textarea,.preview) {flex:1;resize:none;line-height:1.65}
-  .desktopWorkspace .editor .quickHint {min-height:24px}
-  .desktopWorkspace .editor .quickHint>span:first-of-type {flex:initial}
-  .desktopWorkspace .editor>.actions {margin:0;justify-content:flex-end}
-  .desktopWorkspace .editor>.actions .primary {flex:0 1 auto;min-width:155px;padding-inline:24px}
-  .sfDesktop .desktopWorkspace .editor .localCamera:not(:has(.frame:not([hidden]),.cameraConsent,.cameraOptions,.latest)) .cameraState {
-    display:flex;align-items:center;flex-wrap:wrap;gap:10px 18px
-  }
-  .desktopWorkspace .editor .cameraState>.sfStatus {flex:1 1 224px}
-  .sfDesktop .desktopWorkspace .editor .localCamera:not(:has(.frame:not([hidden]),.cameraConsent,.cameraOptions,.latest)) .cameraActions {
-    margin-top:0;flex:1 1 350px
-  }
-  .sfDesktop .desktopWorkspace .editor .capture {padding:20px}
-  .sfDesktop .desktopWorkspace .editor .cameraActions button {padding-inline:13px}
+  .desktopWorkspace .winDraft {padding-block:24px}
+  .desktopWorkspace .draftRow {padding:14px 22px}
+  .sfDesktop .desktopWorkspace .draftPaper textarea {padding:24px;font-size:1.1rem}
+  .desktopWorkspace .winDraft .capture {width:min(100%,520px);align-self:center}
 }
-@media(min-width:900px) and (max-width:1099px){
-  .sfDesktop .desktopWorkspace .editor .localCamera:has(.frame:not([hidden])) {display:block}
-  .sfDesktop .desktopWorkspace .editor .localCamera .frame {margin-bottom:12px}
+@media(max-width:420px){
+  .sfDesktop .panel.desktopWorkspace {--gutter:14px}
+  .desktopWorkspace .winDock {padding:9px}
+  .sfDesktop .desktopWorkspace .winDock button.primary {padding:6px;font-size:.875rem}
+  .desktopWorkspace .winDock button.primary svg {display:none}
+  .desktopWorkspace .draftRow {padding:6px 9px 6px 14px}
+  .desktopWorkspace .winDraft {gap:10px}
+  .desktopWorkspace .panelHeader>.row {gap:3px}
 }
-@media(min-width:900px) and (max-height:680px){
-  .sfDesktop .desktopWorkspace .winEditorPage>.columns>.editor {padding-block:16px;gap:12px}
-}
-@media(max-width:374px){
-  .desktopWorkspace .winTools .winTabs button {font-size:.75rem;padding-inline:2px}
+@media(forced-colors:active){
+  .desktopWorkspace .draftPaper:focus-within {outline:2px solid Highlight}
 }
 /* Separate navigation from the active settings, including on small windows. */
 .sfDesktop .desktopWorkspace .winSettings {
@@ -162,18 +164,37 @@
 /* Switching to Flow Dive preserves the draft without leaving its controls in the tab order. */
 .desktopWorkspace .winEditorPage:not([hidden]) {display:contents}
 .desktopWorkspace .winDive {
-  width:100%;max-width:720px;margin:0 auto;padding:24px var(--gutter);
-  display:flex;flex-direction:column;gap:16px;overflow-wrap:anywhere
+  width:min(100%,600px);margin:auto;padding:22px var(--gutter);flex:1;
+  display:flex;flex-direction:column;gap:12px;overflow-wrap:anywhere;text-align:center
 }
-.desktopWorkspace .winDive h2 {margin:0;font:680 1.35rem/1.2 Inter,sans-serif;letter-spacing:-.03em}
-.desktopWorkspace .winDive :is(.diveIntro,.diveChoices,.diveExamples,.diveTask p) {margin:0}
-.desktopWorkspace .winDive .diveChoices button {min-height:42px}
-.desktopWorkspace .winDive .diveExamples {padding:16px 18px;background:white;border:1px solid var(--line);border-radius:14px}
-.desktopWorkspace .winDive .diveExamples h3 {font-size:var(--sf-label);margin:0 0 8px}
-.desktopWorkspace .winDive .diveExamples p {margin:5px 0 0}
-.desktopWorkspace .winDive>p {margin:0}
-.desktopWorkspace .winDive .diveTask select {font:inherit}
-
+.desktopWorkspace .novaHero {display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1}
+.desktopWorkspace .novaPortrait {
+  width:96px;height:96px;display:grid;place-items:center;position:relative;border-radius:50%;
+  background:#fff;box-shadow:0 0 0 12px #ebeaff,0 0 0 26px #efefff;margin:28px auto 34px
+}
+.desktopWorkspace .novaPortrait .pip {width:77px;height:77px}
+.desktopWorkspace .novaPortrait:before,.desktopWorkspace .novaPortrait:after {
+  content:'✦';position:absolute;left:-28px;top:1px;color:#756fd5;font-size:21px
+}
+.desktopWorkspace .novaPortrait:after {left:111px;top:68px;font-size:15px;color:#ea875a}
+.desktopWorkspace .novaHero h2 {margin:0;font:720 1.7rem/1.25 Inter,sans-serif;letter-spacing:-.035em}
+.desktopWorkspace .novaHero p {max-width:330px;margin:6px 0 12px;color:var(--muted);font-size:.9rem}
+.desktopWorkspace .winDive .novaSamples {align-self:center;background:none;color:var(--sf-iris);min-height:38px}
+.desktopWorkspace .winDive>small {
+  display:flex;align-items:flex-start;gap:9px;text-align:left;border-top:1px solid var(--line);
+  padding-top:13px;font-size:.77rem;line-height:1.55;color:var(--muted)
+}
+.desktopWorkspace .winDive>small svg {flex-shrink:0}
+.desktopWorkspace .novaRequests {text-align:left}
+.desktopWorkspace .novaRequests li {margin-block:12px;line-height:1.5}
+.desktopWorkspace .novaRequests ul {padding-left:18px}
+.desktopWorkspace .novaRequests li::marker {color:var(--sf-iris)}
+@media(max-height:560px){
+  .desktopWorkspace .novaPortrait {margin:12px auto 18px;box-shadow:0 0 0 8px #ebeaff;width:58px;height:58px}
+  .desktopWorkspace .novaPortrait .pip {width:48px;height:48px}
+  .desktopWorkspace .novaPortrait:after {left:70px;top:40px}
+  .desktopWorkspace .winDive {padding-block:10px;gap:6px}
+}
 .desktopWorkspace .winSettings .winShortcut .winKeyRow {padding:0;min-height:36px}
 .desktopWorkspace .winShortcut h3 {margin-bottom:6px}
 .desktopWorkspace .winShortcut+p {margin:0 0 4px}
@@ -181,17 +202,142 @@
 .desktopWorkspace .winKeyEdit p {margin:6px 0 10px;color:var(--muted)}
 .desktopWorkspace .winKeyEdit label {font-weight:550}
 
-.desktopWorkspace .novaIntro {
-  display:flex;gap:16px;align-items:center;border-radius:16px;
-  background:var(--sf-night);color:white;padding:16px;
-}
-.desktopWorkspace .novaIntro svg {flex:none;width:72px;height:72px}
-.desktopWorkspace .novaIntro strong,.desktopWorkspace .novaIntro span {display:block;line-height:1.45}
-.desktopWorkspace .novaIntro strong {font-size:1.04rem;color:var(--sf-mint);margin-bottom:4px}
-.desktopWorkspace .tour .novaStart {margin:16px 0;line-height:1.6}
-.desktopWorkspace .novaStart kbd {font:650 .87rem Inter,sans-serif;color:var(--sf-iris);white-space:normal}
-.desktopWorkspace .novaExamples {display:grid;gap:10px}
-.desktopWorkspace .novaExamples p {margin:0;color:var(--muted);line-height:1.5}
-.desktopWorkspace .novaExamples b {display:block;color:var(--ink)}
 .novaConnection{display:grid;gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid #cecfdf}
 .novaConnection h3,.novaConnection p{margin:0}
+
+/* Desktop Quick tour. Keep the feature demonstration and its instruction together. */
+.sfDesktop dialog.winTour {height:min(648px,100dvh);width:min(526px,100vw)}
+@media(max-width:526px){
+  .sfDesktop dialog.winTour {height:100dvh}
+}
+.winTour .tourBody {display:flex;flex-direction:column}
+.winTour .tourStep {margin-block:auto}
+.winTour .tourStep:not(.welcome,.finish) {margin-top:0}
+.winTour .tourProgress i {background:#e8e8f6}
+.winTour .tourProgress {margin-bottom:18px}
+.winTour .tourStep .tourTip {font-size:.8rem;padding-top:14px;border-top:1px solid var(--line);margin-top:20px}
+.sfDesktop .winTour .novaStart,.winTour .tourPractice p {font-size:var(--sf-body);color:var(--ink);line-height:1.6}
+.winTour .tourStep kbd {font:650 .86rem Inter,sans-serif;color:var(--sf-iris);border-color:#c7cae6;box-shadow:0 2px #dcdef2}
+.winTour .tourStep .practiceSigns {background:var(--sf-paper);margin-block:14px}
+.winTour .practiceSigns button {border-color:var(--line);border-radius:9px}
+.winTour .practiceSigns button[aria-pressed=true] {background:var(--sf-iris);color:white}
+.winTour .tourStep .capture,.winTour .tourStep .capture .cameraState {background:var(--sf-paper)}
+.winTour .tourStep .framingGuide {background:transparent;margin:0;padding:0 0 8px;color:var(--muted)}
+.winTour .tourStep .capture .frame {margin:0 0 8px;outline:none}
+.winTour .tourStep .capture .frame video {background:#18183a}
+.winTour .tourStep .capture .tourCue {
+  display:flex;gap:10px;align-items:center;background:var(--sf-night);color:white;
+  border-radius:10px;padding:12px 14px;font-size:1rem;font-weight:660;line-height:1.35
+}
+.winTour .tourStep .capture .tourCue svg {color:var(--sf-peach)}
+.winTour .tourStep .capture .tourCue[data-ready=true] svg {color:var(--sf-mint)}
+.winTour .tourStep .capture .tourCue:has(+.frame) {border-radius:10px 10px 0 0}
+.winTour .tourCue+.frame video {border-radius:0 0 10px 10px}
+.winTour .tourStep.camera:has(.tourCue,.tourResult) :is(.tourIntro,.framingGuide) {display:none}
+.winTour .tourStep .tourResult {background:var(--soft);border:0;color:var(--sf-night)}
+.winTour .tourPractice label {font-size:var(--sf-body);font-weight:640;margin:16px 0 7px}
+.winTour .tourPractice textarea {
+  display:block;width:100%;border:1px solid #888aa2;border-radius:12px;resize:none;
+  background:white;padding:13px 14px;font:400 1rem/1.55 Inter,sans-serif
+}
+.winTour .tourPractice textarea:focus {outline:3px solid #dcdafe;border-color:var(--sf-iris);outline-offset:0}
+.winTour .tourPractice p[role=status] {color:var(--muted);font-size:var(--sf-small);margin:12px 0}
+.winTour .finish {text-align:center}
+.winTour .finishMark {margin:auto;background:var(--sf-mint);color:var(--sf-night)}
+.winTour .finish .tourIntro {margin:16px auto;max-width:330px;line-height:1.9}
+.winTour .tourPractice b {white-space:nowrap}
+.winTour .tourFilm {position:relative}
+.winTour .tourFilm .filmControl {
+  position:absolute;bottom:7px;right:7px;background:#171739d9;color:white;
+  width:30px;height:30px;min-height:30px;border-radius:50%;border:1px solid #ffffff5c
+}
+.winTour .tourFilm .filmControl:hover:not(:disabled) {background:#484887;color:white}
+.winTour .filmControl svg {width:14px;height:14px}
+.winTour .filmControl:focus-visible {outline-color:var(--sf-mint)}
+.winTour .requestArm {transform-origin:238px 188px;transform:rotate(11deg)}
+.winTour .novaFlight {transform:translate(341px,79px)}
+.winTour .novaFlight .pip {width:47px;height:47px}
+@media(prefers-reduced-motion:reduce){
+  .winTour .filmControl {display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+  .winTour .waveArm {transform-origin:250px 186px;animation:sfWaveArm 5s ease-in-out infinite}
+  .winTour .waveHand {transform-origin:244px 107px;animation:sfWave 5s ease-in-out infinite}
+  .winTour .waveLines {animation:sfAccent 5s ease-in-out infinite}
+  .winTour .helloBubble {transform-origin:284px 135px;animation:sfReply 5s ease-in-out infinite}
+  .winTour .requestArm {animation:sfRequest 6s ease-in-out infinite}
+  .winTour .requestBubble {transform-origin:146px 55px;animation:sfCommand 6s ease-in-out infinite}
+  .winTour .novaFlight {animation:sfFly 6s ease-in-out infinite}
+  .winTour .novaFlight .pipWings {transform-origin:center;animation:sfWings .38s ease-in-out infinite alternate}
+  .winTour .calcIcon {transform-origin:244px 68px;animation:sfTap 6s ease-out infinite}
+  .winTour .calcWindow {transform-origin:244px 68px;animation:sfOpen 6s ease-out infinite}
+  .winTour .tourFilm[data-paused=true] * {animation-play-state:paused}
+}
+@keyframes sfWaveArm {
+  0%,52%,100% {transform:rotate(0)}
+  12%,36% {transform:rotate(5deg)}
+  24% {transform:rotate(-3deg)}
+}
+@keyframes sfWave {
+  0%,52%,100% {transform:rotate(0)}
+  12%,36% {transform:rotate(14deg)}
+  24% {transform:rotate(-10deg)}
+}
+@keyframes sfAccent {
+  0%,9%,23%,34%,50%,100% {opacity:0}
+  17%,43% {opacity:1}
+}
+@keyframes sfReply {
+  0%,37%,100% {opacity:0;transform:scale(.75)}
+  46% {opacity:1;transform:scale(1.05)}
+  51%,89% {opacity:1;transform:scale(1)}
+}
+@keyframes sfRequest {
+  0%,8%,100% {transform:rotate(-20deg)}
+  26%,44% {transform:rotate(13deg)}
+  57%,90% {transform:rotate(3deg)}
+}
+@keyframes sfCommand {
+  0%,19%,88%,100% {opacity:0;transform:scale(.8)}
+  28%,81% {opacity:1;transform:scale(1)}
+}
+@keyframes sfFly {
+  0%,26%,100% {transform:translate(169px,124px)}
+  39% {transform:translate(186px,60px) rotate(-12deg)}
+  50% {transform:translate(215px,54px) scale(.85)}
+  61% {transform:translate(275px,96px) rotate(12deg)}
+  74%,86% {transform:translate(350px,66px)}
+  94% {transform:translate(261px,129px) rotate(-8deg)}
+}
+@keyframes sfWings {to {transform:scaleX(.91)}}
+@keyframes sfTap {0%,46%,57%,100% {transform:scale(1)} 51% {transform:scale(1.32)}}
+@keyframes sfOpen {
+  0%,52%,100% {opacity:0;transform:scale(.1)}
+  64%,89% {opacity:1;transform:scale(1)}
+}
+@media(max-height:580px){
+  .sfDesktop .winTour :is(.tourTop,.tourFoot) {padding-block:8px}
+  .winTour .tourStep .tourFilm {max-width:340px;margin:auto}
+  .winTour .tourProgress {margin-bottom:10px}
+  .sfDesktop .winTour h2 {margin:10px 0 6px;font-size:1.45rem}
+  .winTour .tourStep .tourTip {margin-top:10px;padding-top:8px}
+  .winTour .tourPractice textarea {height:90px}
+}
+@media(forced-colors:active){
+  .winTour .tourPractice textarea:focus {outline-color:Highlight}
+  .winTour .tourFilm svg {forced-color-adjust:none}
+}
+@media(max-height:540px){
+  .sfDesktop .winTour .tourBody {padding-block:4px 8px}
+  .winTour .tourStep:is(.nova,.camera) .tourIntro {display:none}
+  .winTour .tourStep.nova .tourFilm {max-width:264px}
+  .winTour .tourStep.nova .tourTip {margin-top:6px;padding-top:6px}
+  .winTour .tourStep .novaStart {margin:6px 0;font-size:.82rem}
+  .winTour .tourStep .practiceSigns {margin:7px 0;padding:8px}
+  .winTour .tourStep .practiceSigns p {margin-top:6px;font-size:.8rem}
+  .winTour .tourStep .capture {padding:8px}
+  .winTour .tourStep .framingGuide {font-size:.78rem;padding:0 0 4px;line-height:1.3}
+  .winTour .tourStep .framingGuide svg {display:none}
+  .winTour .tourStep .capture .tourCue {padding:8px 10px;font-size:.9rem}
+  .winTour .tourStep .capture .frame video {max-height:25dvh}
+}

@@ -262,6 +262,13 @@ try{
     window.showMascot=true
     let sounds=true,automatic=true,dismissSeconds=5,preview=true,autoFrame=true
     window.platform={name:'Windows',localLive:true,
+      draftFocus:async active=>{window.focusedDraft=active},
+      onDraft:handler=>{
+        if(window.draftHandler)throw Error('Duplicate Flowbar destinations')
+        window.draftHandler=handler
+        return ()=>{delete window.draftHandler}
+      },
+      startDraft:async()=>{if(!focusedDraft)return false;desktopCalls.push('flowbar');return true},
       sounds:async value=>sounds=value??sounds,
       diveMascot:async value=>window.showMascot=value??window.showMascot,
       diveStart:async mode=>{window.diveStarts.push(mode);return true},diveKey:async()=>true,
@@ -347,7 +354,9 @@ try{
     assert.doesNotMatch(await p.locator('body').innerText(),/API key|spending cap|sign with code|credit|one hour|check your account/i)
   }
   await noCredentials()
-  assert.match(await tour.innerText(),/No sign-in or access code needed.*camera video to Sign-Speak.*microphone stays off/s)
+  assert.match(await tour.innerText(),/Sign-Speak receives video for translation and possible training.*microphone stays off/s)
+  assert.equal(await tour.locator('.tourFilm').count(),1)
+  assert.equal(await tour.locator('.waveHand').evaluate(el=>el.getAnimations().length),0)
   await click('Let’s start')
   await text('Meet Nova')
   await text('Ctrl + Alt + Space')
@@ -365,28 +374,37 @@ try{
   assert.deepEqual(await p.evaluate(()=>desktopCalls),[])
   await noCredentials()
   await click('Cancel')
-  for(let i=0;i<4;i++)await click('Skip step')
+  await click('Skip step')
   await fit()
+  await text('Step 3 of 3')
   await text('Caps Lock')
-  await text('Ctrl + Shift + Space')
-  assert.match(await tour.innerText(),/shortcut starts your camera immediately/)
-  const pill=tour.getByRole('group',{name:'Practice signing bar'})
-  const bounds=await pill.boundingBox()
-  assert(bounds&&bounds.width===160&&bounds.height===40)
-  await button('Cancel sample').press('Enter')
-  await text('Canceled. Your reply is empty.')
-  assert.equal(await tour.getByLabel('Reply').inputValue(),'')
-  await click('Try again')
-  await button('Insert sample').press('Space')
-  await text('Inserted once. Nothing sent.')
-  assert.equal(await tour.getByLabel('Reply').inputValue(),'Thursday works for me.')
+  const field=tour.getByLabel('Practice reply')
+  await field.click()
+  assert(await p.evaluate(()=>focusedDraft))
+  await field.fill('Hello Maya.')
+  await field.evaluate(el=>el.setSelectionRange(6,10))
+  const event=(phase,id,value)=>p.evaluate(([phase,id,text])=>draftHandler({phase,id,text}),[phase,id,value])
+  assert(await event('start',10))
+  assert(await button('Skip step').isDisabled())
+  assert(!await field.isEditable())
+  assert(await event('end',10))
+  assert.equal(await field.inputValue(),'Hello Maya.')
+  assert(await event('start',11))
+  assert(!await event('insert',10,'Stale'))
+  assert(await event('insert',11,'Ada'))
+  assert(!await event('insert',11,'Duplicate'))
+  assert(await event('end',11))
+  assert.equal(await field.inputValue(),'Hello Ada.')
+  assert.equal(await field.evaluate(el=>el.selectionStart),9)
   assert.equal(await p.evaluate(()=>fixture.tracks.length),0)
   await next()
+  await text('You’re ready.')
+  assert.equal(await tour.locator('.tourExtras').count(),0)
+  assert(!await p.evaluate(()=>focusedDraft))
   await click('Open editor')
   await closed()
-  assert.deepEqual(await p.locator('.panelHeader .tabs button').allTextContents(),['Dictation','Flow Dive'])
   const openDive=p.getByRole('button',{name:'Flow Dive',exact:true})
-  const dive=p.getByRole('region',{name:'Flow Dive'})
+  const dive=p.getByRole('region',{name:'Ask Nova'})
   const dictation=p.getByRole('button',{name:'Dictation',exact:true})
   const originalDraft=p.getByLabel('Your draft',{exact:true})
   await originalDraft.fill('Keep me while exploring Flow Dive.')
@@ -405,14 +423,13 @@ try{
   }
   await originalDraft.fill('')
   await openDive.click()
-  await dive.getByRole('button',{name:'Sign a command'}).click()
-  await dive.getByRole('button',{name:'Search',exact:true}).click()
-  for(const value of ['google','maps','gmail','youtube']){
-    await dive.getByRole('combobox',{name:'Search in'}).selectOption(value)
-    await dive.getByRole('button',{name:'Sign a search'}).click()
-  }
+  await dive.getByRole('button',{name:/Sign a request/}).click()
+  assert.equal(await dive.getByRole('button',{name:'Search',exact:true}).count(),0)
+  await dive.getByRole('button',{name:'Examples'}).click()
+  await dive.getByText(/Search YouTube/).waitFor()
+  await p.keyboard.press('Escape')
   await dictation.click()
-  assert.deepEqual(await p.evaluate(()=>window.diveStarts),['command','google','maps','gmail','youtube'])
+  assert.deepEqual(await p.evaluate(()=>window.diveStarts),['command'])
   assert.deepEqual(await p.evaluate(()=>desktopCalls),[])
   await p.setViewportSize({width:320,height:650})
   const settings=p.getByRole('button',{name:'Settings & privacy'})
@@ -490,7 +507,6 @@ try{
   assert.equal(await model.inputValue(),'iris.5.gaze')
   await tour.getByText('Last session used Glance.').waitFor()
   await model.selectOption('iris.5.glance')
-  await modelStatus.waitFor({state:'hidden'})
   assert.equal(await modelStatus.textContent(),'')
   await model.selectOption('iris.5.view')
   assert.equal(await p.evaluate(()=>window.platform.signingModel()),'iris.5.view')
@@ -523,43 +539,15 @@ try{
   await closed()
   await p.evaluate(()=>{window.rejectModel=false})
 
-  // No session request before consent. The editor receives only an ephemeral
-  // credential through the local bridge. Server errors do not send people to
-  // a sign-in form or tell them they need to purchase credits.
-  const startSigning=p.getByRole('button',{name:'Start signing',exact:true})
-  const editorStatus=pattern=>p.locator('.cameraState [role=status]').filter({hasText:pattern}).waitFor()
+  // The editor hands off to the floating bar. Only that window requests a live session.
+  const startSigning=p.getByRole('button',{name:/^Start Flowbar/})
   await startSigning.click()
   await p.getByRole('group',{name:'Camera privacy'}).waitFor()
   await noCredentials()
   assert.deepEqual(await p.evaluate(()=>desktopCalls),[])
   await p.getByRole('button',{name:'Continue',exact:true}).click()
-  await editorStatus(/^Signing/)
-  assert.deepEqual(await p.evaluate(()=>desktopCalls),['start','call'])
-  await p.getByRole('button',{name:'Cancel',exact:true}).click()
-  assert.deepEqual((await p.evaluate(()=>desktopCalls)).sort(),['call','delete','release','start'])
-  for(const [failure,pattern] of [
-    ['provider',/couldn’t connect/],['access',/couldn’t connect/],
-    ['quota_exceeded',/service has reached/],['insufficient_credits',/service has reached/],['budget',/service has reached/]
-  ]){
-    await p.evaluate(code=>{window.failure=code},failure)
-    await startSigning.click()
-    await editorStatus(pattern)
-    await noCredentials()
-  }
-  // A failed continuation can return a completed first turn with a notice.
-  await p.evaluate(()=>{window.failure=''})
-  await startSigning.click()
-  await editorStatus(/^Signing/)
-  await emit('slr.transcript.delta','Thursday works.')
-  await p.getByRole('button',{name:'Finish',exact:true}).click()
-  await emit('slr.stopped','')
-  await p.getByRole('button',{name:'Continue signing'}).click()
-  await editorStatus(/second turn/)
-  await emit('slr.transcript.done','Thursday works.')
-  await p.evaluate(()=>fixture.peers.at(-1).emit({type:'session.error',error:{code:'access'}}))
-  await editorStatus(/couldn’t connect.*completed translation is still here/)
-  assert.equal(await p.getByLabel('Your draft').inputValue(),'Thursday works.')
-  assert.doesNotMatch(await p.locator('.cameraState').innerText(),/access code/i)
+  await p.waitForFunction(()=>window.desktopCalls.includes('flowbar'))
+  assert.deepEqual(await p.evaluate(()=>desktopCalls),['flowbar'])
   assert.equal(await p.evaluate(()=>fixture.tracks.every(track=>track.readyState==='ended')),true)
 
   const profile=async mode=>{

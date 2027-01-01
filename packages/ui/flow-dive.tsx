@@ -1,10 +1,11 @@
 import {Nova} from './pip'
-import {useEffect,useState} from 'react'
-import {ArrowUpRight,Search,Video} from 'lucide-react'
-import {diveShortcut,type DiveMode,type Platform} from './platform'
+import {useEffect,useRef,useState} from 'react'
+import {Video,X,Lightbulb,ShieldCheck} from 'lucide-react'
+import {IconButton} from './brand'
+import {diveShortcut,type Platform} from './platform'
 
 export function FlowDive({app,pending,settingsOpen}:{app:Platform,pending:string,settingsOpen:boolean}){
-  const [mode,select]=useState<DiveMode>('command')
+  const examples=useRef<HTMLDialogElement>(null)
   const [shortcut,key]=useState('')
   const [available,setAvailable]=useState<boolean>()
   const mac=app.name==='macOS'
@@ -29,47 +30,43 @@ export function FlowDive({app,pending,settingsOpen}:{app:Platform,pending:string
     if(working||blocked||!automatic)return
     busy(true);warn('')
     try{
-      if(await app.diveStart!(mode))return
+      if(await app.diveStart!('command'))return
       warn('Finish the current take or close the camera preview, then try again.')
     }catch{warn('Couldn’t open Flow Dive. Try again.')}
     finally{busy(false)}
   }
-  const command=mode==='command'
-  return <section className="diveSheet winDive" aria-labelledby="diveTitle">
-    <div className="sectionTitle"><h2 id="diveTitle"><Nova/>Flow Dive</h2></div>
-    <p className="diveIntro">Ask Nova to do something on your computer.</p>
-    <div className="diveChoices" role="group" aria-label="What would you like to do?">
-      <button aria-pressed={command} disabled={working} onClick={()=>select('command')}><ArrowUpRight/>Command</button>
-      <button aria-pressed={!command} disabled={working} onClick={()=>select('google')}><Search/>Search</button>
+  return <section className="winDive" aria-labelledby="diveTitle">
+    <div className="novaHero">
+      <div className="novaPortrait"><Nova/></div>
+      <h2 id="diveTitle">Ask Nova</h2>
+      <p>Open apps, find information or get help with what’s on your screen.</p>
     </div>
-    <div className="diveTask">
-      {command?<p>Nova works automatically and asks before actions like sending a message, deleting files or buying something.</p>:
-        <>
-          <label>Search in<select disabled={working} value={mode} onChange={e=>select(e.target.value as DiveMode)}>
-            <option value="google">Google</option><option value="youtube">YouTube</option>
-            <option value="maps">Google Maps</option><option value="gmail">Gmail</option>
-          </select></label>
-          <p>Sign just the search terms. Check them before choosing Run to open your default browser.</p>
-        </>}
-      {blocked?<p role="status">{blocked}</p>:<>
-        <button className="primary" disabled={working||!automatic} onClick={start}><Video/>
-          {working?'Starting…':command?'Sign a command':'Sign a search'}</button>
-        {error&&<p role="alert">{error}</p>}
-      </>}
-      {command&&shortcut&&<p className="diveKey">
-        {available===false?<>Shortcut <kbd>{shortcut}</kbd> is unavailable. Choose another in Settings → Shortcuts.</>:
-          <>Nova shortcut <kbd>{shortcut}</kbd></>}
-      </p>}
-    </div>
-    {command&&<div className="diveExamples">
-      <h3>Try signing</h3>
-      <p>“Open {mac?'TextEdit':'Notepad'}, then type Hello.”</p>
-      <p>“Go to Chrome, open Gmail.”</p>
-      <p>“Circle the Close button in this window.”</p>
-      <p>“Draw what an engine looks like.”</p>
-    </div>}
-    <p>Click Nova or use the shortcut. Sign, then pause to start. Press <kbd>Esc</kbd> to cancel.</p>
-    <small>Sign-Speak receives video. Basic requests may go to OpenAI through Cloudflare. For screen tasks, SignFlow also shares your active display through the same service.</small>
-    {mac&&<small>For computer control, allow Accessibility and Screen Recording in Settings &amp; privacy → Camera.</small>}
+    {blocked?<p role="status">{blocked}</p>:<>
+      <div className="winDock">
+        <button className="primary" disabled={working||!automatic} onClick={start}>
+          <Video/>{working?'Starting…':'Sign a request'}
+          {shortcut&&available!==false&&<kbd>{shortcut}</kbd>}
+        </button>
+      </div>
+      {available===false&&<p role="status">Shortcut unavailable. Choose another in Settings → Shortcuts.</p>}
+      {error&&<p role="alert">{error}</p>}
+    </>}
+    <button className="novaSamples" onClick={()=>examples.current?.showModal()}><Lightbulb/>Examples</button>
+    <dialog className="settingsSheet novaRequests" ref={examples} aria-labelledby="sampleTitle">
+      <div className="sectionTitle"><h2 id="sampleTitle">Try signing</h2>
+        <IconButton label="Close examples" onClick={()=>examples.current?.close()}><X/></IconButton></div>
+      <ul>
+        <li>“Show me where the Bluetooth settings are in {mac?'System Settings':'the Settings app'}.”</li>
+        <li>“Search YouTube for cooking videos.”</li>
+        <li>“Open {mac?'TextEdit':'Notepad'}, then type Hello.”</li>
+        <li>“Go to Chrome, open Gmail.”</li>
+        <li>“Circle the Close button in this window.”</li>
+        <li>“Draw what an engine looks like.”</li>
+      </ul>
+      <p>Sign, then pause. Press <kbd>Esc</kbd> to cancel.</p>
+    </dialog>
+    <small><ShieldCheck/>Sign-Speak receives video. Requests and recent destinations may go to OpenAI via Cloudflare.
+      Screen tasks also share your active display. Nova asks before sending, deleting or buying.
+      {mac&&' For computer control, allow Accessibility and Screen Recording in Settings & privacy → Camera.'}</small>
   </section>
 }

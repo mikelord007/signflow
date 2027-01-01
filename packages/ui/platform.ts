@@ -36,6 +36,9 @@ export function recoveryShortcut(name?:DesktopName){
 export type Platform=ScreenBridge & {
   macPermissions?:MacPermissions,
   mySigns?:(request:SignsRequest)=>Promise<SignsState|{error:string}>,
+  draftFocus?:(active:boolean)=>Promise<void>,
+  startDraft?:()=>Promise<boolean>,
+  onDraft?:(cb:(event:{id:number,phase:'start'|'end'|'insert',text?:string})=>boolean)=>()=>void,
   diveStart?:(mode:DiveMode)=>Promise<boolean>,
   diveMascot?:(value?:boolean)=>Promise<boolean>,
   novaFollowUps?:(value?:boolean)=>Promise<boolean>,
@@ -74,7 +77,7 @@ type QuickBarBridge=TextBridge & {
   novaTiming?:(value:Record<string,number>)=>Promise<void>,
   novaFollow?:(value:string|null)=>Promise<'listening'|'continue'|'append'|'replace'|'stop'|'unclear'|'gone'|'full'>
   diveRun:(id:string)=>Promise<{count:number,error?:string,superseded?:boolean,next?:DivePlan,message?:string}>
-  ready:()=>Promise<{handsFree?:boolean,followUps?:boolean,live?:boolean,actionKeys?:Partial<ActionKeys>,scope?:Scope,dive?:DiveMode,typed?:boolean,label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off',autoFrame?:boolean}>
+  ready:()=>Promise<{draft?:boolean,handsFree?:boolean,followUps?:boolean,live?:boolean,actionKeys?:Partial<ActionKeys>,scope?:Scope,dive?:DiveMode,typed?:boolean,label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off',autoFrame?:boolean}>
   preview:(action:'hide')=>Promise<boolean>
   dismiss:()=>Promise<boolean>
   sounds:()=>Promise<boolean>

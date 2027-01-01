@@ -85,10 +85,10 @@ test('several examples of one phrase never compete',()=>{
   assert.deepEqual([result.kind,result.id],['match','a'])
 })
 test('an example learned at another speed widens what a phrase accepts',()=>{
-  const fast=learn(signs.wave,{speed:.45,seed:5})
+  const fast=learn(signs.wave,{speed:.3,seed:5})
   assert.equal(recognize(fast,library).kind,'none')
   const wider=prepare([...saved.filter(sign=>sign.id!=='wave'),
-    {id:'wave',text:'w',examples:[saved.find(sign=>sign.id==='wave').examples[0],learn(signs.wave,{speed:.5,seed:6})]}])
+    {id:'wave',text:'w',examples:[saved.find(sign=>sign.id==='wave').examples[0],learn(signs.wave,{speed:.33,seed:6})]}])
   assert.equal(recognize(fast,wider).id,'wave')
 })
 test('an empty library and corrupt examples return no match',()=>{
@@ -181,7 +181,11 @@ test('a personal sign is offered, merged or kept as a correction',()=>{
   assert.deepEqual(suggest(' … ',['Manuj']),{kind:'offer',text:'Manuj'})
   assert.deepEqual(suggest('manuj.',['Manuj']),{kind:'agree'})
   assert.deepEqual(suggest('My name is Manuj',['Manuj']),{kind:'agree'})
-  assert.deepEqual(suggest('My name is man',['Manuj']),{kind:'correction',text:'Manuj'})
+  // The take was the saved sign alone: its text wins over an invented sentence.
+  assert.deepEqual(suggest('Bifocals are eyeglasses with two different lenses.',['a beautiful scenery']),{kind:'replace',text:'a beautiful scenery'})
+  assert.deepEqual(suggest('My name is man',['Manuj','']),{kind:'replace',text:'Manuj'})
+  // Inside a longer signed sentence the transcript stays.
+  assert.deepEqual(suggest('My name is man',['','Manuj','']),{kind:'correction',text:'Manuj'})
   assert.deepEqual(suggest('Hello there',[]),{kind:'none'})
   assert.deepEqual(suggest('',['Manuj','Manuj','PostgreSQL']),{kind:'offer',text:'Manuj PostgreSQL'})
 })

@@ -18,7 +18,7 @@ function finish(code,detail){
   writeFileSync(join(profile,'result.txt'),(code?'FAIL '+stage+' ':'PASS ')+detail+'\n')
   app.exit(code)
 }
-setTimeout(()=>finish(1,'timed out'),55000)
+setTimeout(()=>finish(1,'timed out'),85000)
 async function until(label,test){
   stage=label
   for(let n=0;n<240;n++){
@@ -142,13 +142,19 @@ function observeEnrollment(){
     terminate(){probe.closed++;super.terminate()}
   }
   probe.restore=()=>{window.Worker=original;devices.getUserMedia=open}
-  document.querySelector('button[aria-label="My Signs"]').click()
+}
+
+async function selectTab(name){
+  stage='open '+name
+  await editor(`[...document.querySelectorAll('.panelHeader .tabs button')].find(button=>button.textContent===${JSON.stringify(name)}).click()`)
+  await until(name+' selected',()=>editor(`document.querySelector('.panelHeader .tabs button[aria-pressed=true]')?.textContent===${JSON.stringify(name)}`))
 }
 
 async function exerciseMySigns(){
   stage='open My Signs'
   await editor('('+observeEnrollment+')()')
-  await until('My Signs empty state',()=>editor("!!document.querySelector('.mySigns[open] .signEmpty button:enabled')"))
+  await selectTab('My Signs')
+  await until('My Signs empty state',()=>editor("!!document.querySelector('.mySignsPage[open]:not(:modal) .signEmpty button:enabled')"))
   await editor("document.querySelector('.mySigns .signEmpty button').click()")
   await until('My Signs meaning',()=>editor("!!document.querySelector('#signMeaning')"))
   assert(await editor('!enrollment.workers&&!enrollment.tracks.length'))
@@ -160,7 +166,7 @@ async function exerciseMySigns(){
   await editor("document.querySelector('.mySigns .signForm .primary').click()")
   await until('My Signs offline worker frames',async()=>{
     const state=await editor("document.querySelector('.signCamera')?.dataset.stage")
-    if(state==='error')throw Error(await editor("document.querySelector('.signCamera .signStatus').textContent"))
+    if(state==='error')throw Error(await editor("document.querySelector('.signCamera .signCue').textContent"))
     return state==='waiting'&&editor("enrollment.frames>=3&&document.querySelector('.signCamera video').videoWidth>0")
   })
   assert(await editor(`enrollment.workers===1&&!enrollment.failed&&enrollment.tracks.length===1&&
@@ -170,8 +176,9 @@ async function exerciseMySigns(){
   await until('My Signs cancel stops worker and camera',()=>editor(`!!document.querySelector('.mySigns .signEmpty')&&
     !document.querySelector('.signCamera')&&enrollment.closed===1&&enrollment.tracks[0].readyState==='ended'`))
   assert.deepEqual(await editor("platform.mySigns({op:'list'}).then(result=>result.signs)"),[])
-  await editor(`enrollment.restore();document.querySelector('button[aria-label="Close My Signs"]').click()`)
-  await until('My Signs close',()=>editor("!document.querySelector('.mySigns')"))
+  await editor('enrollment.restore()')
+  await selectTab('Dictation')
+  await until('My Signs close',()=>editor("!document.querySelector('.mySigns')&&!!document.querySelector('.winEditorPage:not([hidden]) .winDraft')"))
   assert.deepEqual(requests,[])
   assert.equal(external,0)
   console.log('PASS My Signs opened the packaged offline MediaPipe worker, processed synthetic frames, canceled without saving and stopped the camera')
@@ -203,6 +210,44 @@ async function capture(win,name){
   assert(!image.isEmpty())
   writeFileSync(join(profile,'fixture-'+name+'.png'),image.toPNG())
 }
+// Invoke the fallback shortcut callback registered with macOS. Only the
+// camera source and remote peer are synthetic. The panel must retain focus,
+// preserve both ends of the draft and process the insertion exactly once.
+async function exerciseDraft(){
+  const bar=await until('draft standby',()=>bars.shift())
+  assert(!bar.isVisible()&&await run(bar,'('+installPeer+')()'))
+  panel.show()
+  panel.focus()
+  await until('focus editor for draft',()=>panel.isFocused())
+  await editor(`(()=>{
+    const box=document.querySelector('.winDraft textarea')
+    box.focus()
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(box,'Keep OLD here.')
+    box.dispatchEvent(new Event('input',{bubbles:true}))
+    box.setSelectionRange(5,8)
+  })()`)
+  await until('draft selection',()=>editor(`document.activeElement===document.querySelector('.winDraft textarea')&&
+    document.activeElement.selectionStart===5&&document.activeElement.selectionEnd===8&&
+    !!document.querySelector('.winDraft button[aria-label="Undo"]:enabled')`))
+  press('Command+Shift+Space')
+  await until('Flowbar targets the editor',()=>bar.isVisible()&&run(bar,`fixture.frames>0&&fixture.starts===1&&fixture.calls===1&&
+    !!document.querySelector('.quickFinish:enabled[aria-label="Finish and insert into your draft"]')`))
+  assert(panel.isVisible()&&panel.isFocused()&&!bar.isFocused())
+  assert(await editor(`document.querySelector('.winDraft textarea').readOnly&&!!document.querySelector('.draftActive')&&
+    document.querySelector('.panelHeader').inert`))
+  await capture(panel,'draft-active')
+  press('Command+Shift+Space')
+  await until('draft insertion acknowledged',()=>bar.isDestroyed()&&editor(`document.activeElement===document.querySelector('.winDraft textarea')&&
+    !document.activeElement.readOnly&&document.activeElement.value==='Keep Hello Mac here.'`))
+  assert(!globalShortcut.isRegistered('Command+Option+Z'))
+  await capture(panel,'draft-inserted')
+  for(const [action,value] of [['Undo','Keep OLD here.'],['Redo','Keep Hello Mac here.'],['Clear draft','']]){
+    await editor(`document.querySelector('.winDraft button[aria-label="${action}"]:enabled').click()`)
+    await until('draft '+action,()=>editor(`document.querySelector('.winDraft textarea').value===${JSON.stringify(value)}`))
+  }
+  console.log('PASS packaged Mac draft selection, shortcut, Flowbar focus, synthetic transcript, undo, redo and clear')
+}
+
 app.whenReady().then(async()=>{
   const panelSession=session.fromPartition('persist:signflow',{cache:false})
   const barSession=session.fromPartition('signflow-bar',{cache:false})
@@ -217,9 +262,9 @@ app.whenReady().then(async()=>{
     if(ses===mascotSession)mascot=win
     if(ses===barSession)win.once('ready-to-show',()=>bars.push(win))
   })
-  await until('editor',()=>panel?.isVisible()&&editor("!!document.querySelector('.tourExit')"))
+  await until('editor',()=>panel?.isVisible()&&editor("!!document.querySelector('.winTour[open] .tourExit')"))
   assert.equal(await editor('platform.version'),app.getVersion())
-  assert(await editor("!!document.querySelector('.sfDesktop')&&document.querySelector('#tourTitle')?.textContent.includes('Sign in ASL')"))
+  assert(await editor("!!document.querySelector('.sfDesktop .winTour[open] .sfHello')&&document.querySelector('#tourTitle')?.textContent.includes('Sign in ASL')"))
   assert.equal(await editor('platform.preview()'),true)
   assert.equal(await editor('platform.signingModel()'),'iris.5.view')
   assert.equal(await editor('platform.dismissSeconds()'),5)
@@ -236,18 +281,31 @@ app.whenReady().then(async()=>{
   assert.equal(typeof permissions.screen,'string')
   await editor("document.querySelector('.tourExit').click()")
   await until('settings button',()=>editor('!!document.querySelector("button[aria-label=\'Settings & privacy\']")'))
-  await until('desktop status',()=>editor("!!document.querySelector('.sfDesktop .sfStatus')"))
+  await until('Dictation editor',()=>editor(`!document.querySelector('.tour')&&
+    !!document.querySelector('.winEditorPage:not([hidden]) .winDraft textarea[aria-label="Your draft"]')&&
+    document.querySelector('.winDraft .winDock button.primary:enabled')?.textContent.includes('Start Flowbar')`))
+  assert.deepEqual(await editor("[...document.querySelectorAll('.panelHeader .tabs button')].map(b=>b.textContent)"),['Dictation','Flow Dive','My Signs'])
   await capture(panel,'editor')
+  await selectTab('Flow Dive')
+  await until('Ask Nova',()=>editor(`document.querySelector('.winEditorPage').hidden&&
+    document.querySelector('.winDive .winDock button.primary:enabled')?.textContent.includes('Sign a request')&&
+    !!document.querySelector('.winDive kbd')`))
+  await capture(panel,'flow-dive')
+  await editor("document.querySelector('.winDive .novaSamples').click()")
+  await until('Mac examples',()=>editor("document.querySelector('.novaRequests[open]')?.innerText.includes('TextEdit')"))
+  await editor("document.querySelector('.novaRequests button').click()")
   await exerciseMySigns()
   panelSession.flushStorageData()
   await editor('document.querySelector("button[aria-label=\'Settings & privacy\']").click()')
   await until('settings',()=>editor("document.querySelector('.settingsSheet[open] .macAccess')?.innerText.includes('Screen Recording')"))
-  assert(await editor("!!document.querySelector('.openDive')&&!document.querySelector('input[type=password]')"))
+  assert.deepEqual(await editor("[...document.querySelectorAll('.winSettings [role=tab]')].map(b=>b.textContent)"),
+    ['Camera','Shortcuts','Flow Dive','Display & sound','Writing','Privacy'])
+  assert(await editor("!document.querySelector('input[type=password]')"))
   await capture(panel,'settings')
   assert.equal(await editor("platform.signingModel('iris.5.gaze')"),'iris.5.gaze')
   assert.equal(await editor('platform.dismissSeconds(0)'),0)
   assert.equal(await editor('platform.sounds(false)'),false)
-  await editor("document.querySelector('.settingsSheet').close()")
+  await editor("document.querySelector('.winSettings').close()")
   stage='shortcuts'
   assert.equal(await editor('platform.currentShortcut()'),'Double Caps Lock')
   assert(globalShortcut.isRegistered('Command+Shift+Space'))
@@ -341,6 +399,10 @@ app.whenReady().then(async()=>{
   await until('cleanup',()=>bar.isDestroyed()&&!globalShortcut.isRegistered('Command+Option+Z'))
   assert.deepEqual(requests,expected)
 
+  await exerciseDraft()
+  expected.push('/desktop/session','/desktop/session/release')
+  assert.deepEqual(requests,expected)
+
   const typed=await until('typed standby',()=>bars.shift())
   assert(await run(typed,'('+installPeer+')()'))
   await until('typed controls mounted',()=>run(typed,"!!document.querySelector('.quickBar')"))
@@ -378,6 +440,6 @@ app.whenReady().then(async()=>{
   await until('Nova shutdown',()=>live.isDestroyed()&&mascot.isVisible())
   assert.deepEqual(requests,[...expected,'/desktop/dive','/desktop/session','/desktop/status','/desktop/nova','/desktop/nova','/desktop/session/release'])
   assert.equal(external,0)
-  finish(0,'Packaged Mac editor, offline My Signs, permissions, shortcuts, mascot, synthetic WebRTC signing, recovery and typed Flow Dive review.')
+  finish(0,'Packaged Mac tabs and draft insertion, offline My Signs, permissions, shortcuts, mascot, synthetic WebRTC signing, recovery and typed Flow Dive review.')
 }).catch(error=>finish(1,error.message))
 require('./main.cjs').start()

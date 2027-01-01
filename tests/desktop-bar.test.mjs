@@ -10,7 +10,7 @@ import {resolve} from 'node:path'
 
 const require=createRequire(import.meta.url)
 const label='Sample - text field'
-function fixture(t,proxy,initial) {
+function fixture(t,proxy,initial,mac=false) {
   const screenService=t.mock.method(require('../apps/desktop/nova.cjs'),'available',async()=>false)
   const talk=t.mock.method(require('../apps/desktop/nova.cjs'),'talk',async()=>undefined)
   t.mock.method(require('../apps/desktop/nova.cjs'),'review',async()=>false)
@@ -32,11 +32,15 @@ function fixture(t,proxy,initial) {
       windows.push(this)
     }
     setMenu(){}
+    setVisibleOnAllWorkspaces(enabled){this.allSpaces=enabled}
+    setAlwaysOnTop(enabled,level){this.floating=enabled&&level==='floating'}
     isDestroyed(){return !!this.destroyed}
     destroy(){this.destroyed=true;this.emit('closed')}
     async loadURL(){this.loading=true}
     setBounds(bounds){Object.assign(this,bounds)}
     isVisible(){return !!this.visible}
+    isMinimized(){return false}
+    getBounds(){return {x:-800,y:0,width:464,height:640}}
     hide(){this.visible=false;this.focused=false;events.push('hide')}
     showInactive(){this.visible=true;events.push('showInactive')}
     isFocused(){return !!this.focused}
@@ -87,7 +91,13 @@ function fixture(t,proxy,initial) {
     rmSync(profile,{recursive:true,force:true})
   })
   if(initial)writeFileSync(resolve(profile,'quick-sign.txt'),initial)
-  const {panel,pickTarget,syncTypedShortcut}=require(entry).configure(proxy)
+  const original=Object.getOwnPropertyDescriptor(process,'platform')
+  let shell
+  try{
+    if(mac)Object.defineProperty(process,'platform',{value:'darwin'})
+    shell=require(entry)
+  }finally{Object.defineProperty(process,'platform',original)}
+  const {panel,pickTarget,syncTypedShortcut}=shell.configure(proxy)
   function open(){
     pickTarget()
     const child=helpers.at(-1)
@@ -798,6 +808,62 @@ test('close or Escape cancels pending destination capture before any late insert
   assert.equal(keys.size,0)
 })
 
+for(const mac of [false,true])for(const manual of [false,true])test((mac?'Mac':'Windows')+' draft '+(manual?'button':'shortcut')+' keeps the panel visible and commits once without a paste helper',async t=>{
+  const {panel,windows,pickTarget,invoke,helpers,close,events,keys,permit}=fixture(t,()=>{},manual?'no':undefined,mac)
+  const sent=[]
+  panel.webContents.send=(channel,value)=>sent.push([channel,value])
+  panel.visible=panel.focused=true
+  assert.equal(await invoke(panel,'draft-start'),false)
+  await invoke(panel,'draft-focus',true)
+  if(manual)assert(await invoke(panel,'draft-start'))
+  else pickTarget()
+  const win=windows.at(-1)
+  assert.notEqual(win,panel)
+  assert.deepEqual(sent,[['signflow:draft',{id:1,phase:'start'}]])
+  const ready=invoke(win,'bar-ready')
+  win.emit('ready-to-show')
+  const options=await ready
+  assert(options.draft&&options.autoStart)
+  assert(await permit(win,'video'))
+  assert(!await permit(win,'audio'))
+  if(mac)assert(win.type==='panel'&&win.floating&&win.allSpaces&&win.acceptFirstMouse)
+  assert(win.x<0,'Use the display containing the editor, even with the pointer elsewhere')
+  assert(panel.isVisible()&&panel.isFocused()&&win.isVisible()&&!win.isFocused())
+  assert.equal(await invoke(win,'bar-destination'),'Your draft')
+  assert.equal(await invoke(win,'bar-insert','Early'),false)
+  pickTarget()
+  assert(events.includes('signflow:repeat'))
+  assert.equal(await invoke(win,'bar-destination','finish'),'Your draft')
+  assert.equal(await invoke(win,'bar-insert',''),false)
+  assert.equal(await invoke(win,'bar-pending',true),false)
+  assert.equal(await invoke(win,'bar-recover','wrong'),false)
+  const inserted=invoke(win,'bar-insert','At the caret')
+  assert.deepEqual(sent.at(-1),['signflow:draft',{id:1,phase:'insert',text:'At the caret'}])
+  await assert.rejects(invoke(win,'draft-received',{id:1,ok:true}),/Unavailable/)
+  await invoke(panel,'draft-received',{id:0,ok:false})
+  await invoke(panel,'draft-received',{id:1,ok:true})
+  assert(await inserted)
+  assert.equal(await invoke(win,'bar-insert','duplicate'),false)
+  close(win)
+  assert.deepEqual(sent.at(-1),['signflow:draft',{id:1,phase:'end'}])
+  assert(!helpers.length&&!keys.has(destinationKey)&&panel.isVisible())
+})
+
+test('a canceled draft take cannot be reused or redirected into another app',async t=>{
+  const {panel,windows,pickTarget,invoke,helpers,close}=fixture(t,()=>{})
+  panel.visible=panel.focused=true
+  await invoke(panel,'draft-focus',true)
+  pickTarget()
+  const win=windows.at(-1)
+  const ready=invoke(win,'bar-ready')
+  win.emit('ready-to-show')
+  await ready
+  panel.emit('minimize')
+  await assert.rejects(invoke(win,'bar-insert','Late'),/Unavailable/)
+  close(win)
+  assert(!helpers.length)
+})
+
 test('a shortcut from the editor cannot target the field revealed after hiding it',async t=>{
   const {panel,pickTarget,windows,helpers,invoke,close}=fixture(t)
   panel.visible=panel.focused=true
@@ -960,8 +1026,8 @@ async function model(text,mode,context){
   if(text==='Offline')throw Error('sensitive error')
   return replies.get(text)??{kind:'unsupported'}
 }
-async function commandBar(t,mode='command',onLaunch=async()=>{},live=false){
-  const context=fixture(t,()=>{})
+async function commandBar(t,mode='command',onLaunch=async()=>{},live=false,mac=false){
+  const context=fixture(t,()=>{},undefined,mac)
   // Most of these tests cover the one-request bar. A live session, which
   // stays open for further requests, has its own test.
   if(!live)writeFileSync(resolve(context.profile,'nova-follow-ups.txt'),'no')
@@ -1043,6 +1109,22 @@ test('Hidden keyboard entry cannot open the camera, mint a signing session or by
   syncTypedShortcut()
   assert(!keys.has(typedKey))
   assert(!enter())
+})
+
+test('Nova routes signed searches to query review without screen control or a separate mode',async t=>{
+  const {invoke,win,planner,launched,screenService,talk,close}=await commandBar(t,'command',undefined,true)
+  screenService.mock.mockImplementation(async()=>true)
+  for(const text of ['Search YouTube for cooking videos','Please search YouTube for cooking videos','Find cooking videos on YouTube']){
+    planner.reply=()=>({kind:'search',engine:'youtube',query:'cooking videos',browser:''})
+    const result=await invoke(win,'bar-dive-plan',text)
+    assert(result.review)
+    assert.deepEqual(result.labels,['Search YouTube for “cooking videos”'])
+  }
+  assert.equal(talk.mock.callCount(),0)
+  assert.deepEqual(launched,[])
+  planner.reply=()=>openModel(['Notepad'])
+  assert.equal(await invoke(win,'bar-dive-plan','Search for Notepad'),null)
+  close(win)
 })
 
 test('Flow Dive uses only the latest validated plan from this finished bar and runs it once',async t=>{
@@ -1323,6 +1405,26 @@ test('“Open Settings” has no local shortcut: Nova takes it as a goal and obs
   assert.deepEqual(opened,[])
   assert.deepEqual(requests,[])
   await assert.rejects(invoke(win,'bar-dive-run',action.id),/Unavailable/)
+  close(win)
+})
+
+for(const mac of [false,true])test('Dragging Nova to another display on '+(mac?'Mac':'Windows')+' keeps the header in place as the conversation grows',async t=>{
+  const {win,invoke,close}=await commandBar(t,'command',async()=>{},true,mac)
+  if(mac)assert(win.floating&&win.allSpaces&&win.acceptFirstMouse)
+  const resize=height=>invoke(win,'bar-resize',{width:308,height,live:true})
+  await resize(240)
+  win.getBounds=()=>({x:-800,y:300,width:308,height:240})
+  win.emit('will-move',{},win.getBounds())
+  win.emit('moved')
+  await resize(310)
+  assert.deepEqual([win.x,win.y],[-800,300])
+  await resize(420)
+  assert.deepEqual([win.x,win.y],[-800,260])
+  // A programmatic resize can emit moved, without a user will-move.
+  win.getBounds=()=>({x:-800,y:260,width:308,height:420})
+  win.emit('moved')
+  await resize(240)
+  assert.deepEqual([win.x,win.y,win.focusable],[-800,300,false])
   close(win)
 })
 

@@ -55,6 +55,13 @@ try{
     const bindings={...defaults}
     const live=location.hash!=='#practice'
     window.platform={name,version:'fixture',localLive:live,liveSetup:async()=>live?'shared':'practice',
+      draftFocus:async active=>{window.draftFocused=active},
+      onDraft:handler=>{
+        if(window.draftEvent)throw Error('Two active destinations')
+        window.draftEvent=handler
+        return ()=>{delete window.draftEvent}
+      },
+      startDraft:async()=>window.draftFocused&&window.draftEvent({id:2,phase:'start'}),
       mySigns:async request=>{
         if(request.op!=='list')calls.push('unexpected change to personal signs')
         return {enabled:true,locked:false,skipped:0,signs:[]}
@@ -133,24 +140,33 @@ try{
   })
   await page.waitForFunction(()=>[...document.querySelectorAll('.macAccess [role=status]')].filter(el=>el.textContent==='Allowed').length===3)
   await click('Continue')
-  for(let i=0;i<4;i++)await click('Skip step')
-  assert.match(await dialog.innerText(),/Command \+ Shift \+ Space/)
-  assert.match(await dialog.innerText(),/Command \+ Option \+ Z/)
+  await click('Skip step')
+  const practice=dialog.getByLabel('Practice reply')
+  await practice.fill('Hi Maya.')
+  await practice.evaluate(el=>el.setSelectionRange(3,7))
+  assert(await page.evaluate(()=>window.draftFocused&&draftEvent({id:1,phase:'start'})))
+  await dialog.getByText(/Flowbar open/).waitFor()
+  assert(!await practice.isEditable())
+  assert(await page.evaluate(()=>draftEvent({id:1,phase:'insert',text:'Ada'})))
+  assert(!await page.evaluate(()=>draftEvent({id:1,phase:'insert',text:'Duplicate'})))
+  await page.evaluate(()=>draftEvent({id:1,phase:'end'}))
+  assert.equal(await practice.inputValue(),'Hi Ada.')
   await desktopOnly()
-  await click('Insert sample')
   await click('Continue')
-  await button('Fill a support form').waitFor()
+  await dialog.getByText('Caps Lock',{exact:true}).waitFor()
   await click('Open editor')
   assert.deepEqual(await calls(),actions)
+  const draft=page.getByLabel('Your draft',{exact:true})
+  assert.equal(await draft.inputValue(),'','Practice should leave the main draft alone')
   const granted=await page.evaluate(()=>window.access)
   await page.reload()
   await page.evaluate(saved=>Object.assign(window.access,saved),granted)
-  await page.locator('.sfDesktop .sfStatus').first().waitFor()
+  await page.locator('.sfDesktop .winDraft').first().waitFor()
   assert.equal(await dialog.count(),0,'Returning users should see the editor')
   for(const [width,height] of [[320,568],[348,440],[464,780],[900,860],[1426,870],[1920,1080]]){
     await page.setViewportSize({width,height})
     await page.evaluate(()=>document.fonts.ready)
-    assert.deepEqual(await page.locator('.panelHeader .tabs button').allTextContents(),['Dictation','Flow Dive'])
+    assert.deepEqual(await page.locator('.panelHeader .tabs button').allTextContents(),['Dictation','Flow Dive','My Signs'])
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
       'Editor overflowed at '+width+' px and 2x device scale')
   }
@@ -177,6 +193,16 @@ try{
   assert.equal(await page.evaluate(()=>platform.novaFollowUps()),false)
   await tab('Privacy').click()
   await dialog.getByText(/Command\+V/).waitFor()
+  const scope=page.getByLabel('Shortcut source')
+  assert.deepEqual(await scope.locator('option').allTextContents(),['Off','Selected text','Active window','Display','Saved pins'])
+  await scope.selectOption('display')
+  await page.getByLabel('Prefer local OCR').check()
+  assert.equal((await page.evaluate(()=>platform.context())).setting.ocr,true)
+  await tab('Writing').click()
+  await dialog.getByLabel('New spelling').fill('Eloise')
+  await click('Save spelling')
+  await button('Edit Eloise').waitFor()
+  await tab('Camera').click()
   await tab('Camera').press('ArrowRight')
   assert(await tab('Shortcuts').evaluate(el=>document.activeElement===el))
   assert.match(await dialog.innerText(),/Command \+ Option \+ Z/)
@@ -209,54 +235,62 @@ try{
   await click('Save')
   await dialog.getByText('Saved.').waitFor()
   await click('Close settings')
-  assert.equal(await page.locator('.quickHint kbd').innerText(),'Command+Option+K')
+  const start=page.getByRole('button',{name:/^Start Flowbar/})
+  await start.getByText('Command + Option + K').waitFor()
   await button('Preview camera').press('Enter')
-  await page.locator('.sfStatus').getByText(/System Settings.*Privacy & Security.*Camera/).waitFor()
+  await page.locator('.winDraft').getByText(/System Settings.*Privacy & Security.*Camera/).waitFor()
   await desktopOnly()
   assert.deepEqual(await calls(),[['camera',false,'fixture']])
-  const context=page.getByRole('textbox',{name:'Context',exact:true})
-  const draft=page.getByLabel('Your draft',{exact:true})
   await draft.fill('Keep me while exploring Flow Dive.')
   await click('My Signs')
   await button('Add a sign').waitFor()
-  await dialog.getByText('How My Signs works').click()
+  await click('How it works')
+  await page.getByRole('heading',{name:'How My Signs works'}).waitFor()
+  await click('Close help')
   await desktopOnly()
   await fit()
   await click('Add a sign')
   await dialog.getByLabel('Text to type').fill('Avery')
   await page.keyboard.press('Escape')
   await button('Add a sign').waitFor()
-  await click('Close My Signs')
+  await click('Dictation')
   assert.equal(await draft.inputValue(),'Keep me while exploring Flow Dive.')
   assert.deepEqual(await calls(),[['camera',false,'fixture']],'opening My Signs must not start a camera or change the library')
-  await context.fill('Avery')
-  for(const name of ['References','Spelling','Context'])await page.getByRole('tab',{name,exact:true}).click()
-  assert.equal(await context.inputValue(),'Avery')
   await click('Flow Dive')
-  const dive=page.getByRole('region',{name:'Flow Dive'})
+  const dive=page.getByRole('region',{name:'Ask Nova'})
   await dive.getByText('Control + Option + Space').waitFor()
-  await dive.getByText(/shares your active display/).waitFor()
-  await click('Sign a command')
+  await dive.getByText(/share your active display/).waitFor()
+  await click('Examples')
+  await dive.getByText(/Open TextEdit/).waitFor()
+  await click('Close examples')
+  await dive.getByRole('button',{name:/^Sign a request/}).click()
   assert(!await draft.isVisible())
   await click('Dictation')
   assert.equal(await draft.inputValue(),'Keep me while exploring Flow Dive.')
-  assert.equal(await context.inputValue(),'Avery')
-  const scope=page.getByLabel('Shortcut source')
-  assert.deepEqual(await scope.locator('option').allTextContents(),['Off','Selected text','Active window','Display','Saved pins'])
-  await scope.selectOption('display')
-  await page.getByLabel('Prefer local OCR').check()
-  assert.equal((await page.evaluate(()=>platform.context())).setting.ocr,true)
   const text='Hello, Mac.'
-  await page.getByLabel('Your draft',{exact:true}).fill(text)
+  await draft.fill('Hello, Maya.')
+  await draft.evaluate(el=>el.setSelectionRange(7,11))
+  await start.click()
+  await click('Continue')
+  await page.getByText(/Flowbar open/).waitFor()
+  assert(!await page.evaluate(()=>draftEvent({id:1,phase:'insert',text:'Stale'})))
+  assert(await page.evaluate(()=>draftEvent({id:2,phase:'insert',text:'Mac'})))
+  assert(!await page.evaluate(()=>draftEvent({id:2,phase:'insert',text:'Duplicate'})))
+  await page.evaluate(()=>draftEvent({id:2,phase:'end'}))
+  assert.equal(await draft.inputValue(),text)
+  assert.equal(await draft.evaluate(el=>el.selectionStart),10)
+  await draft.press('Meta+z')
+  assert.equal(await draft.inputValue(),'Hello, Maya.')
+  await draft.press('Meta+Shift+z')
+  assert.equal(await draft.inputValue(),text)
   await click('Copy draft')
-  await page.evaluate(()=>window.aim())
-  await click('Insert at cursor')
   assert.equal(await button('Support form').count(),0)
   await desktopOnly()
-  assert.deepEqual(await calls(),[['camera',false,'fixture'],['dive','command'],['copy',text],['insert',text]])
+  assert.deepEqual(await calls(),[['camera',false,'fixture'],['dive','command'],['copy',text]])
   await page.goto(origin+'/#practice')
   await page.reload()
-  await button('Live signing settings').waitFor()
+  await button('Use an example').waitFor()
+  assert.equal(await start.count(),0)
   assert.equal(await button('Start signing').count(),0)
   await desktopOnly()
   assert.deepEqual(await calls(),[])
@@ -270,16 +304,15 @@ try{
   // Render both preload contracts in one engine at identical screen sizes.
   // Exclude OS chrome, the permissions tour, and platform-specific shortcuts.
   for(const [name,hash,width,height,selector,setup] of [
-    ['editor','',464,780,'.openDive'],
-    ['wide','',1426,870,'.openDive'],
-    ['references','',900,750,'.openDive',()=>page.getByRole('tab',{name:'References'}).click()],
-    ['spelling','',900,750,'.openDive',()=>page.getByRole('tab',{name:'Spelling'}).click()],
-    ['welcome','',900,750,'.openDive',()=>click('Quick tour')],
-    ['my-signs','',760,720,'.openDive',async()=>{
+    ['editor','',464,780,'.winDraft'],
+    ['wide','',1426,870,'.winDraft'],
+    ['enroll','',900,750,'.winDraft',async()=>{await click('My Signs');await click('Add a sign')}],
+    ['welcome','',900,750,'.winDraft',()=>click('Quick tour')],
+    ['my-signs','',760,720,'.winDraft',async()=>{
       await click('My Signs')
       await button('Add a sign').waitFor()
     }],
-    ...['Flow Dive','Display & sound'].map(label=>['settings-'+label.split(' ')[0],'',760,720,'.openDive',async()=>{
+    ...['Writing','Flow Dive','Display & sound'].map(label=>['settings-'+label.split(' ')[0],'',760,720,'.winDraft',async()=>{
       await click('Settings & privacy')
       await tab(label).click()
     }]),
@@ -295,8 +328,8 @@ try{
       if(!hash&&await page.locator('.tourExit').isVisible())await page.locator('.tourExit').click()
       await page.locator(selector).waitFor()
       if(!hash){
-        await page.locator('.quickHint kbd').filter({hasText:'Caps Lock'}).waitFor()
-        await button('Start signing').waitFor()
+        await start.locator('kbd').filter({hasText:'Caps Lock'}).waitFor()
+        await start.waitFor()
         if(setup)await setup()
         if(name==='welcome'){
           await button('Skip tour').waitFor()

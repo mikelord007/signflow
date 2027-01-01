@@ -1,13 +1,13 @@
 # SignFlow for Mac
 
-This private preview targets macOS 13 or later. The GitHub workflow uses macOS 15. SignFlow shares the Windows editor, Flowbar, Flow Dive, camera and signing pipeline, model selection, review, context controls, practice form, mascot and ink surfaces. The desktop has two tabs, Dictation and Flow Dive. The support form remains in the practice lesson and on the web. The Mac has its own permission prompts, application menu, window controls and keyboard conventions.
+This private preview targets macOS 13 or later. The GitHub workflow uses macOS 15. SignFlow shares the Windows editor, Flowbar, Flow Dive, camera and signing pipeline, model selection, review, context controls, practice form, mascot and ink surfaces. The desktop has three tabs, Dictation, Flow Dive and My Signs. The support form remains in the web practice lesson. The Mac has its own permission prompts, application menu, window controls and keyboard conventions.
 
 ## Install a private build
 
 1. On the Mac, check **Apple menu → About This Mac**. Choose the latest successful private [Mac workflow](https://github.com/mikelord007/signflow/actions/workflows/macos-private.yml) artifact for your chip. Apple silicon uses **SignFlow-mac-arm64**. Intel uses **SignFlow-mac-x64**.
 2. Open the GitHub artifact ZIP. In the resulting directory, verify the inner ZIP against its checksum with `shasum -a 256 -c *.zip.sha256`. Expand the inner ZIP in Finder and move **SignFlow.app** to Applications before launching. Quit the old copy from the menu bar before replacing it.
 3. The app is ad hoc signed for testing. A download can trigger Gatekeeper because it lacks Developer ID signing and Apple notarization. For a verified build on your own Mac, follow [Apple's guidance](https://support.apple.com/en-us/102445) if **Open Anyway** is available. Leave system protections enabled. Managed Macs can prohibit this.
-4. Open the tour or **Settings & privacy**. The packaged public service address supports shared signing without an API key, external runtime or source checkout. Live signing consumes the owner's allowance. Practice remains available offline.
+4. On first launch the tour explains that Mac is a preview. You can skip the tour or try the animated lessons and the Flowbar in a separate practice reply. The packaged public service address supports shared signing without an API key, external runtime or source checkout. Live signing consumes the owner's allowance. Practice remains available offline.
 
 | Permission | When to grant |
 | --- | --- |
@@ -34,19 +34,21 @@ Use **Settings & privacy → Shortcuts** to change dictation, Flow Dive, recover
 
 ### Dictation
 
-With context off, focus the desired editor at Finish. A manual Finish accepts the final wording. An early stop, incomplete translation or re-sign can still require review. With context on, SignFlow binds the original field and source for review. A missing or changed destination leaves the draft available to copy. Dictation never presses Return to submit a message.
+In the Dictation tab, click **Start Flowbar** or focus the draft and use the shortcut. Finish replaces your selection once. Undo with Command + Z. Escape cancels the take. The draft stays open across tabs. In-app takes bypass the clipboard and screen context. Find screen context for other apps under **Settings & privacy → Privacy** and saved spellings under **Writing**.
+
+In other apps with context off, focus the desired editor at Finish. A manual Finish accepts the final wording. An early stop, incomplete translation or re-sign can still require review. With context on, SignFlow binds the original field and source for review. A missing or changed destination leaves the draft available to copy. Dictation never presses Return to submit a message.
 
 Quick insertion and draft recovery send one Command+V to an eligible field. The Mac checks the receiving app, window and text field, so protected and unidentified fields can require Copy even where Windows dispatches Ctrl+V. SignFlow briefly stages text on the local pasteboard, then attempts restoration unless a new copy intervened. Clipboard managers may see the temporary text. Some formats cannot be preserved. Successful dispatch cannot prove the receiving editor accepted a paste. Check the result before retrying.
 
 ### My Signs
 
-Open the hand button in the editor header. Add the phrase, record the sign twice, then use **Test it now** to check the match without inserting anything. Enrollment and testing use the camera locally. The bundled tracker works offline and stores hand positions and text in your SignFlow profile. It does not save video.
+Choose **My Signs → Add a sign**. Add the phrase, record the sign twice, then use **Test it now** to check the match without inserting anything. Enrollment and testing use the camera locally. The bundled tracker works offline and stores hand positions and text in your SignFlow profile. It does not save video.
 
-As on Windows, saved signs work in shortcut dictation and Flow Dive. The main editor manages the library. Live signing still sends camera video to Sign-Speak. In dictation, a conflicting sign is offered for review with Undo. In Flow Dive, a saved sign can become the request if recognition returns no words. See [My Signs](my-signs.md) for controls and limits.
+As on Windows, saved signs work in shortcut dictation and Flow Dive. The main editor manages the library. Live signing still sends camera video to Sign-Speak. If the take is mostly saved signs, their text can replace unrelated recognition. In a longer sentence SignFlow offers the sign for review. In Flow Dive, a saved sign can become the request if recognition returns no words. See [My Signs](my-signs.md) for controls and limits.
 
 ### Live Flow Dive
 
-Click Nova or use the shortcut. With **Keep signing while Nova works** enabled, pause after a request to finish it automatically. The panel stays open for follow-ups. Sign another request, redirect work or stop it. Press Escape to stop immediately. A submitted action cannot be recalled. The typed prompt works without a webcam.
+Click Nova, use the shortcut or choose **Flow Dive → Sign a request**. Drag the panel by its header to move it. With **Keep signing while Nova works** enabled, pause after a request to finish it automatically. The panel stays open for follow-ups. Sign another request, redirect work or stop it. Press Escape to stop immediately. A submitted action cannot be recalled. The typed prompt works without a webcam.
 
 Conversation uses text only. A screen task can share the **entire active display**, including other visible apps, with OpenAI through the owner's Cloudflare service. Close private windows first. Navigation and routine input can run immediately. A detected commitment such as sending, buying or deleting requires a single confirmation. Verify the proposed action. The model and native control labels can be wrong. Search and sketch requests retain their separate review and overlay paths.
 

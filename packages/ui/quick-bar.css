@@ -272,3 +272,10 @@ button.quickHide svg.lucide{width:13px;height:13px}
 @media(forced-colors:active){.quickBar.novaLive,.novaCamera,.novaTurns li{outline:1px solid CanvasText}}
 .quickBar.novaLive button.novaFace,.quickBar.novaLive button.novaFace:hover{width:34px;height:34px;padding:0;border:0}
 .quickBar.novaLive button.novaFace .pip{width:32px;height:32px}
+
+/* Windows Nova floats over the target app. Leave all header controls clickable. */
+.quickBar[data-nova] .quickHead {position:relative;-webkit-app-region:drag;user-select:none}
+.quickBar[data-nova] .quickHead button {-webkit-app-region:no-drag}
+.quickBar[data-nova] .quickHead .novaGrip {
+  position:absolute;left:50%;transform:translateX(-50%);width:22px;height:22px;color:#bebee9;pointer-events:none
+}

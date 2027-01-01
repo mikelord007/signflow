@@ -2,11 +2,13 @@
 
 See [Mac shortcuts, permissions and installation](macos.md) for the platform-specific steps. The following examples use Windows shortcuts.
 
-Nova has no built-in command list. Whatever you sign becomes a goal. Nova takes a screenshot of the active display, asks the model for the next step, performs it with the pointer and keyboard, and looks again. SignFlow supplies the OpenAI connection for screen control, signed follow-ups and the drawing and search overlays.
+Sign a request or search from the same **Ask Nova** screen. For computer control, Nova takes a screenshot of the active display, asks the model for the next step, performs it with the pointer and keyboard, and looks again. SignFlow supplies the OpenAI connection for screen control, signed follow-ups and the drawing and search overlays.
 
 ## A live conversation
 
 With **Keep signing while Nova works** on (the default), signed Flow Dive is one continuous session. A panel shows the camera, the words being recognised and a short You/Nova transcript. Each time you pause, Nova either answers or starts working, then goes back to listening in the same panel. Sign “hi” and it says hello. Ask a general question and it answers without looking at the screen. Ask for something on the PC and it works while the camera stays on, so you can sign to change direction or stop. This is turn-based on Sign-Speak’s recognition: Nova responds when a sentence is finished, not while you are mid-sign. The session closes on Esc or ×, or after 150 seconds with no signing, because live recognition uses Sign-Speak credits. A request that starts with a plain action word such as open, click or type skips the conversation check and goes straight to the screen.
+
+Drag the Nova panel by its title bar to move it, including to another display. The panel keeps that position as the conversation grows, within the available screen space. Moving the pointer while Nova is controlling it interrupts the task, so reposition the panel between requests.
 
 While a task runs, the Windows pointer itself is drawn as Nova. It glides to each target and is the pointer that clicks, so there is one pointer on screen and it stays visible over Start and Search. Your own pointer returns when the task pauses or ends, when SignFlow quits and at the next start. Moving the mouse stops the task. The panel stays where it is and steps aside if Nova needs to click underneath it.
 
@@ -32,18 +34,19 @@ The current limits are four queued goals, 24 planning turns and 40 actions in a 
 
 In the Windows editor, **Flow Dive** is the tab beside **Dictation**. Finish signing or close your preview before switching. Select **Dictation** to return to your draft. Opening the tab alone leaves the camera off. The shortcuts below are defaults. Change them in **Settings & privacy → Shortcuts**.
 
-1. Open SignFlow and finish the tour. Click Nova, the floating butterfly, or use **Ctrl + Alt + Space**. You can also select **Flow Dive → Sign a command** in the editor. The app needs live signing and camera shortcuts enabled.
-2. Wait for **Sign now**, then sign. Pause to finish a command, or click Nova, use ✓ or repeat the shortcut. For a dedicated search, finish explicitly. Escape cancels. A submitted model request can still count toward the allowance.
+1. Open SignFlow and finish the tour. Click Nova, the floating butterfly, or use **Ctrl + Alt + Space**. You can also select **Flow Dive → Sign a request** in the editor. The app needs live signing and camera shortcuts enabled.
+2. Wait for **Sign now**, then sign. Pause to finish a command, or click Nova, use ✓ or repeat the shortcut. Escape cancels. A submitted model request can still count toward the allowance.
 3. Watch Nova work. Respond to any consequential action with **Confirm** or **Cancel**. Shared service searches have a separate **Run** prompt before sending the query to the selected site.
 4. Drag Nova wherever you like. On Windows, choose **×** to close Nova and cancel a pending command. The Flow Dive shortcut brings Nova back. Right-click to hide Nova between commands. Restore idle display in **Settings & privacy → Flow Dive → Show Nova on the desktop**. Change the shortcut in **Settings & privacy → Shortcuts**. The idle butterfly uses no camera or model calls. **Double Caps Lock** starts ordinary dictation when no bar is active. Dictating an instruction never runs it.
 
 | Try signing | Expected behavior |
 | --- | --- |
+| “Show me where the Bluetooth settings are in the Settings app.” | Ask Nova to locate the setting without changing it. |
 | “Can you open Settings?” | Nova looks at the screen, opens Start, finds Settings and opens it. |
 | “Open Settings and turn on Bluetooth.” | With the updated service, Nova can navigate to the switch and turn it on without asking for each click. |
 | “Go to Chrome, open Gmail.” | Open the Gmail inbox in installed Chrome, using the browser’s existing profile. The website may ask you to sign in. |
 | “Open Calendar there.” | The model can refer to the previous site and browser for one minute. The resolved destination opens automatically. |
-| “Find beginning ASL lessons on YouTube.” | Review the search before any words go to YouTube. Alternatively choose **Flow Dive → Search**, select a service and sign just the query. |
+| “Find beginning ASL lessons on YouTube.” | Review the search before any words go to YouTube. Nova selects the destination from the request. |
 | “Circle the Close button in this window.” | Draw a red circle or arrow around a unique, visible control in the foreground window. If the model asks which app you mean, try the exact button label. The window stays open. |
 | “Click Settings.” | The shared service highlights the matching button and invokes it once after rechecking the same window, process, control, location and visibility. |
 | “Draw an engine.” | Animate the model’s original line segments on a click-through surface. Escape dismisses the overlay. Illustrations can contain mistakes. |

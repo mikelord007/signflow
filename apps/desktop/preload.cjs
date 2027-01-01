@@ -67,6 +67,16 @@ if(process.argv.includes('--signflow-ink')){
   diveStart: mode => invoke('dive-start',mode),
   diveMascot: enabled => invoke('dive-mascot',enabled),
   diveKey: () => invoke('dive-key'),
+  draftFocus:active=>invoke('draft-focus',active),
+  startDraft:()=>invoke('draft-start'),
+  onDraft(callback){
+    const handler=(_,event)=>{
+      const ok=callback(event)
+      if(event.phase==='insert')void invoke('draft-received',{id:event.id,ok})
+    }
+    ipcRenderer.on('signflow:draft',handler)
+    return ()=>ipcRenderer.removeListener('signflow:draft',handler)
+  },
   novaFollowUps:value=>invoke('nova-follow-ups',value),
   recordShortcut(callback){
     const handler=(_,key)=>callback(key)

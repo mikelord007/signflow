@@ -156,6 +156,30 @@ function dismissSeconds(value) {
   } catch { return 5 }
 }
 let bar, standby, editorCapturing=false
+let draftFocused=false,draftSequence=0
+
+// The in-app draft never uses the OS paste helper, clipboard or screen context.
+// Keep the destination fixed for the entire take, including review and retakes.
+function endDraft(item){
+  if(!item.draft)return
+  item.ack?.(false)
+  if(!panel.isDestroyed())panel.webContents.send('signflow:draft',{id:item.draft,phase:'end'})
+  item.draft=undefined
+}
+function writeDraft(item,text){
+  if(!safeText(text)||item.sent||quitting||!item.ready||!item.win.isVisible()||
+    !(item.finishRequested||item.reviewed)||!panel.isVisible()||panel.isMinimized())return false
+  item.sent=true
+  return new Promise(resolve=>{
+    const timer=setTimeout(()=>item.ack?.(false),3000)
+    item.ack=ok=>{
+      clearTimeout(timer)
+      item.ack=undefined
+      resolve(ok)
+    }
+    panel.webContents.send('signflow:draft',{id:item.draft,phase:'insert',text})
+  })
+}
 function preference(name,value) {
   const file=path.join(app.getPath('userData'),name)
   if (typeof value === 'boolean') writeFileSync(file,value?'yes':'no')
@@ -195,7 +219,7 @@ function dismissReview(item) {
   return true
 }
 function pending(item,enabled) {
-  if(item.dive)return false
+  if(item.dive||item.draft)return false
   if (enabled!==true) {
     disarm(item)
     if (item.recovery&&!item.recovery.used) {
@@ -247,6 +271,7 @@ function disposeBar(item,editor=false) {
   item.lifetime.abort()
   item.planning?.abort()
   disarm(item)
+  endDraft(item)
   bar=undefined
   releaseEscape()
   clearTimeout(item.timeout)
@@ -415,9 +440,10 @@ function taskCard(item,task,label,review){
 // search overlays, which are not screen control, stay with the catalog.
 // Sketches and reviewed web searches keep their own path. Pointing at
 // something on screen is Nova's decision, made from what it sees.
-const overlay=/^(?:draw|search)\b/i
+const webSearch=/^\s*(?:(?:can|could|would) you )?(?:please )?(?:search\b|look up\b|find\b.+\b(?:on|in) (?:google(?: maps)?|youtube|gmail|bing)\b)/i
+const overlay=text=>/^draw\b/i.test(text)||webSearch.test(text)
 async function planComputer(item,text,signal){
-  if(!item.redirect&&overlay.test(text))return
+  if(!item.redirect&&overlay(text))return
   const enabled=await nova.available(signal)
   signal.throwIfAborted()
   nova.trace('goal',enabled?'screen control':'service has no Nova')
@@ -480,6 +506,7 @@ async function clearOfNova(item,target,signal){
   const area=item.area
   const x=at.x>area.x+area.width/2?area.x+18:area.x+area.width-b.width-18
   if(item.anchor)item.anchor={x:x+b.width/2,y:item.anchor.y}
+  if(item.placement)item.placement.x=x
   win.setBounds({...b,x})
   await require('node:timers/promises').setTimeout(140,undefined,{signal})
 }
@@ -608,7 +635,7 @@ async function divePlan(item,text){
       // without a screenshot. A request that plainly starts with an action
       // skips this and goes straight to the screen.
       let ack
-      if(!item.redirect&&!overlay.test(text)&&await nova.available(task.signal)&&current()&&!/^(?:please )?(?:open|close|click|type|go to|launch|start|scroll|press|turn|switch|maximi[sz]e|minimi[sz]e)\b/i.test(text.trim())){
+      if(!item.redirect&&!overlay(text)&&await nova.available(task.signal)&&current()&&!/^(?:please )?(?:open|close|click|type|go to|launch|start|scroll|press|turn|switch|maximi[sz]e|minimi[sz]e)\b/i.test(text.trim())){
         const said=await nova.talk(text,item.chat||[],task.signal).catch(()=>undefined)
         if(!current())return null
         if(said?.kind==='reply'){
@@ -628,6 +655,7 @@ async function divePlan(item,text){
     }
     const value=await interpret(sketch||text,item.dive,context,task.signal)
     if(!current())return null
+    if(nova&&item.dive==='command'&&!sketch&&webSearch.test(text)&&value?.kind!=='search')return null
     const action=plan(value,item.dive,sketch||text)
     if(!action)return null
     if(action.message){
@@ -718,14 +746,21 @@ function surfaceBounds(item,width,height){
   if(!b||!item.anchor)return b
   const {area,anchor}=item
   const clamp=(v,left,right)=>Math.max(left,Math.min(right,Math.round(v)))
+  if(item.placement){
+    // Keep the dragged title bar steady as captions and camera preview resize.
+    b.x=clamp(item.placement.x,area.x,area.x+area.width-b.width)
+    b.y=clamp(item.placement.y,area.y,area.y+area.height-b.height)
+    return b
+  }
   b.x=clamp(anchor.x-b.width/2,area.x,area.x+area.width-b.width)
   b.y=clamp(anchor.y+47-b.height,area.y,area.y+area.height-b.height)
   return b
 }
-function openBar(target,dive,typed=false) {
+function openBar(target,dive,typed=false,draft) {
   if (bar||quitting||inserting||editorCapturing) return reset()
   const {screen}=require('electron')
-  const area=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+  const area=draft?screen.getDisplayMatching(panel.getBounds()).workArea:
+    screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
   // Only consume an already painted window. A stalled preload must never
   // stall the user's shortcut or outlive an opt-out.
   if(standby&&(!standby.activate||standby.win.isDestroyed()||!autoSign()))discardStandby()
@@ -744,6 +779,11 @@ function openBar(target,dive,typed=false) {
   try { bar=item=item||createBar(area) }
   catch { reset(); return }
   const win=item.win
+  if(draft){
+    item.draft=++draftSequence
+    item.manual=draft==='button'
+    panel.webContents.send('signflow:draft',{id:item.draft,phase:'start'})
+  }
   item.dive=dive
   item.typed=typed
   item.live=dive==='command'&&!typed&&!!keepSigning()
@@ -751,8 +791,20 @@ function openBar(target,dive,typed=false) {
     item.anchor=mascot?.anchor?.()||screen.getCursorScreenPoint()
     item.area=screen.getDisplayNearestPoint(item.anchor).workArea
     win.setBounds(surfaceBounds(item,164,76))
+    // Only native user moves emit will-move. Ignore our own setBounds calls.
+    let dragging=false
+    win.on('will-move',()=>{dragging=true})
+    win.on('moved',()=>{
+      if(!dragging||bar!==item||win.isDestroyed())return
+      dragging=false
+      const bounds=win.getBounds()
+      item.area=screen.getDisplayMatching(bounds).workArea
+      item.placement={x:bounds.x,y:bounds.y}
+      const fitted=surfaceBounds(item,bounds.width,bounds.height)
+      if(fitted&&(bounds.x!==fitted.x||bounds.y!==fitted.y))win.setBounds(fitted)
+    })
   }
-  if(!dive&&autoSign()&&context.active()){
+  if(!draft&&!dive&&autoSign()&&context.active()){
     mascot?.hide()
     context.begin(item)
   }
@@ -804,7 +856,7 @@ function createBar(area) {
     item.planning?.abort()
     releaseConfirm(item)
     if(standby===item)discardStandby()
-    if(bar===item){disarm(item);clearTimeout(item.timeout);bar=undefined;if(item.dive)syncMascot();reset()}
+    if(bar===item){endDraft(item);disarm(item);clearTimeout(item.timeout);bar=undefined;if(item.dive)syncMascot();reset()}
   })
   // Only the expanded review card can take focus. Compact-mode destination
   // changes are checked by the native helper.
@@ -835,6 +887,7 @@ async function destination(item,action) {
       // Capture at the explicit gesture, before translation completes. Even
       // a failed lookup permanently supersedes the opening field and caret.
       item.finishRequested=true
+      if(item.draft)return 'Your draft'
       if(item.strict){
         // Preserve the opening helper. It must independently match the same
         // field, selection and document at commit, including after a retake.
@@ -846,6 +899,7 @@ async function destination(item,action) {
       }
     }
   }else if(action!==undefined||item.finishRequested)return ''
+  if(item.draft)return 'Your draft'
   const target=item.target
   if(!target)return ''
   const field=await target.found
@@ -897,15 +951,16 @@ function configureBar(){
     item.ready=true
     if(item.dive)mascot?.hide()
     item.win.showInactive()
-    // Keep a visible surface through the handoff. On Windows, hiding the
+    // Draft dictation keeps its editor on screen. For external targets,
+    // keep a visible surface through the handoff. On Windows, hiding the
     // only visible window before creating a transparent one can leave the
     // first frame unpainted until a resize, even with controls in the tree.
-    if(panel.isVisible())panel.hide()
+    if(!item.draft&&panel.isVisible())panel.hide()
     item.win.webContents.invalidate()
     item.dismissSeconds=dismissSeconds()
     item.preview=preview()?'always':'off'
     const custom=actionKeys?.overrides
-    return {...(item.dive==='command'&&!item.typed?{handsFree:true,followUps:!!item.live,live:!!item.live}:{}),...(custom&&Object.keys(custom).length?{actionKeys:custom}:{}),...(item.strict?{scope:item.setting.scope}:{}),...(item.dive?{dive:item.dive}:{}),...(item.typed?{typed:true}:{}),label:capture?.label||'',autoStart:autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
+    return {...(item.dive==='command'&&!item.typed?{handsFree:true,followUps:!!item.live,live:!!item.live}:{}),...(custom&&Object.keys(custom).length?{actionKeys:custom}:{}),...(item.strict?{scope:item.setting.scope}:{}),...(item.dive?{dive:item.dive}:{}),...(item.typed?{typed:true}:{}),label:capture?.label||'',...(item.draft?{draft:true}:{}),autoStart:item.manual||autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
   })
   handle('sounds',()=>sounds())
   handle('preview',(item,action)=>{
@@ -924,7 +979,7 @@ function configureBar(){
   handle('retake',item=>{
     if(!item.ready||!item.reviewed||!item.expanded||!item.finishRequested||item.dismissed||
        item.recovery||item.canceled||item.typed||item.planning||item.plan||item.diveRan||
-       inserting||editorCapturing||quitting||!autoSign())return false
+       inserting||editorCapturing||quitting||!(item.manual||autoSign()))return false
     disarm(item)
     context.cancel(item)
     if(!item.strict)reset()
@@ -1072,6 +1127,7 @@ function configureBar(){
     // A simultaneous recovery gesture must not authorize the original
     // review button to write to the new field, or leave a stale grant.
     pending(item,false)
+    if(item.draft)return writeDraft(item,text)
     if(item.dive||item.recovery||capture!==item.target)return false
     return insert(text,item.win)
   })
@@ -1103,6 +1159,9 @@ function pickTarget() {
   if (capture && !capture.label) return reset()
   reset()
   watchEscape()
+  if(draftFocused&&panel.isFocused()&&panel.isVisible()){
+    return openBar(undefined,undefined,false,'shortcut')
+  }
   // Hiding our focused editor can expose a different application's field.
   // That field was never the destination of the user's shortcut.
   openBar(panel.isFocused()?undefined:captureTarget(context.active()?'context':'dictation'))
@@ -1220,7 +1279,8 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
   const ses=session.fromPartition('persist:signflow',{cache:false})
   configureSession(ses,()=>panel)
   configureSession(session.fromPartition('signflow-bar',{cache:false}),
-    ()=>bar?.ready&&!bar.typed&&!bar.canceled&&!bar.dismissed?bar.win:undefined,autoSign)
+    ()=>bar?.ready&&!bar.typed&&!bar.canceled&&!bar.dismissed?bar.win:undefined,
+    ()=>!!bar?.manual||autoSign())
   configureBar()
   panel = new BrowserWindow({
     title: 'SignFlow', icon, width: 464, height: 780, minWidth: 348, minHeight: 440,
@@ -1279,6 +1339,26 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
     if(typeof value==='boolean')syncMascot()
     return enabled
   })
+  handle('draft-focus',active=>{draftFocused=active===true})
+  handle('draft-start',()=>{
+    if(!draftFocused||!panel.isFocused()||!panel.isVisible()||!localProxy||restartPending||
+       editorCapturing||inserting||quitting)return false
+    if(bar?.dismissed||bar?.diveComplete&&!bar.live)disposeBar(bar)
+    if(bar)return false
+    reset()
+    watchEscape()
+    return !!openBar(undefined,undefined,false,'button')
+  })
+  handle('draft-received',value=>{
+    if(bar?.draft&&value?.id===bar.draft)bar.ack?.(value.ok===true)
+  })
+  const leaveDraft=()=>{
+    draftFocused=false
+    if(bar?.draft)cancelBar()
+  }
+  panel.on('hide',leaveDraft)
+  panel.on('minimize',leaveDraft)
+  wc.on('render-process-gone',leaveDraft)
   actionKeys=createActionKeys(globalShortcut,app.getPath('userData'),triggerDive,typedKey)
   handle('nova-follow-ups',keepSigning)
   handle('record-shortcut',active=>{recordingShortcut=active===true})

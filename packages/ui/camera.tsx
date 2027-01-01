@@ -13,13 +13,14 @@ const localLive=!!window.platform?.localLive
 export const hosted=!!API_ORIGIN&&!window.platform
 export const enabled=hosted||localLive
 type Props=FormCapture & {
+  flowbar?:{start:()=>void,active:boolean,shortcut:string,live:boolean}
   done?:boolean,hasText?:boolean,onCode?:(code:string)=>void,
   review?:ReviewController,piece?:{a:number,b:number,revision:number},
   hide?:boolean,inhibit?:boolean,onFinal?:()=>void,onCaptureStart?:()=>void,allowContinuation?:boolean,
   tour?:'camera'|'phone',mobileToken?:string,onDelta?:(s:string)=>void,onStatus?:(s:string)=>void,finishRequested?:boolean
 }
 function release(s?:MediaStream){s?.getTracks().forEach(t=>t.stop())}
-export function CameraPanel({done,hasText,onCode,busy,setBusy,onText,replacing,abort,review,piece,tour,mobileToken,onDelta,onStatus,finishRequested,hide,inhibit,onFinal,onCaptureStart,allowContinuation}:Props){
+export function CameraPanel({flowbar,done,hasText,onCode,busy,setBusy,onText,replacing,abort,review,piece,tour,mobileToken,onDelta,onStatus,finishRequested,hide,inhibit,onFinal,onCaptureStart,allowContinuation}:Props){
   const video=useRef<HTMLVideoElement>(null)
   const live=useRef<Live>()
   const local=useRef<MediaStream>()
@@ -181,6 +182,7 @@ export function CameraPanel({done,hasText,onCode,busy,setBusy,onText,replacing,a
     if(!enabled||live.current||!credential||blocked||locked)return
     ask(false)
     if(localLive){try{localStorage.setItem('signflow:camera:1','allowed')}catch{}}
+    if(flowbar)return flowbar.start()
     onCaptureStart?.()
     const camera=local.current
     local.current=undefined;check(false)
@@ -208,6 +210,7 @@ export function CameraPanel({done,hasText,onCode,busy,setBusy,onText,replacing,a
     void take.start(localLive?'app://signflow':API_ORIGIN,credential,camera)
   }
   const desktop=!!window.platform&&!tour
+  const tourCue=tour==='camera'&&!!window.platform&&busy
   return <div className="capture" hidden={hide} data-active={busy||checking}>
     {localLive&&!busy&&locked&&remaining!==undefined&&<p role="status">
       {remaining===-1?<>Couldn’t check live signing. <button className="link"
@@ -223,7 +226,20 @@ export function CameraPanel({done,hasText,onCode,busy,setBusy,onText,replacing,a
     {hosted&&tour!=='camera'&&!mobileToken&&<PhoneWriter code={checking||blocked?'':code} busy={busy} setBusy={setBusy}
       abort={()=>{review?.cancel();abort()}} onBegin={()=>{onCaptureStart?.();review?.begin()}} onDelta={s=>review?.delta(s,'phone')}
       onText={s=>{const value=review?review.finish(s,'phone',[],piece):s;if(value)onText(value)}}/>}
-    {tour!=='phone'&&<div className="localCamera">
+    {flowbar?(flowbar.active?<div className="draftActive" role="status"><Hand/>Flowbar open · Esc to cancel</div>:
+      !confirm&&<>
+        {stream&&<div className="frame"><video autoPlay muted playsInline ref={video} style={{transform:'scaleX(-1)'}}/></div>}
+        {checking?<p role="status">{cue||'Keep your face, hands and upper body in view.'}</p>:
+          status.startsWith('Camera off · ')&&status!=='Camera off · Preview closed'&&<p role="status">{status.slice(13)}</p>}
+        <div className="winDock">
+          {checking?<button className="primary" onClick={()=>end('Preview closed')}>Close preview</button>:<>
+            {flowbar.live&&<button className="primary" disabled={locked} onClick={requestStart}>
+              <Hand/>Start Flowbar{flowbar.shortcut&&<kbd>{flowbar.shortcut}</kbd>}</button>}
+            <button className={flowbar.live?'draftPreview':'primary'} title="Preview camera" aria-label="Preview camera"
+              onClick={preview}><Video/>{!flowbar.live&&'Preview camera'}</button>
+          </>}
+        </div>
+      </>):tour!=='phone'&&<div className="localCamera">
     {tour==='camera'&&!stream&&!busy&&<div className="framingGuide" aria-hidden="true">
       <svg viewBox="0 0 112 82" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round">
         <path d="M5 19V6H20M92 6h15v13M107 63v13H92M20 76H5V63" stroke="#de672f"/>
@@ -232,10 +248,13 @@ export function CameraPanel({done,hasText,onCode,busy,setBusy,onText,replacing,a
       </svg>
       <span>Keep your face, hands and upper body in view.</span>
     </div>}
+    {tourCue&&<div className="tourCue" role="status" aria-atomic="true" data-ready={status.startsWith('Signing')}>
+      {status.startsWith('Signing')?<Hand/>:<Video/>}{status}
+    </div>}
     {stream&&<div className="frame" hidden={concealed}><video autoPlay muted playsInline ref={video} style={{transform:mirror?'scaleX(-1)':'none'}}/></div>}
     <div className="cameraState">
     {desktop?<SignStatus status={status} busy={busy} checking={checking} stream={!!stream} live={enabled}
-      blocked={!!blocked} locked={locked} unavailable={locked&&remaining!==undefined} done={done} hasText={hasText}/>:status!=='Camera off'&&<p role="status">{status}</p>}
+      blocked={!!blocked} locked={locked} unavailable={locked&&remaining!==undefined} done={done} hasText={hasText}/>:!tourCue&&status!=='Camera off'&&<p role="status">{status}</p>}
     {checking&&<p>{cue||'Keep your face, hands and upper body in view.'}</p>}
     {!desktop&&interim&&!stable&&<p className="latest">Provisional · {interim.slice(-180)}</p>}
     {busy&&canContinue&&<p>You can start another line while this one finishes.</p>}

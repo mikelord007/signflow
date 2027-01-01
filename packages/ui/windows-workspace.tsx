@@ -1,5 +1,5 @@
 import {useEffect,useId,useRef,useState,type ReactNode} from 'react'
-import {Video,Keyboard,MousePointer2,SlidersHorizontal,ShieldCheck,Info,X} from 'lucide-react'
+import {Video,Keyboard,MousePointer2,SlidersHorizontal,ShieldCheck,WholeWord,Info,X} from 'lucide-react'
 import {IconButton} from './brand'
 import {formatShortcut,recoveryShortcut,signingShortcut,type ActionKeys} from './platform'
 
@@ -44,11 +44,11 @@ export function WindowsReport({children}:{children:ReactNode}){
   </div>
 }
 
-type SwitchProps={label:string,value?:boolean,save:(value:boolean)=>Promise<void>}
-export function WindowsSwitch({label,value,save}:SwitchProps){
+type SwitchProps={label:string,value?:boolean,disabled?:boolean,save:(value:boolean)=>Promise<void>}
+export function WindowsSwitch({label,value,disabled,save}:SwitchProps){
   const [busy,setBusy]=useState(false)
   return <label className="winSwitch">{label}
-    <input type="checkbox" checked={!!value} disabled={busy||value===undefined} onChange={async e=>{
+    <input type="checkbox" checked={!!value} disabled={disabled||busy||value===undefined} onChange={async e=>{
       setBusy(true)
       try{await save(e.target.checked)}finally{setBusy(false)}
     }}/>
@@ -136,9 +136,9 @@ function NovaConnection(){
 type Sections={
   change:()=>void, current:string, save?:(keys:string)=>Promise<boolean>,
   actions?:ActionKeys, saveAction:SaveAction,
-  camera:ReactNode,automatic:ReactNode,mascot:ReactNode,display:ReactNode,privacy:ReactNode
+  camera:ReactNode,automatic:ReactNode,mascot:ReactNode,display:ReactNode,privacy:ReactNode,writing:ReactNode
 }
-export function WindowsSettings({change,current,save,actions,saveAction,camera,automatic,mascot,display,privacy}:Sections){
+export function WindowsSettings({change,current,save,actions,saveAction,camera,automatic,mascot,display,privacy,writing}:Sections){
   const platform=window.platform!.name
   const [editing,edit]=useState<'signing'|keyof ActionKeys>()
   const editor=(id:NonNullable<typeof editing>)=>({
@@ -165,6 +165,7 @@ export function WindowsSettings({change,current,save,actions,saveAction,camera,a
     {label:'Display & sound',icon:<SlidersHorizontal/>,content:<>
       <h3>Flowbar</h3>{display}
     </>},
+    {label:'Writing',icon:<WholeWord/>,content:writing},
     {label:'Privacy',icon:<ShieldCheck/>,content:privacy}
   ]}/>
 }

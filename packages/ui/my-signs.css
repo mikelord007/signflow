@@ -36,3 +36,131 @@
 /* Flowbar: a saved sign offered beside the transcript. */
 .quickSign{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .quickSign b{overflow-wrap:anywhere}
+
+/* Saved signs: text on the left, one plain action and quiet icons on the right. */
+.mySigns .signTools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0}
+.mySigns .signTools .autoChoice{margin:0 0 0 auto;display:flex;align-items:center;gap:8px;font-size:.9rem}
+.mySigns .signCount{margin:6px 0 0;font-size:.8rem;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.mySigns .signCount span{margin-left:2px;padding:1px 8px;border-radius:999px;background:var(--soft);color:var(--ink);letter-spacing:0}
+.mySigns .signList{margin:0;display:flex;flex-direction:column;gap:8px}
+.mySigns .signList li{margin:0;padding:12px 14px 12px 18px;background:white;border:1px solid var(--line);border-radius:14px}
+.signItem{display:flex;align-items:center;gap:12px}
+.signItem>div:first-child{flex:1;min-width:0}
+.signItem small{display:block;margin-top:2px}
+.signActions{display:flex;align-items:center;gap:2px;flex:none}
+.signActions>button:first-child{min-height:34px;padding:4px 12px;margin-right:6px;font-size:.88rem;display:inline-flex;align-items:center;gap:6px}
+.signActions>button:first-child svg{width:15px;height:15px}
+.signActions .icon{width:34px;height:34px;min-height:0;padding:0;border:0;background:none;border-radius:8px;color:var(--muted);display:inline-grid;place-items:center}
+.signActions .icon svg{width:17px;height:17px}
+.signActions .icon:hover:not(:disabled){background:var(--soft);color:var(--ink)}
+.signActions .signDelete .icon:hover:not(:disabled){background:#fde8ea;color:#b3212f}
+
+/* My Signs as a page of the desktop app, laid out like the Flow Dive page. */
+dialog.mySignsPage{
+  position:static;display:flex;flex-direction:column;gap:16px;width:100%;max-width:720px;max-height:none;
+  margin:0 auto;padding:24px var(--gutter);border:0;background:none;color:inherit;box-shadow:none;overflow:visible;overflow-wrap:anywhere
+}
+dialog.mySignsPage>.sectionTitle{margin:0}
+dialog.mySignsPage h2{margin:0;font:680 1.35rem/1.2 Inter,sans-serif;letter-spacing:-.03em}
+dialog.mySignsPage :is(p,h3,.row,.signPrivacy,.signStep){margin:0}
+dialog.mySignsPage .signEmpty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:36px 18px;background:white;border:1px solid var(--line);border-radius:14px}
+dialog.mySignsPage .signEmpty .primary{margin-top:6px}
+dialog.mySignsPage .signForm{display:flex;flex-direction:column;gap:10px}
+dialog.mySignsPage .signForm label{margin:0}
+.mySigns .signItem .signText{margin:0}
+.mySigns .signItem small{margin-top:1px}
+
+/* Keep the preference on its own row even when the action labels wrap. */
+.mySignsPage .signHelp {padding-inline:4px}
+.mySignsPage .signGuide p {margin:12px 0 0}
+.mySignsPage .signTools {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;
+}
+.mySignsPage .signTools button {min-height:42px;padding-inline:6px}
+.mySignsPage .winSwitch {
+  grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;
+  margin:0;padding:13px 16px;gap:12px;cursor:pointer;font-size:var(--sf-body);font-weight:540;
+  border-radius:12px;border:1px solid var(--line);background:white
+}
+.mySignsPage .signCount {padding-top:4px}
+.mySignsPage .signItem .signText {font-size:.96rem;color:var(--ink)}
+.mySignsPage .signItem small {white-space:nowrap}
+.mySignsPage .signActions>button:first-child {color:var(--sf-iris)}
+@media(max-width:510px){
+  dialog.mySignsPage {padding-block:16px;gap:12px}
+  .mySignsPage .signTools {gap:8px}
+  .mySignsPage .signItem {flex-direction:column;align-items:stretch;gap:9px}
+  .mySignsPage .signItem>div:first-child {display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+  .mySignsPage .signActions {gap:5px}
+  .mySignsPage .signActions>button:first-child {margin-right:auto}
+  .mySignsPage .signActions .icon {width:36px;height:36px}
+  .mySignsPage .signList li {padding:12px 14px}
+}
+
+/* The selected tab already names the page. Give the current step its own heading. */
+dialog.mySignsPage:not([data-view=list]) {max-width:600px;gap:12px}
+.mySignsPage:not([data-view=list])>.sectionTitle {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)
+}
+dialog.mySignsPage :is(h2,h3,.signCue):focus {outline:none}
+.mySignsPage:not([data-view=list]) h3 {
+  display:block;font-size:1.22rem;line-height:1.3;letter-spacing:-.025em;color:var(--ink)
+}
+.mySignsPage:not([data-view=list]) h3[title] {
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden
+}
+.mySignsPage .signStep {color:var(--sf-iris);font-weight:650}
+.mySignsPage .signStep+h3 {margin-top:-7px}
+.mySignsPage .signHint,.mySignsPage #signMeaningHelp {color:var(--muted)}
+.mySignsPage .signForm .row,.mySignsPage[data-view=saved] .row {justify-content:flex-end;margin-top:6px}
+.mySignsPage .signForm input[aria-invalid=true] {border-color:#ac293c}
+.mySignsPage .notice[role=alert] {color:#902437;background:#fff1f1}
+.mySignsPage .notice[role=status] {color:var(--sf-night);background:var(--soft)}
+.mySignsPage .signList .row button {min-height:38px;padding-inline:14px}
+.mySignsPage .signList button.signDanger:not(:disabled) {background:#b42036;color:white;border-color:transparent}
+.mySignsPage .signList button.signDanger:hover:not(:disabled) {background:#94172b}
+.mySignsPage[data-view=meaning] .signForm,.mySignsPage[data-view=saved]>.signText {
+  padding:clamp(16px,4vw,24px);background:white;border:1px solid var(--line);border-radius:var(--sf-radius)
+}
+.mySignsPage[data-view=meaning] label {margin-top:8px}
+.mySignsPage[data-view=meaning] input {min-height:44px}
+.mySignsPage[data-view=saved] h3 {display:flex;gap:10px}
+.mySignsPage[data-view=saved] h3 svg {background:var(--sf-mint);padding:6px;border-radius:50%;width:32px;height:32px}
+.mySignsPage[data-view=saved]>.signText {font-size:1.15rem;font-weight:500}
+
+/* Keep instructions outside the camera image and in the same place through every take. */
+.mySignsPage .signCamera {display:flex;flex-direction:column;align-items:center}
+.mySignsPage .signCue {
+  display:flex;align-items:center;gap:14px;width:100%;padding:15px 18px;min-height:80px;
+  background:var(--sf-night);color:white;border-radius:16px 16px 0 0
+}
+.mySignsPage .signCue svg {
+  width:38px;height:38px;border-radius:50%;padding:8px;color:var(--sf-night);background:var(--sf-mint)
+}
+.mySignsPage .signCue strong {display:block;font-size:1.15rem;line-height:1.3;letter-spacing:-.02em}
+.mySignsPage .signCue span {display:block;color:#e0e1ff;font-size:var(--sf-small);margin-top:3px;line-height:1.4}
+.mySignsPage .signCue:is([data-tone=recording],[data-tone=retry]) svg {background:var(--sf-peach)}
+.mySignsPage .signCue[data-tone=matched] strong {color:var(--sf-mint)}
+.mySignsPage .signCue[role=alert] strong {font-size:1rem;line-height:1.4}
+dialog.mySignsPage .signView {
+  margin:0;width:100%;max-height:none;aspect-ratio:auto;display:flex;justify-content:center;
+  border-radius:0 0 16px 16px;outline:none;background:#17183c
+}
+.mySignsPage .signView :is(video,canvas) {
+  display:block;width:min(100%,max(160px,(100dvh - 345px) * 4 / 3));height:auto;aspect-ratio:4/3;object-fit:contain
+}
+.mySignsPage .signView canvas {inset:0;margin:auto}
+.mySignsPage .signCamera>.row {width:100%;justify-content:center;margin-top:14px}
+.mySignsPage .signCamera .row button {min-width:112px}
+.mySignsPage .signCamera[data-stage=error] .signView {display:none}
+.mySignsPage .signCamera[data-stage=error] .signCue {border-radius:16px}
+.mySignsPage .signHistory h4 {margin:4px 0;font-size:var(--sf-small);font-weight:650}
+.mySignsPage .signResults li {padding:6px 0;border-top:1px solid var(--line);font-size:var(--sf-small)}
+@media(max-height:600px), (max-width:390px){
+  dialog.mySignsPage:not([data-view=list]) {gap:9px;padding-block:10px}
+  .mySignsPage:not([data-view=list]) h3 {font-size:1.06rem}
+  .mySignsPage .signCue {gap:10px;padding:10px 12px;min-height:66px}
+  .mySignsPage .signCue svg {width:32px;height:32px;padding:6px}
+  .mySignsPage .signCue strong {font-size:1rem}
+  .mySignsPage .signCamera>.row {margin-top:9px}
+}

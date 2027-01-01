@@ -2,7 +2,7 @@
 
 ## Try it
 
-1. In the editor, open **Screen context**. Choose **Active window** for a message or **Selected text** for one visible selection. For a second monitor, choose **Display** and check the screen name and size. **Next take only** reverts to the previous scope. Uncheck it to keep this choice until you quit.
+1. For dictation in another app, open **Settings & privacy → Privacy → Screen context**. The draft inside SignFlow always uses plain text. Choose **Active window** for a message or **Selected text** for one visible selection. For a second monitor, choose **Display** and check the screen name and size. **Next take only** reverts to the previous scope. Uncheck it to keep this choice until you quit.
 2. To limit a window or display, open **Limit capture area**. Enter left, top, width and height as percentages of the client area or monitor, then apply the crop. Choose **Prefer local OCR** for an image or incomplete accessibility text.
 3. Focus the intended reply field and double-tap Caps Lock. Finish signing. Resolve any missing words or uncertainty in the translation first.
 4. Check the local excerpt. Delete unrelated lines, names or private details. Correct OCR mistakes, especially times, amounts and reading order. If the message changed, the original stays selected until you choose **Use new options**. If no safe text appears, paste only what is needed.

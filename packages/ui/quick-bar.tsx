@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Nova} from './pip'
-import {Hand,Check,Copy,EyeOff,X,MousePointer2,Video,TriangleAlert,FileText} from 'lucide-react'
+import {GripHorizontal,Hand,Check,Copy,EyeOff,X,MousePointer2,Video,TriangleAlert,FileText} from 'lucide-react'
 import {ContextReview,type SourceReview,type Scope} from './screen-context'
 import {direct,replace,type Draft,type Evidence} from '../core/draft'
 import {Live} from '../media/live'
@@ -239,7 +239,7 @@ export function QuickBar(){
       // A result from a closed bar or an earlier stream is stale.
       if(closed.current||signWatch.current!==watch)return
       signed.current.push(text)
-      signSeen.current?.(text)
+      if(text)signSeen.current?.(text)
     })
     return ()=>{
       watch.finish()
@@ -257,7 +257,7 @@ export function QuickBar(){
   function withSigns(heard:string){
     const sign=suggest(heard,signsSeen())
     hintSign(sign.kind==='correction'?sign.text:'')
-    return sign.kind==='offer'?sign.text:heard
+    return sign.kind==='offer'||sign.kind==='replace'?sign.text:heard
   }
   const dive=mode.current
   const awaiting=useRef(false)
@@ -282,6 +282,7 @@ export function QuickBar(){
   const visible=capturing&&preview
   const hint=capturing&&hiddenNote
   const nova=!!dive
+  const [draftTarget,setDraftTarget]=useState(false)
   const plainPaste=!contextual&&!dive
   const height=(visible?170:hint?86:44)+(nova?32:0)
   const panel=session.current&&nova
@@ -338,14 +339,14 @@ export function QuickBar(){
   // shortcut. A failed attempt needs a fresh keypress, never a timed retry.
   const hasText=!!text.trim()
   useEffect(()=>{
-    if(dive||phase!=='review'||reviewLock.current||recovery.checking||closed.current)return
+    if(draftTarget||dive||phase!=='review'||reviewLock.current||recovery.checking||closed.current)return
     let active=true
     setHotkey('loading')
     void bar.pending(hasText&&!blocked).catch(()=>false).then(ok=>{
       if(active&&!closed.current)setHotkey(ok?'ready':'unavailable')
     })
     return ()=>{active=false}
-  },[phase,recovery,hasText,details,blocked])
+  },[phase,recovery,hasText,details,blocked,draftTarget])
 
   // Never time out the only copy of a translation. After explicit Copy,
   // an ordinary no-field prompt can hide and retain its recovery shortcut.
@@ -595,9 +596,9 @@ export function QuickBar(){
     setMessage(reason)
     setPhase(retry.current&&latest.current?'review':'error')
   }
-  // A saved sign is only ever offered. Using it takes the same explicit
-  // step, and the same single commit, as any reviewed translation.
-  async function offerSaved(value:string){
+  // With no translation, offer the sign for review. A saved-sign take can
+  // use the normal single insertion path after an explicit Finish.
+  async function offerSaved(value:string,finished=false){
     take.current=undefined
     setStream(undefined)
     if(mode.current){
@@ -609,6 +610,7 @@ export function QuickBar(){
     const label=await destination.current
     if(closed.current)return
     if(scope.current!=='off'){accept(value);revise(n=>n+1)}
+    if(finished&&scope.current==='off'&&label&&confirmed.current)return void insert(value)
     setTarget(label)
     setText(value)
     setMessage('SignFlow recognized your saved sign. Check it before inserting.')
@@ -636,7 +638,8 @@ export function QuickBar(){
     commit.current='failed'
     setRecovery({checking:false})
     setTarget('')
-    setMessage(plainPaste?'Paste may have failed. Check the field first to avoid inserting twice.':
+    setMessage(draftTarget?'Check your draft before copying the translation.':
+      plainPaste?'Paste may have failed. Check the field first to avoid inserting twice.':
       'SignFlow couldn’t verify the insertion. Check the field first to avoid inserting twice.')
     setText(value)
     setPhase('review')
@@ -775,7 +778,9 @@ export function QuickBar(){
         take.current=undefined
         // A conflicting saved sign is offered in review, never inserted.
         const sign=suggest(value,signsSeen())
-        const fix=sign.kind==='correction'?sign.text:''
+        // The whole take was a saved sign: its text is the result.
+        if(sign.kind==='replace'&&!retry.current&&!patch.current){review.cancel();return void offerSaved(sign.text,true)}
+        const fix=sign.kind==='correction'||sign.kind==='replace'?sign.text:''
         offerSign(fix)
         const rows=review.finish('quick',value,id,elapsed())
         // An explicit dictation Finish accepts the final wording. Keep incomplete
@@ -849,13 +854,14 @@ export function QuickBar(){
     })
     window.addEventListener('keydown',key)
     document.addEventListener('visibilitychange',hide)
-    void bar.ready().then(({actionKeys,autoStart,dismissSeconds=5,preview='always',autoFrame=true,dive,handsFree:auto,followUps:listen,live:talk,typed:keyboard,scope:setting})=>{
+    void bar.ready().then(({draft,actionKeys,autoStart,dismissSeconds=5,preview='always',autoFrame=true,dive,handsFree:auto,followUps:listen,live:talk,typed:keyboard,scope:setting})=>{
       scope.current=dive?'off':setting||'off'
       mode.current=dive
       handsFree.current=!!auto&&dive==='command'&&!keyboard
       followUps.current=!!listen&&handsFree.current
       session.current=!!talk&&followUps.current
       if(closed.current)return
+      if(draft)setDraftTarget(true)
       if(actionKeys)setKeys(actionKeys)
       void bar.mySigns?.().then(list=>{if(!closed.current&&Array.isArray(list))loadSigns(list)}).catch(()=>{})
       // Standby windows can wait offscreen for hours. Open only on activation.
@@ -960,7 +966,7 @@ export function QuickBar(){
     finally{setCopying(false)}
   }
   const diveTitle=dive&&({command:'Flow Dive',google:'Google',maps:'Maps',youtube:'YouTube',gmail:'Gmail'})[dive]
-  const action=contextual?'Finish and review with context':dive?'Finish signing a Flow Dive command':'Finish and insert into the active text box'
+  const action=draftTarget?'Finish and insert into your draft':contextual?'Finish and review with context':dive?'Finish signing a Flow Dive command':'Finish and insert into the active text box'
   const waiting=phase==='starting'||phase==='opening'
   const processing=phase==='finishing'||phase==='inserting'
   const status=phase==='signing'?'Sign now':phase==='finishing'?(planning?'Thinking…':'Translating…'):
@@ -981,7 +987,7 @@ export function QuickBar(){
         <button type="button" className="novaFace" aria-label="Finish with Nova" title="I’m done signing" disabled={phase!=='signing'} onClick={finish}>
           <Nova state={talking?'signing':processing?'thinking':'waiting'}/>
         </button>
-        <strong>Nova</strong>
+        <strong>Nova</strong><GripHorizontal className="novaGrip" aria-hidden="true"/>
         <button type="button" className="quickFinish" disabled={phase!=='signing'} title={action} aria-label={action} onClick={finish}><Check/></button>
         {cross}
       </div>
@@ -1012,6 +1018,7 @@ export function QuickBar(){
     {expanded?<><div className="quickHead">
       {nova?<Nova state={phase==='done'?'done':'review'}/>:dive?<MousePointer2/>:phase==='error'?<TriangleAlert/>:<FileText/>}
       <strong>{nova?'Nova':dive?'Flow Dive':phase==='review'?'Your translation':'SignFlow'}</strong>
+      {nova&&<GripHorizontal className="novaGrip" aria-hidden="true"/>}
       {cross}
     </div>
       {receipt.length>0&&<div role="status" className="diveReceipt">
@@ -1122,6 +1129,7 @@ export function QuickBar(){
         {!blocked&&<p className="quickTarget" role="status">
           {target&&!recovery.checking&&<>{plainPaste?'Destination':'Selected field'} · {target}<br/></>}
           {recovery.checking?(plainPaste?'Pasting…':'Checking the selected text box…'):!hasText?'Enter text to insert.':
+            draftTarget?(target?'Review before inserting.':'Copy the translation to keep it.'):
             contextual&&target?'Check the recipient before inserting.':hotkey==='unavailable'?recoverKeys+' is unavailable. Choose Copy text and paste it yourself.':
             hotkey==='loading'?'Preparing shortcut…':<>
               {!target&&commit.current!=='failed'&&(plainPaste&&bar.name!=='macOS'?'No active window for paste. ':'SignFlow couldn’t confirm a text box. ')}

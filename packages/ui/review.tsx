@@ -309,9 +309,9 @@ function Playback({url,interval,remove,close}:{url:string,interval?:Interval,rem
   </div>
 }
 
-type Props={onExample?:()=>void,review:ReviewController,text:string,revision?:number,busy:boolean,practice:boolean,live:boolean,
+type Props={hideGapAction?:boolean,onExample?:()=>void,review:ReviewController,text:string,revision?:number,busy:boolean,practice:boolean,live:boolean,
   onChange:(text:string)=>void,onResolved:(text:string)=>void}
-export function ReviewPanel({onExample,review,text,revision,busy,practice,live,onChange,onResolved}:Props){
+export function ReviewPanel({hideGapAction,onExample,review,text,revision,busy,practice,live,onChange,onResolved}:Props){
   const [playing,play]=useState<Source>()
   const [showReplay,expand]=useState(false)
   const reading=review.reading, repair=review.repair, last=review.last
@@ -500,10 +500,10 @@ export function ReviewPanel({onExample,review,text,revision,busy,practice,live,o
         {live&&<button disabled={busy} onClick={()=>gap(h.before,true)}>Re-sign</button>}
         <button onClick={()=>{last!.hints=last!.hints.filter(s=>s!==h);review.refresh()}}>Dismiss</button>
       </div>)}
-      <div className="row">
+      {!hideGapAction&&<div className="row">
         <button className="link" disabled={busy} onClick={()=>gap(parts.length)}><Plus/>Add a missing thought</button>
         {practice&&<button className="link" disabled={busy} onClick={()=>{onExample?.();review.simulate()}}><RefreshCw/>Try a translation change</button>}
-      </div>
+      </div>}
       {practice&&<details className="practiceReview">
         <summary>More scripted examples</summary>
         <div className="row">

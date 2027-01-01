@@ -38,9 +38,19 @@ export const tuning={
   pathWeight:.35,
   missingHand:1.5,
   band:.2,
-  maxDurationRatio:2.2,
+  maxDurationRatio:3,
   threshold:.3,
-  margin:.09
+  margin:.09,
+  // Held pose. Many personal signs are a movement into a shape that is then
+  // held (a heart with both hands). The way in varies from take to take, the
+  // held shape does not: on real takes of one sign it stayed within about
+  // 0.1 hand lengths while the way in differed by up to 1.9. Only two-handed
+  // shapes are matched this way.
+  poseThreshold:.2,
+  poseThresholdOne:.12,
+  poseFrames:2,
+  poseFramesOne:4,
+  poseMargin:.05
 }
 
 const size=42

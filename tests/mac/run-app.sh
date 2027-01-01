@@ -39,7 +39,7 @@ cp tests/mac/smoke.cjs "$work/SignFlow.app/Contents/Resources/app/start.cjs"
 codesign --force --sign - --timestamp=none "$work/SignFlow.app"
 "$work/SignFlow.app/Contents/MacOS/SignFlow" --user-data-dir="$work/test" --allow-loopback-in-peer-connection --disable-features=WebRtcHideLocalIpsWithMdns --autoplay-policy=no-user-gesture-required "${flags[@]}" &
 pid=$!
-for n in {1..80}; do
+for n in {1..105}; do
   if ! kill -0 "$pid" 2>/dev/null; then break; fi
   sleep 1
 done

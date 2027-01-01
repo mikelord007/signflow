@@ -1,4 +1,5 @@
-import {WindowsSettings,WindowsSwitch,WindowsTabs} from './windows-workspace'
+import {WindowsDraft,useDraft} from './windows-draft'
+import {WindowsSettings,WindowsSwitch} from './windows-workspace'
 import {CameraChoice} from './sign-status'
 import {FileText,ClipboardList,MousePointer2,BookMarked} from 'lucide-react'
 import {ScreenSettings,ContextReview,type SourceReview} from './screen-context'
@@ -149,7 +150,7 @@ function SigningModel({app}:{app:Platform}){
   </section>
 }
 
-function Settings({app,current,update,close,pending,saved}:{app:Platform,current:string,update:(v:string)=>void,close:()=>void}&SetupNotice){
+function Settings({app,current,update,close,pending,saved,draft}:{draft:ReturnType<typeof useDraft>,app:Platform,current:string,update:(v:string)=>void,close:()=>void}&SetupNotice){
   const [actions,setActions]=useState<ActionKeys>()
   const [automatic,setAuto]=useState<boolean>()
   const [preview,setPreview]=useState<boolean>()
@@ -224,8 +225,8 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
       </section>
       <section><h3>Your data</h3><p>Drafts stay in memory. Your saved spellings and preferences stay on this device.</p>
         <p>{app.name==='macOS'?
-          'With context off, SignFlow sends Command+V to the focused text field and tries to restore your clipboard. Check the destination before trying again. Protected or unsupported fields may require Copy.':
-          'With context off, dictation sends Ctrl+V wherever the cursor is, including password boxes and terminals. SignFlow tries to restore your clipboard. Some formats may be lost.'}</p>
+          'In other apps with context off, SignFlow sends Command+V to the focused text field and tries to restore your clipboard. Check the destination before trying again. Protected or unsupported fields may require Copy.':
+          'In other apps with context off, dictation sends Ctrl+V wherever the cursor is, including password boxes and terminals. SignFlow tries to restore your clipboard. Some formats may be lost.'}</p>
         {enabled&&<p>Previews and replay clips stay on this device. Clearing a draft can’t delete video already shared with Sign-Speak.</p>}
         {enabled&&!app.localLive&&<p>Phone pairing relays text through SignFlow. Viewing a passage in ASL shares the previewed text with Sign-Speak.</p>}
       </section>
@@ -261,7 +262,8 @@ function Settings({app,current,update,close,pending,saved}:{app:Platform,current
       {toggle('Keep face and hands in frame',app.autoFrame,autoFrame,setAutoFrame)}
       {toggle('Play Flowbar sounds',app.sounds,sounds,setSounds)}
       {duration}
-    </>} privacy={privacy}/>
+    </>} privacy={<>{app.context&&<ScreenSettings app={app} clear={()=>{}}/>}{privacy}</>}
+    writing={<WritingTools text={draft.history.current.text} sources={[]} scope="SignFlow" disabled={false} change={draft.edit}/>}/>
     {info&&<p className="winNotice" role="status">{info}</p>}
     <small>SignFlow {app.version}</small>
   </dialog>
@@ -280,15 +282,16 @@ function FormSession({app,live}:{app?:Platform,live:boolean}){
   }}/>
 }
 export function Workspace(){
+  const draft=useDraft()
+  const [active,setActive]=useState(false)
   const [form,setForm]=useState(false)
   const [compare,setCompare]=useState(false)
   const [reset,setReset]=useState(0)
   const [live,setLive]=useState(!window.platform?false:enabled)
   const app=window.platform
   const [tour,open]=useState(firstVisit)
-  const [dive,setDive]=useState(false)
+  const [tab,setTab]=useState<'draft'|'dive'|'signs'>('draft')
   const [settings,setSettings]=useState(false)
-  const [mySigns,setMySigns]=useState(false)
   const [pendingRestart,setPendingRestart]=useState('')
   const [shortcut,update]=useState('')
   const [warning,warn]=useState('')
@@ -305,39 +308,32 @@ export function Workspace(){
     }
     warn('');open(true)
   }
-  const tourButton=<button className="link tourButton" onClick={launchTour}>{app&&<BookOpen/>}Quick tour</button>
-  const inlineDive=!!app&&dive
-  function openDive(){
-    if(document.querySelector('.capture[data-active=true], .phoneWriter.isActive')){
-      warn('Close the preview or finish your take before opening Flow Dive.')
+  const tourButton=<button className="link tourButton" aria-label="Quick tour" title="Quick tour" onClick={launchTour}>
+    {app?<><BookOpen/><span>Quick tour</span></>:'Quick tour'}
+  </button>
+  function navigate(next:typeof tab){
+    if(next!=='draft'&&document.querySelector('.capture[data-active=true], .phoneWriter.isActive')){
+      warn('Close the preview or finish your take before opening '+(next==='dive'?'Flow Dive':'My Signs')+'.')
       return
     }
-    warn('');setDive(true)
+    warn('');setTab(next)
   }
-  function showEditor(){
-    warn('');setDive(false)
-  }
-  const navigation=app&&<div className="tabs"><button aria-pressed={!inlineDive} onClick={showEditor}><FileText/>Dictation</button>
-        {app.diveStart&&<button className="openDive" aria-pressed={dive} onClick={openDive}><MousePointer2/>Flow Dive</button>}
-      </div>
-  const editor=form?<FormSession key={String(live)+reset} app={app} live={live&&!pendingRestart}/>:
-    <Session key={String(compare)+live+reset} {...{app,compare,shortcut,take}} live={live&&!pendingRestart}/>
-  function openMySigns(){
-    if(document.querySelector('.capture[data-active=true], .phoneWriter.isActive')){
-      warn('Close the preview or finish your take before opening My Signs.')
-      return
-    }
-    warn('');setMySigns(true)
-  }
+  const navigation=app&&<div className="tabs">
+    <button aria-pressed={tab==='draft'} onClick={()=>navigate('draft')}><FileText/>Dictation</button>
+    {app.diveStart&&<button className="openDive" aria-pressed={tab==='dive'} onClick={()=>navigate('dive')}><MousePointer2/>Flow Dive</button>}
+    {app.mySigns&&<button aria-pressed={tab==='signs'} onClick={()=>navigate('signs')}><Hand/>My Signs</button>}
+  </div>
+  const editor=app?<WindowsDraft suspended={tour} app={app} draft={draft} active={active} setActive={setActive}
+    shortcut={shortcut} take={take} live={live&&!pendingRestart}/>:form?<FormSession key={String(live)+reset} live={live}/>:
+    <Session key={String(compare)+live+reset} {...{compare,shortcut,take}} live={live}/>
   return <div id="workspace" className={'workspace '+(app?'panel desktopWorkspace '+app.name.toLowerCase():'demo')}>
-    {app?<><header className="panelHeader"><Brand/>{navigation}<span className="row">
+    {app?<><header className="panelHeader" ref={el=>{if(el)el.inert=active}}><Brand/>{navigation}<span className="row">
         {tourButton}
-        {app.mySigns&&<IconButton label="My Signs" onClick={openMySigns}><Hand/></IconButton>}
         <IconButton label="Settings & privacy" onClick={()=>setSettings(true)}><SettingsIcon/></IconButton>
       </span></header>
-      {dive&&<FlowDive app={app} settingsOpen={settings} pending={pendingRestart}/>}
-      {mySigns&&<MySigns app={app} close={()=>setMySigns(false)}/>}
-      {settings&&<Settings app={app} current={shortcut} update={update} close={()=>setSettings(false)} pending={pendingRestart} saved={setPendingRestart}/>}
+      {tab==='dive'&&<FlowDive app={app} settingsOpen={settings} pending={pendingRestart}/>}
+      {tab==='signs'&&<MySigns app={app} page close={()=>setTab('draft')}/>}
+      {settings&&<Settings draft={draft} app={app} current={shortcut} update={update} close={()=>setSettings(false)} pending={pendingRestart} saved={setPendingRestart}/>}
       {app.liveSetup&&!tour&&(!enabled||pendingRestart)&&<div className="setupPrompt">
         <span>{pendingRestart?'Restart needed':'Live signing is off'}</span>
         <button className="link" onClick={()=>setSettings(true)}>{pendingRestart?'Review changes':'Live signing settings'}<ArrowRight/></button>
@@ -357,9 +353,13 @@ export function Workspace(){
       </div>
     </div>}
     {warning&&<p role="status" className="notice">{warning}</p>}
-    {app?<div className="winEditorPage" hidden={inlineDive}>{editor}</div>:editor}
-    {tour&&<Tour shortcut={shortcut} close={()=>{open(false);window.dispatchEvent(new Event('signflow:allowance'))}}
-      acceptDraft={live&&!form&&!inlineDive?s=>take.current?.(s)??false:undefined}/>}
+    {app?<div className="winEditorPage" hidden={tab!=='draft'}>{editor}</div>:editor}
+    {tour&&<Tour shortcut={shortcut} close={openEditor=>{
+      if(openEditor&&app)navigate('draft')
+      open(false)
+      window.dispatchEvent(new Event('signflow:allowance'))
+    }}
+      acceptDraft={live&&!form&&tab==='draft'?s=>take.current?.(s)??false:undefined}/>}
   </div>
 }
 
@@ -668,7 +668,6 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
     {name!=='Maya'&&<b>Kai · Another invitation</b>}
     <div className="times">{mailbox[n].map((t,i)=><div key={t} className={spans.some(s=>context.find(c=>c.id===s.id)?.lock===t)?'chosen':''}><span>{i+1}</span>{t}</div>)}</div>
   </div>
-  const [referencesOpen,showReferences]=useState(false)
   function loadSources(){
         if(app?.context)void app.context().then(c=>previewSource({scope:'pins',pins:c.pins})).catch(()=>{})
         else if(live)previewSource(approved?{scope:'window',original:{source:approved.source,quote:approved.body},pins:[]}:
@@ -676,7 +675,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
   }
   const referenceEditor=
         <ContextReview key={sourceKey} bridge={app} text={text} accessCode={accessCode} snapshot={referencePreview}
-          disabled={!editable||!!app&&!referencesOpen} revision={history.revision} pending={looking}
+          disabled={!editable} revision={history.revision} pending={looking}
           original={needsReview?()=>{hold(false);notify('Original kept.')} :undefined} apply={result=>{
             hold(false)
             if(!original)setOriginal(text)
@@ -699,15 +698,16 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
         }}/>
   const reading=app&&<>
           <fieldset disabled={done||writing||held||!!piece||review.blocked||!!proposal||(busy&&!approved)}>
+          <p>Paste a passage to read, search or check spelling.</p>
           <textarea rows={3} value={manual} onChange={e=>{setManual(e.target.value);setReference('Pasted text')}} aria-label="Context" placeholder="Paste a message or name"/>
-          {live&&manual.trim()&&<AvatarReader text={manual} onReply={signReply}/>}
-          {(manual.trim()||context.length>0)&&<div className="row">
+          {live&&<AvatarReader text={manual} onReply={signReply}/>}
+          <div className="row">
           {!busy&&<button disabled={!manual.trim()} onClick={()=>{
             share(manual);askAbout('');setManual('')
             setContext([...context.filter(e=>e.id!=='incoming'),pin('incoming',reference,manual)])
           }}>Use incoming text</button>}
           <button disabled={busy||!manual.trim()} onClick={()=>{setContext([...context.filter(c=>c.id!=='vocab'),pin('vocab',reference,manual.trim())]);setManual('')}}>Use spelling source</button>
-          <button disabled={busy} onClick={()=>{setManual('');setReference('Pasted text');useContext([]);setEpoch(n=>n+1)}}>Clear</button></div>}
+          <button disabled={busy} onClick={()=>{setManual('');setReference('Pasted text');useContext([]);setEpoch(n=>n+1)}}>Off</button></div>
           {context.map(e=><p key={e.id}>{e.id} · {e.source} · {e.lock}</p>)}
           </fieldset>
   </>
@@ -855,31 +855,20 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
         {app&&!destination&&<small>Target the destination again before inserting.</small>}
       </div>)}
       <div className="actions">
-        {app&&report.panel(draft,done)}
         {app&&!destination&&!done?<button className="primary" disabled={blockedDraft||held||!text.trim()||!!choices.length||busy||review.blocked||!!piece}
           onClick={copyDraft}><Copy/>Copy draft</button>:<>
         <button className="primary" disabled={!editable||blockedDraft||needsApproval||done||!text.trim()||!!choices.length||!!piece||!!app&&!destination} onClick={insert}>{done?<Check/>:<ArrowDownLeft/>}{done?'Inserted':app?'Insert at cursor':'Insert into '+label}</button>
         <IconButton label="Copy draft" disabled={blockedDraft||held||!text||!!choices.length||busy||review.blocked||!!piece} onClick={copyDraft}><Copy/></IconButton></>}
       </div>
-      {!app&&writingTools}
+      {app&&<>
+        {report.panel(draft,done)}
+          {screen}
+          <details><summary><BookMarked/>Reading and spelling {used?'· '+context.length+' selected':''}</summary>
+            {reading}
+          </details>
+          {lookupTools}
+        </>}
+      {writingTools}
     </section>
-    {app&&<aside className="winTools" aria-label="Draft tools">
-      <h2>Draft tools</h2>
-      <WindowsTabs name="Draft tools" change={index=>{
-        showReferences(index===1)
-        if(index===1)loadSources()
-      }} pages={[
-        {label:'Context',content:<>{screen}<div className="winPassage">
-          <h3><BookMarked/>Reading and spelling {used?'· '+context.length+' selected':''}</h3>
-          {reading}
-        </div></>},
-        ...(done?[]:[
-          {label:'References',content:<div className="textLookup">
-            <h3><ScanText/>Resolve references in this draft</h3>{referenceEditor}
-          </div>},
-          {label:'Spelling',content:writingTools}
-        ])
-      ]}/>
-    </aside>}
   </div>
 }
