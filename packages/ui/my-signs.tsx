@@ -204,14 +204,14 @@ export function MySigns({app,close,page=false}:{app:Platform,close:()=>void,page
     <button className="primary" disabled={state.locked} onClick={()=>go({name:'meaning',text:''})}><Plus/>Add a sign</button>
   </div>
   else body=<>
-    <div className="row signTools">
+    <div className="signTools">
       <button className="primary" disabled={state.locked} onClick={()=>go({name:'meaning',text:''})}><Plus/>Add a sign</button>
       <button onClick={()=>go({name:'test'})}><FlaskConical/>Test my signs</button>
+      <label className="autoChoice"><input type="checkbox" checked={state.enabled} disabled={busy||state.locked}
+        onChange={e=>void send({op:'enable',value:e.target.checked})}/>Use my signs during live signing</label>
     </div>
-    <label className="autoChoice"><input type="checkbox" checked={state.enabled} disabled={busy||state.locked}
-      onChange={e=>void send({op:'enable',value:e.target.checked})}/>Use my signs during live signing</label>
     {note&&<p role="status" className="notice">{note}</p>}
-    <h3 ref={heading} tabIndex={-1}>Saved signs · {signs.length}</h3>
+    <h3 ref={heading} tabIndex={-1} className="signCount" aria-label={'Saved signs · '+signs.length}>Saved signs<span>{signs.length}</span></h3>
     <ul className="signList">{signs.map(sign=><li key={sign.id}>
       {editing?.id===sign.id?<form className="signForm" onSubmit={async e=>{
         e.preventDefault()
@@ -231,14 +231,17 @@ export function MySigns({app,close,page=false}:{app:Platform,close:()=>void,page
             if(await send({op:'delete',id:sign.id})){remove('');notify('Deleted “'+sign.text+'”.')}
           }}><Trash2/>Delete sign</button></div>
       </div>:<>
-        <p className="signText">{sign.text}</p>
-        <small>{sign.examples.length} {sign.examples.length===1?'example':'examples'}</small>
-        <div className="row" role="group" aria-label={'Actions for '+sign.text}>
-          <button onClick={()=>go({name:'test',expect:sign})}>Test</button>
-          <button disabled={state.locked} onClick={()=>go({name:'example',sign})}>Add example</button>
-          <button disabled={state.locked} onClick={()=>{notify('');remove('');edit({id:sign.id,text:sign.text})}}><Pencil/>Edit text</button>
-          <button disabled={state.locked} onClick={()=>go({name:'first',text:sign.text,id:sign.id})}>Retrain</button>
-          <button disabled={state.locked} onClick={()=>{notify('');edit(undefined);remove(sign.id)}}><Trash2/>Delete</button>
+        <div className="signItem">
+          <div><p className="signText">{sign.text}</p>
+            <small>{sign.examples.length} {sign.examples.length===1?'example':'examples'}</small></div>
+          {/* One plain action. The rarer ones are quiet icons with names. */}
+          <div className="signActions" role="group" aria-label={'Actions for '+sign.text}>
+            <button onClick={()=>go({name:'test',expect:sign})}><FlaskConical/>Test</button>
+            <IconButton label="Add example" disabled={state.locked} onClick={()=>go({name:'example',sign})}><Plus/></IconButton>
+            <IconButton label="Edit text" disabled={state.locked} onClick={()=>{notify('');remove('');edit({id:sign.id,text:sign.text})}}><Pencil/></IconButton>
+            <IconButton label="Retrain" disabled={state.locked} onClick={()=>go({name:'first',text:sign.text,id:sign.id})}><RefreshCw/></IconButton>
+            <span className="signDelete"><IconButton label="Delete" disabled={state.locked} onClick={()=>{notify('');edit(undefined);remove(sign.id)}}><Trash2/></IconButton></span>
+          </div>
         </div>
       </>}
     </li>)}</ul>
@@ -248,6 +251,7 @@ export function MySigns({app,close,page=false}:{app:Platform,close:()=>void,page
     onCancel={e=>{if(view.name!=='list'){e.preventDefault();go({name:'list'})}}}>
     <div className="sectionTitle"><h2 id="mySignsTitle"><Hand/>My Signs</h2>
       <IconButton label="Close My Signs" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
+    {page&&view.name==='list'&&<p className="signIntro">Teach SignFlow your own signs for names, phrases and words you use every day. They work in dictation and in Flow Dive.</p>}
     {body}
     {view.name==='list'&&state&&<details className="signPrivacy"><summary>How My Signs works</summary>
       <p>Your signs are matched on this computer by hand shape and movement. The examples are stored only in your Windows profile as hand positions. No video is saved, and adding or testing a sign sends nothing anywhere.</p>
