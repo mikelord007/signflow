@@ -36,3 +36,7 @@
 /* Flowbar: a saved sign offered beside the transcript. */
 .quickSign{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .quickSign b{overflow-wrap:anywhere}
+
+/* My Signs as a page of the Windows app, beside Dictation and Flow Dive. */
+dialog.mySignsPage{position:static;display:block;width:auto;max-width:760px;max-height:none;margin:18px auto;padding:4px 20px 28px;border:0;background:none;color:inherit;box-shadow:none;overflow:visible}
+dialog.mySignsPage>.sectionTitle>button{display:none}

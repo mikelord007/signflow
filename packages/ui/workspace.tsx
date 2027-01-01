@@ -381,28 +381,34 @@ export function Workspace(){
   const tourButton=<button className="link tourButton" onClick={launchTour}>{app&&<BookOpen/>}Quick tour</button>
   const windows=app?.name==='Windows'
   const inlineDive=windows&&dive
+  // On Windows My Signs is a page of its own beside Dictation and Flow Dive.
+  const signsPage=windows&&mySigns
   function openDive(){
     if(windows&&document.querySelector('.capture[data-active=true], .phoneWriter.isActive')){
       warn('Close the preview or finish your take before opening Flow Dive.')
       return
     }
-    warn('');setDive(true)
+    warn('');setMySigns(false);setDive(true)
   }
   function showEditor(isForm:boolean){
-    warn('');setDive(false);setForm(isForm)
+    warn('');setDive(false);setMySigns(false);setForm(isForm)
   }
-  const navigation=app&&<div className="tabs"><button aria-pressed={!inlineDive&&!form} onClick={()=>showEditor(false)}><FileText/>Dictation</button>
+  const navigation=app&&<div className="tabs"><button aria-pressed={!inlineDive&&!signsPage&&!form} onClick={()=>showEditor(false)}><FileText/>Dictation</button>
         {app.diveStart&&<button className="openDive" aria-haspopup={windows?undefined:'dialog'} aria-pressed={windows?dive:undefined} onClick={openDive}><MousePointer2/>Flow Dive</button>}
-        <button aria-pressed={!inlineDive&&form} onClick={()=>showEditor(true)}><ClipboardList/>Support form</button></div>
+        {windows&&app.mySigns&&<button aria-pressed={signsPage} onClick={()=>{
+          if(document.querySelector('.capture[data-active=true], .phoneWriter.isActive'))return warn('Close the preview or finish your take before opening My Signs.')
+          warn('');setDive(false);setMySigns(true)
+        }}><Hand/>My Signs</button>}
+        <button aria-pressed={!inlineDive&&!signsPage&&form} onClick={()=>showEditor(true)}><ClipboardList/>Support form</button></div>
   const editor=form?<FormSession key={String(live)+reset} app={app} live={live&&!pendingRestart}/>:
     <Session key={String(compare)+live+reset} {...{app,compare,shortcut,take}} live={live&&!pendingRestart}/>
   return <div id="workspace" className={'workspace '+(app?'panel '+app.name.toLowerCase():'demo')}>
-    {app?<><header className="panelHeader"><Brand/>{app.name==='Windows'&&navigation}<span className="row">{tourButton}{app.mySigns&&<IconButton label="My Signs" onClick={()=>{
+    {app?<><header className="panelHeader"><Brand/>{app.name==='Windows'&&navigation}<span className="row">{tourButton}{app.mySigns&&!windows&&<IconButton label="My Signs" onClick={()=>{
         if(document.querySelector('.capture[data-active=true], .phoneWriter.isActive'))return warn('Close the preview or finish your take before opening My Signs.')
         warn('');setMySigns(true)
       }}><Hand/></IconButton>}<IconButton label="Settings & privacy" onClick={()=>setSettings(true)}><SettingsIcon/></IconButton></span></header>
-      {dive&&<FlowDive app={app} settingsOpen={settings} pending={pendingRestart} close={()=>setDive(false)}/>}
-      {mySigns&&<MySigns app={app} close={()=>setMySigns(false)}/>}
+      {dive&&!signsPage&&<FlowDive app={app} settingsOpen={settings} pending={pendingRestart} close={()=>setDive(false)}/>}
+      {mySigns&&<MySigns app={app} page={signsPage} close={()=>setMySigns(false)}/>}
       {settings&&<Settings app={app} current={shortcut} update={update} close={()=>setSettings(false)} pending={pendingRestart} saved={setPendingRestart}/>}
       {app.liveSetup&&!tour&&(!enabled||pendingRestart)&&<div className="setupPrompt">
         <span>{pendingRestart?'Restart needed':'Live signing is off'}</span>
@@ -423,9 +429,9 @@ export function Workspace(){
       </div>
     </div>}
     {warning&&<p role="status" className="notice">{warning}</p>}
-    {windows?<div className="winEditorPage" hidden={inlineDive}>{editor}</div>:editor}
+    {windows?<div className="winEditorPage" hidden={inlineDive||signsPage}>{editor}</div>:editor}
     {tour&&<Tour shortcut={shortcut} close={()=>{open(false);window.dispatchEvent(new Event('signflow:allowance'))}}
-      acceptDraft={live&&!form&&!inlineDive?s=>take.current?.(s)??false:undefined}/>}
+      acceptDraft={live&&!form&&!inlineDive&&!signsPage?s=>take.current?.(s)??false:undefined}/>}
   </div>
 }
 

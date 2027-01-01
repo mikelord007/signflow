@@ -239,7 +239,7 @@ export function QuickBar(){
       // A result from a closed bar or an earlier stream is stale.
       if(closed.current||signWatch.current!==watch)return
       signed.current.push(text)
-      signSeen.current?.(text)
+      if(text)signSeen.current?.(text)
     })
     return ()=>{
       watch.finish()
@@ -257,7 +257,7 @@ export function QuickBar(){
   function withSigns(heard:string){
     const sign=suggest(heard,signsSeen())
     hintSign(sign.kind==='correction'?sign.text:'')
-    return sign.kind==='offer'?sign.text:heard
+    return sign.kind==='offer'||sign.kind==='replace'?sign.text:heard
   }
   const dive=mode.current
   const awaiting=useRef(false)
@@ -597,7 +597,7 @@ export function QuickBar(){
   }
   // A saved sign is only ever offered. Using it takes the same explicit
   // step, and the same single commit, as any reviewed translation.
-  async function offerSaved(value:string){
+  async function offerSaved(value:string,finished=false){
     take.current=undefined
     setStream(undefined)
     if(mode.current){
@@ -609,6 +609,8 @@ export function QuickBar(){
     const label=await destination.current
     if(closed.current)return
     if(scope.current!=='off'){accept(value);revise(n=>n+1)}
+    // The user already pressed Finish, as for any Windows dictation.
+    if(finished&&bar.name!=='macOS'&&scope.current==='off'&&label&&confirmed.current)return void insert(value)
     setTarget(label)
     setText(value)
     setMessage('SignFlow recognized your saved sign. Check it before inserting.')
@@ -775,7 +777,9 @@ export function QuickBar(){
         take.current=undefined
         // A conflicting saved sign is offered in review, never inserted.
         const sign=suggest(value,signsSeen())
-        const fix=sign.kind==='correction'?sign.text:''
+        // The whole take was a saved sign: its text is the result.
+        if(sign.kind==='replace'&&!retry.current&&!patch.current){review.cancel();return void offerSaved(sign.text,true)}
+        const fix=sign.kind==='correction'||sign.kind==='replace'?sign.text:''
         offerSign(fix)
         const rows=review.finish('quick',value,id,elapsed())
         // A Windows dictation Finish accepts the final wording. Keep incomplete

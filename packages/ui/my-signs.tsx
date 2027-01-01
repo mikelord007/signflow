@@ -78,7 +78,7 @@ type View={name:'list'}|{name:'meaning',text:string}|{name:'first',text:string,i
   {name:'verify',text:string,id?:string,first:Template}|{name:'saved',text:string}|
   {name:'example',sign:Sign}|{name:'test',expect?:Sign}
 
-export function MySigns({app,close}:{app:Platform,close:()=>void}){
+export function MySigns({app,close,page=false}:{app:Platform,close:()=>void,page?:boolean}){
   const sheet=useRef<HTMLDialogElement>(null)
   const [state,setState]=useState<SignsState>()
   const [view,show]=useState<View>({name:'list'})
@@ -89,7 +89,9 @@ export function MySigns({app,close}:{app:Platform,close:()=>void}){
   const [results,setResults]=useState<string[]>([])
   const heading=useRef<HTMLHeadingElement>(null)
   useEffect(()=>{
-    sheet.current?.showModal()
+    // As a page it sits in the window like Flow Dive. Elsewhere it is a sheet.
+    if(page)sheet.current?.show()
+    else sheet.current?.showModal()
     void send({op:'list'})
   },[])
   // Move focus with each step so the flow can be followed by keyboard.
@@ -242,7 +244,7 @@ export function MySigns({app,close}:{app:Platform,close:()=>void}){
     </li>)}</ul>
     {!!state.skipped&&<p className="notice">{state.skipped===1?'One saved sign':state.skipped+' saved signs'} couldn’t be read and {state.skipped===1?'was':'were'} left out.</p>}
   </>
-  return <dialog ref={sheet} className="settingsSheet mySigns" aria-labelledby="mySignsTitle" onClose={close}
+  return <dialog ref={sheet} className={page?'mySigns mySignsPage':'settingsSheet mySigns'} aria-labelledby="mySignsTitle" onClose={close}
     onCancel={e=>{if(view.name!=='list'){e.preventDefault();go({name:'list'})}}}>
     <div className="sectionTitle"><h2 id="mySignsTitle"><Hand/>My Signs</h2>
       <IconButton label="Close My Signs" onClick={()=>sheet.current?.close()}><X/></IconButton></div>

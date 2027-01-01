@@ -11,7 +11,7 @@ export type SignsRequest={op:'list'}|{op:'enable',value:boolean}|{op:'add',text:
   {op:'rename',id:string,text:string}|{op:'delete',id:string}
 
 type GestureHooks={
-  take:(result:Template|Issue)=>void,
+  take:(result:Template|Issue,frames:RawFrame[],aspect:number)=>void,
   recording?:(active:boolean)=>void,
   frame?:(frame:RawFrame,aspect:number)=>void,
   failed?:()=>void
@@ -23,7 +23,7 @@ export function watchGestures(stream:MediaStream,hooks:GestureHooks){
   function handle(event:ReturnType<Segmenter['push']>){
     if(!event)return
     hooks.recording?.(event.type==='start')
-    if(event.type==='end')hooks.take(normalize({frames:event.frames,aspect}))
+    if(event.type==='end')hooks.take(normalize({frames:event.frames,aspect}),event.frames,aspect)
   }
   const stop=trackHands(stream,{
     frame:(frame,ratio)=>{
@@ -49,9 +49,17 @@ export function watchGestures(stream:MediaStream,hooks:GestureHooks){
 // close, so a late tracker result can never reach a newer take.
 export function watchSigns(stream:MediaStream,signs:SavedSign[],seen:(text:string)=>void){
   const library=prepare(signs)
-  return watchGestures(stream,{take:result=>{
+  return watchGestures(stream,{take:(result,frames,aspect)=>{
     if(typeof result==='string')return
-    const found=recognize(result,library)
-    if(found.kind==='match')seen(found.text)
+    let found=recognize(result,library)
+    // In live signing the hands also travel to and from the sign, or on to
+    // the keyboard. Try the take again without its first or last part.
+    for(const [from,to] of [[0,.8],[.2,1],[0,.65],[.35,1],[.2,.8]]){
+      if(found.kind==='match')break
+      const part=normalize({frames:frames.slice(Math.floor(frames.length*from),Math.ceil(frames.length*to)),aspect})
+      if(typeof part!=='string')found=recognize(part,library)
+    }
+    // An empty text reports a gesture that is not a saved sign.
+    seen(found.kind==='match'?found.text:'')
   }})
 }
