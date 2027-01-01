@@ -41,6 +41,22 @@ import AppKit
         } catch Refusal.unsafe { }
         precondition(checks == 2 && count == 3 && board.string(forType: .string) == "newer user copy")
 
+        for stage in [1, 2] {
+            checks = 0
+            let expected = "before dispatch \(stage)"
+            do {
+                _ = try QuickPaste.once("do not send", board: board, ready: {
+                    checks += 1
+                    if checks == stage {
+                        board.clearContents()
+                        precondition(board.setString(expected, forType: .string))
+                    }
+                }, dispatch: { count += 1 })
+                fatalError("Expected a copy before dispatch to cancel the paste")
+            } catch Refusal.unsafe { }
+            precondition(count == 3 && board.string(forType: .string) == expected)
+        }
+
         let privateItem = NSPasteboardItem()
         precondition(privateItem.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")))
         board.clearContents()

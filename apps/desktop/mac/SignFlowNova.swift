@@ -91,7 +91,7 @@ private func shellName(_ id: pid_t) throws -> String {
     guard let app = NSRunningApplication(processIdentifier:id), id > 0,
           id != getpid(), app.bundleIdentifier != "org.signflow.desktop" else { throw Stop.target }
     switch app.bundleIdentifier {
-    case "com.apple.Spotlight": return "Spotlight"
+    case "com.apple.Spotlight","com.apple.SpotlightUIService": return "Spotlight"
     case "com.apple.dock": return "Dock"
     case "com.apple.systempreferences": return "System Settings"
     case "com.apple.Terminal","com.googlecode.iterm2","com.apple.ScriptEditor2",
@@ -100,8 +100,34 @@ private func shellName(_ id: pid_t) throws -> String {
     }
 }
 
+// Spotlight is a nonactivating panel on some macOS releases. Do not send
+// text to the underlying app just because NSWorkspace still reports it.
+private func foregroundID() throws -> pid_t {
+    CFRunLoopRunInMode(.defaultMode,0.001,false)
+    guard let app = NSWorkspace.shared.frontmostApplication else { throw Stop.target }
+    if let focus = try? element(axSystem,"AXFocusedUIElement"),
+       let id = try? pid(focus), id != app.processIdentifier {
+        guard let owner = NSRunningApplication(processIdentifier:id),
+              ["com.apple.Spotlight","com.apple.SpotlightUIService"].contains(owner.bundleIdentifier),
+              try flag(focus,"AXFocused") == true else { throw Stop.target }
+        return id
+    }
+    return app.processIdentifier
+}
+
+private func visibleID(_ id: pid_t, box: CGRect?) throws -> String {
+    guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly],kCGNullWindowID) as? [Reply],
+          let current = rows.first(where:{ row in
+              guard row[kCGWindowOwnerPID as String] as? pid_t == id,
+                    let v = row[kCGWindowBounds as String] as? [String:CGFloat],
+                    let x = v["X"], let y = v["Y"], let width = v["Width"], let height = v["Height"],
+                    width > 0, height > 0 else { return false }
+              return box == nil || CGRect(x:x,y:y,width:width,height:height).integral == box!.integral
+          }), let number = current[kCGWindowNumber as String] as? Int else { throw Stop.target }
+    return String(number)
+}
+
 private struct Scene {
-    let app: AXUIElement
     let display: CGDirectDisplayID
     let rect: CGRect
     let owner: pid_t
@@ -110,40 +136,16 @@ private struct Scene {
     let focus: AXUIElement?
 
     init(_ own: pid_t) throws {
-        CFRunLoopRunInMode(.defaultMode,0.001,false)
-        guard let application = NSWorkspace.shared.frontmostApplication,
-              application.processIdentifier != own else { throw Stop.target }
-        let id = application.processIdentifier
+        let id = try foregroundID()
+        guard id != own else { throw Stop.target }
         #if AX_TRACE
         guard id == getppid() else { throw Stop.target }
         #endif
         let active = AXUIElementCreateApplication(id)
-        guard try flag(active,"AXFrontmost") == true else { throw Stop.target }
-        owner = id
-        app = active
         let name = try shellName(id)
-        let window = try attribute(active,"AXFocusedWindow")
-        var position = CGEvent(source:nil)?.location ?? .zero
-        var token = "desktop", title = ""
-        if let raw = window {
-            guard CFGetTypeID(raw) == AXUIElementGetTypeID() else { throw Stop.target }
-            let w = raw as! AXUIElement
-            guard try pid(w) == id else { throw Stop.target }
-            let box = try bounds(w)
-            position = CGPoint(x:box.midX,y:box.midY)
-            title = try string(w,"AXTitle",appKitHint:true) ?? ""
-            guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly],kCGNullWindowID) as? [Reply],
-                  let current = rows.first(where:{ row in
-                      guard row[kCGWindowOwnerPID as String] as? pid_t == id,
-                            let v = row[kCGWindowBounds as String] as? [String:CGFloat],
-                            let x = v["X"], let y = v["Y"], let width = v["Width"], let height = v["Height"]
-                      else { return false }
-                      return CGRect(x:x,y:y,width:width,height:height).integral == box.integral
-                  }), let number = current[kCGWindowNumber as String] as? Int else { throw Stop.target }
-            token = String(number)
-        } else if name != "Finder" && application.bundleIdentifier != "com.apple.finder" {
-            throw Stop.target
-        }
+        let spotlight = name == "Spotlight"
+        guard spotlight || (try? flag(active,"AXFrontmost")) == true else { throw Stop.target }
+        owner = id
         if let raw = try attribute(active,"AXFocusedUIElement") {
             guard CFGetTypeID(raw) == AXUIElementGetTypeID() else { throw Stop.target }
             let e = raw as! AXUIElement
@@ -151,6 +153,23 @@ private struct Scene {
             _ = try metadata(e,field:false,appKit:true)
             focus = e
         } else { focus = nil }
+        var position = CGEvent(source:nil)?.location ?? .zero
+        var token = "desktop", title = ""
+        if spotlight {
+            guard let focused = focus, try flag(focused,"AXFocused") == true else { throw Stop.target }
+            if let box = try? bounds(focused) { position = CGPoint(x:box.midX,y:box.midY) }
+            token = try visibleID(id,box:nil)
+        } else if let raw = try attribute(active,"AXFocusedWindow") {
+            guard CFGetTypeID(raw) == AXUIElementGetTypeID() else { throw Stop.target }
+            let w = raw as! AXUIElement
+            guard try pid(w) == id else { throw Stop.target }
+            let box = try bounds(w)
+            position = CGPoint(x:box.midX,y:box.midY)
+            title = try string(w,"AXTitle",appKitHint:true) ?? ""
+            token = try visibleID(id,box:box)
+        } else if NSRunningApplication(processIdentifier:id)?.bundleIdentifier != "com.apple.finder" {
+            throw Stop.target
+        }
         var screen: CGDirectDisplayID = 0, count: UInt32 = 0
         guard CGGetDisplaysWithPoint(position,1,&screen,&count) == .success, count == 1 else { throw Stop.target }
         display = screen
@@ -179,7 +198,10 @@ private func inspect(_ node: AXUIElement, typing: Bool = false) throws -> String
     if let box = try? bounds(node) { state.append(String(describing:box)) }
     if let win = try? element(node,"AXWindow") {
         state.append(try string(win,"AXTitle",appKitHint:true) ?? "")
-        state.append(String(describing:try bounds(win)))
+        if let frame = try? bounds(win) {
+            state.append(String(describing:frame))
+            if let number = try? visibleID(id,box:frame) { state.append(number) }
+        }
     }
     if let value = try attribute(node,"AXValue") {
         if let text = value as? String { state.append(text) }
@@ -326,11 +348,15 @@ private struct Plan {
             if kind != "key" || !["cmd+tab","cmd+space"].contains(value) {
                 guard let node = scene.focus, try flag(node,"AXFocused") == true else { throw Stop.target }
                 let role = try string(node,"AXRole")
-                if kind == "type" {
+                if kind == "type" || value == "cmd+v" {
                     guard ["AXTextField","AXTextArea","AXComboBox"].contains(role),
                           try flag(node,"AXReadOnly") != true else { throw Stop.target }
+                    var writable = DarwinBoolean(false)
+                    let acceptsText = ["AXSelectedText","AXValue"].contains { attribute in
+                        AXUIElementIsAttributeSettable(node,attribute as CFString,&writable) == .success && writable.boolValue
+                    }
+                    guard acceptsText || app == "Spotlight" else { throw Stop.target }
                 }
-                identity.append(try inspect(node,typing:true))
                 if let box = try? bounds(node) { point = CGPoint(x:box.midX,y:box.midY) }
                 chosen = node
             }
@@ -354,7 +380,7 @@ private struct Plan {
         }
         var role = "", name = ""
         if let e = chosen {
-            identity.append(try inspect(e))
+            identity.append(try inspect(e,typing:pointer == nil))
             let raw = try string(e,"AXRole") ?? ""
             let roles = ["AXButton":"Button","AXLink":"Hyperlink","AXTextField":"Edit","AXTextArea":"Document",
                          "AXComboBox":"ComboBox","AXCheckBox":"CheckBox","AXMenuItem":"MenuItem"]
@@ -396,7 +422,7 @@ private func perform(_ request: Request, _ own: pid_t) throws -> Reply {
         try checkCursor(point)
     }
     try idle()
-    guard try flag(scene.app,"AXFrontmost") == true else { throw Stop.target }
+    guard try foregroundID() == scene.owner else { throw Stop.target }
     #if !AX_TRACE
     guard getppid() == own else { throw Stop.target }
     #endif
@@ -464,7 +490,7 @@ private func perform(_ request: Request, _ own: pid_t) throws -> Reply {
 
 @MainActor private func pointerLoop(_ owner: pid_t) {
     let app = NSApplication.shared
-    app.setActivationPolicy(.prohibited)
+    app.setActivationPolicy(.accessory)
     app.finishLaunching()
     let frame = NSRect(x:0,y:0,width:68,height:68)
     let panel = NSPanel(contentRect:frame,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)

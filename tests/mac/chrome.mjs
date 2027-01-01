@@ -13,7 +13,7 @@ assert(process.platform==='darwin'&&process.env.RUNNER_ENVIRONMENT==='github-hos
 const helper='dist/mac/SignFlowAX'
 const probe=spawnSync(helper,['--trusted'],{timeout:3000})
 if(probe.status===2){
-  console.log('SKIP Chrome AX. Accessibility permission unavailable.')
+  console.log('::warning::SKIP Chrome AX and Command+V. Accessibility permission unavailable.')
   process.exit(0)
 }
 assert.equal(probe.status,0)
@@ -236,7 +236,7 @@ try{
     const rich=page.locator('#textbox')
     await rich.click()
     await page.keyboard.press('Meta+ArrowRight')
-    const result=await attempt(rich,{paste:true,production:true,address:false,skipClick:true})
+    const result=await attempt(rich,{paste:true,production:true,skipClick:true})
     assert.equal(result.code,0,'Expected a real Command+V in ProseMirror')
     const observed=await page.evaluate(()=>probeEditor())
     assert.equal(observed.model,'Hello MacHello Mac')
@@ -251,32 +251,42 @@ try{
     assert.equal(splice.code,0)
     assert.equal(splice.value,'Hello Maceep suffix')
     console.log('PASS native Command+V preserves the suffix during a growing splice')
-  }else console.log('SKIP native Command+V. Event posting permission unavailable.')
+  }else console.log('::warning::SKIP native Command+V. Event posting permission unavailable.')
   // The browser may consume Meta+L or leave it in the page. Send a test
   // edit only when the native helper identifies Chrome's actual address bar.
   const url=page.url()
-  await page.keyboard.press('Meta+L')
-  await delay(300)
   const focus=join(temp,'Focus')
   execFileSync('xcrun',['swiftc','-parse-as-library','-D','AX_LIBRARY',
     'apps/desktop/mac/SignFlowAX.swift','tests/mac/ChromeFocus.swift','-o',focus])
-  if(await page.evaluate(()=>document.hasFocus())){
-    const status=spawnSync(focus,[],{timeout:5000,env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)},
-      stdio:['ignore','inherit','inherit']})
-    assert.ifError(status.error)
+  for(const paste of permitted.status===0?[false,true]:[false]){
+    if(paste){
+      // Discard the previous edit so verification cannot succeed on stale text.
+      await simple.click()
+      await page.reload()
+      await simple.click()
+      await delay(300)
+    }
+    await page.keyboard.press('Meta+L')
+    await delay(300)
+    if(await page.evaluate(()=>document.hasFocus())){
+      const status=spawnSync(focus,[],{timeout:5000,env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)},
+        stdio:['ignore','inherit','inherit']})
+      assert.ifError(status.error)
+    }
+    const address=await attempt(null,{address:true,paste,production:paste})
+    await delay(250)
+    assert.equal(page.url(),url)
+    if(address.code===0){
+      assert(address.offered)
+      execFileSync(focus,['--verify'],{timeout:5000,env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)}})
+      console.log('PASS Chrome address bar',paste?'Command+V':'AX edit','without navigation')
+    }else{
+      diagnose()
+      console.log('UNSUPPORTED Chrome address bar remained on the original page')
+    }
+    assert.equal(address.code,0,'Expected an address bar edit without navigation')
   }
-  const address=await attempt(null,{address:true})
-  await delay(250)
-  assert.equal(page.url(),url)
-  if(address.code===0){
-    assert(address.offered)
-    execFileSync(focus,['--verify'],{timeout:5000,env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)}})
-    console.log('PASS Chrome address bar AX edit without navigation')
-  }else{
-    diagnose()
-    console.log('UNSUPPORTED Chrome address bar remained on the original page')
-  }
-  assert.equal(address.code,0,'Expected an address bar edit without navigation')
+  if(permitted.status===0)console.log('::notice::PASS real Chrome Command+V into a nonempty ProseMirror editor, regular input and address bar')
   assert.deepEqual(composers,['prompt-textarea','textbox'],'Expected both empty rich editors to accept one edit')
   assert.deepEqual(writable,["#simple","textarea","div"],"Expected successful edits in the Chrome fixture")
 }finally{

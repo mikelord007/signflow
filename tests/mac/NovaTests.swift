@@ -3,13 +3,21 @@
 import AppKit
 import ApplicationServices
 
+private func novaFailure(_ message: String, line: Int = #line) -> Never {
+    FileHandle.standardOutput.write(Data("::error::Nova fixture at line \(line) — \(message)\n".utf8))
+    exit(1)
+}
+private func requireNova(_ ok: Bool, _ message: String = "check failed", line: Int = #line) {
+    if !ok { novaFailure(message,line:line) }
+}
+
 @main @MainActor final class NovaTests: NSObject {
     var count = 0
     @objc func clicked(_ sender: Any) { count += 1 }
     static func main() throws {
-        precondition(ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted")
+        requireNova(ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted")
         guard AXIsProcessTrusted() else {
-            print("SKIP native Nova. Accessibility permission unavailable.")
+            print("::warning::SKIP native Nova. Accessibility permission unavailable.")
             return
         }
         let app = NSApplication.shared
@@ -52,7 +60,7 @@ import ApplicationServices
         typealias JSON = [String:Any]
         let helper = URL(fileURLWithPath:CommandLine.arguments[1])
         func invoke(_ request: JSON, _ stamp: String? = nil) throws -> JSON? {
-            precondition(window.isKeyWindow && app.isActive)
+            requireNova(window.isKeyWindow && app.isActive)
             let client = Process(), pipe = Pipe(), source = Pipe()
             client.executableURL = helper
             client.arguments = ["--nova",String(getpid())]
@@ -66,41 +74,72 @@ import ApplicationServices
             source.fileHandleForWriting.write(Data((line+"\n").utf8))
             source.fileHandleForWriting.closeFile()
             pump { !client.isRunning }
-            precondition(!client.isRunning)
+            requireNova(!client.isRunning)
             guard client.terminationStatus == 0 else { return nil }
             return try JSONSerialization.jsonObject(with:pipe.fileHandleForReading.readDataToEndOfFile()) as? JSON
         }
+        let pointer = Process(), keepAlive = Pipe()
+        pointer.executableURL = helper
+        pointer.arguments = ["--nova-pointer",String(getpid())]
+        pointer.standardInput = keepAlive
+        try pointer.run()
+        defer { if pointer.isRunning { pointer.terminate() } }
+        settle()
+        requireNova(pointer.isRunning && app.isActive && window.isKeyWindow)
+        keepAlive.fileHandleForWriting.write(Data("ripple\n".utf8))
+        // No screen data leaves the disposable runner. Discard the local
+        // reply directly to /dev/null rather than persisting an image.
+        if CGPreflightScreenCaptureAccess() {
+            let observer = Process(), inputPipe = Pipe()
+            observer.executableURL = helper
+            observer.arguments = ["--nova",String(getpid())]
+            observer.standardInput = inputPipe
+            observer.standardOutput = FileHandle.nullDevice
+            let line = try JSONSerialization.data(withJSONObject:["op":"look"]).base64EncodedString()
+            try observer.run()
+            inputPipe.fileHandleForWriting.write(Data((line+"\n").utf8))
+            inputPipe.fileHandleForWriting.closeFile()
+            pump { !observer.isRunning }
+            requireNova(!observer.isRunning && observer.terminationStatus == 0, "Display observation failed")
+            print("PASS local ScreenCaptureKit observation")
+        } else {
+            print("::warning::SKIP local observation. No Screen Recording permission.")
+        }
+        keepAlive.fileHandleForWriting.closeFile()
+        pump { !pointer.isRunning }
+        requireNova(!pointer.isRunning && pointer.terminationStatus == 0 && app.isActive, "Pointer did not release")
+        print("PASS nonactivating pointer startup and pipe-close cleanup")
         let point = window.convertPoint(toScreen:NSPoint(x:button.frame.midX,y:button.frame.midY))
         let action: JSON = ["kind":"click","x":Int(point.x),"y":Int(CGDisplayBounds(CGMainDisplayID()).height-point.y)]
         guard let prepared = try invoke(action), let stamp = prepared["stamp"] as? String,
-              prepared["control"] as? String == "Help" else { fatalError("Missing native Help button") }
+              prepared["control"] as? String == "Help" else { novaFailure("Missing native Help button") }
         var stale = action
         stale["window"] = "gone"
         let changed = try invoke(stale)
-        precondition(changed?["windowChanged"] as? Bool == true)
+        requireNova(changed?["windowChanged"] as? Bool == true)
         button.title = "Send"
         let denied = try invoke(action,stamp)
-        precondition(denied == nil && fixture.count == 0)
+        requireNova(denied == nil && fixture.count == 0)
         button.title = "Help"
         guard let fresh = try invoke(action)?["stamp"] as? String,
-              try invoke(action,fresh)?["ok"] as? Bool == true else { fatalError("Click refused") }
+              try invoke(action,fresh)?["ok"] as? Bool == true else { novaFailure("Click refused") }
         pump { fixture.count > 0 }
-        precondition(fixture.count == 1)
+        requireNova(fixture.count == 1, "Click count \(fixture.count)")
         window.makeFirstResponder(input)
         settle()
         let type: JSON = ["kind":"type","value":"Hello"]
         let blocked = try invoke(["kind":"key","value":"cmd+q"])
-        precondition(blocked == nil)
-        guard let typing = try invoke(type)?["stamp"] as? String else { fatalError("Typing not available") }
+        requireNova(blocked == nil)
+        guard let typing = try invoke(type)?["stamp"] as? String else { novaFailure("Typing not available") }
         let replacement = try invoke(["kind":"type","value":"Other"],typing)
-        precondition(replacement == nil)
-        guard try invoke(type,typing)?["ok"] as? Bool == true else { fatalError("Typing refused") }
+        requireNova(replacement == nil)
+        guard try invoke(type,typing)?["ok"] as? Bool == true else { novaFailure("Typing refused") }
         pump { input.stringValue == "Hello" }
-        precondition(input.stringValue == "Hello")
+        requireNova(input.stringValue == "Hello", "Typed count \(input.stringValue.utf16.count)")
         window.makeFirstResponder(secret)
         settle()
         let protected = try invoke(type)
-        precondition(protected == nil && secret.stringValue.isEmpty)
+        requireNova(protected == nil && secret.stringValue.isEmpty)
         print("PASS Nova changed window, stale label, one click, key allowlist, exact text binding, Unicode dispatch and protected text refusal")
     }
 }
