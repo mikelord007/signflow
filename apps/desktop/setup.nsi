@@ -21,8 +21,15 @@ VIAddVersionKey /LANG=1033 "ProductVersion" "${SF_VERSION}"
 !endif
 !define MUI_ICON "${STAGE}\resources\app\icon.ico"
 !define MUI_UNICON "${STAGE}\resources\app\icon.ico"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "..\..\dist\windows\wizard.bmp"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_RIGHT
+!define MUI_HEADERIMAGE_BITMAP "..\..\dist\windows\header.bmp"
+!define MUI_TEXTCOLOR "1D203F"
+!define MUI_INSTFILESPAGE_COLORS "1D203F F6F7FC"
 !define MUI_WELCOMEPAGE_TEXT "SignFlow ${SF_VERSION} is an unsigned Windows preview.$\r$\n$\r$\nIt installs for this user. If SignFlow is running, quit it from the notification area before continuing."
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW StyleProgress
 !insertmacro MUI_PAGE_INSTFILES
 ; Run only when the interactive Finish page is accepted with the box checked.
 !define MUI_FINISHPAGE_TEXT "SignFlow is installed. You can also open it from the Start menu."
@@ -30,8 +37,32 @@ VIAddVersionKey /LANG=1033 "ProductVersion" "${SF_VERSION}"
 !define MUI_FINISHPAGE_RUN_TEXT "Open SignFlow now"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.StyleProgress
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
+
+; Keep native high contrast. Otherwise override the themed green bar only.
+!macro StyleProgress PREFIX
+Function ${PREFIX}StyleProgress
+  System::Store S
+  System::Call '*(i 12, i 0, p 0) p.r0'
+  System::Call 'user32::SystemParametersInfoW(i 0x42, i 12, p r0, i 0) i.r1'
+  System::Call '*$0(i, i .r2)'
+  System::Free $0
+  IntOp $2 $2 & 1
+  ${If} $1 <> 0
+  ${AndIf} $2 == 0
+    StrCpy $0 $mui.InstFilesPage.ProgressBar
+    System::Call 'uxtheme::SetWindowTheme(p r0, w "", w "")'
+    ; PBM_SETBARCOLOR and PBM_SETBKCOLOR take COLORREF (BGR).
+    SendMessage $0 0x409 0 0xBD4449
+    SendMessage $0 0x2001 0 0xEADBD8
+  ${EndIf}
+  System::Store L
+FunctionEnd
+!macroend
+!insertmacro StyleProgress ""
+!insertmacro StyleProgress "un."
 
 ; The installer itself is x86, including under emulation. Use the native
 ; machine reported by Windows, never the process architecture or environment.

@@ -1,5 +1,11 @@
 # Mac handoff • Windows desktop refinements
 
+## Windows navigation and purple app icons
+
+- The main Windows window now has two tabs, **Dictation** and **Flow Dive**. Switching tabs keeps the draft and context mounted. The header centers both tabs at desktop widths. This supersedes the three-tab layout below. The separate practice lesson, web form and Mac navigation are unchanged.
+- Windows now uses an iris tile (`#4944bd`), white waves and a peach dot (`#ffad86`) for the window, tray, Start menu, executable, setup and uninstaller. The window loads on paper (`#f6f7fc`). Green still indicates active signing. The NSIS wizard uses a gradient from iris to night (`#242456`), a matching header mark and a purple progress bar outside high contrast.
+- `scripts/icons.mjs` generates the 16–256 px Windows ICO and the two installer bitmaps. Both Windows packaging scripts embed the ICO in the staged Electron executable via `scripts/windows-exe-icon.mjs`. The Mac PNG and ICNS still use the original `icon(size)` palette. For Mac parity, update those assets and the Dock and menu bar icons independently. No Mac build or native Mac changes in this pass.
+
 ## Depth, pointing, the click ripple and the live panel caption on Windows (1 Jan 2027)
 
 Service changes in `apps/signing/nova.mjs` apply to both platforms once deployed:

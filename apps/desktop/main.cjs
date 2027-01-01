@@ -1205,7 +1205,7 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
   configureBar()
   panel = new BrowserWindow({
     title: 'SignFlow', icon, width: 464, height: 780, minWidth: 348, minHeight: 440,
-    show: false, alwaysOnTop: !!mac, backgroundColor: '#fffaf0',
+    show: false, alwaysOnTop: !!mac, backgroundColor: mac ? '#fffaf0' : '#f6f7fc',
     webPreferences: preferences(ses)
   })
   if(!mac)panel.setMenu(null)

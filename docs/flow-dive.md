@@ -28,7 +28,7 @@ The current limits are four queued goals, 16 model responses for screen actions 
 
 ## Try it
 
-In the Windows editor, **Flow Dive** opens beside **Dictation** and **Support form** as a tab. Finish signing or close your preview before switching. Select the previous tab to get back to your draft or form. Opening the tab alone leaves the camera off. The shortcuts below are defaults. Change them in **Settings & privacy → Shortcuts**.
+In the Windows editor, **Flow Dive** is the tab beside **Dictation**. Finish signing or close your preview before switching. Select **Dictation** to return to your draft. Opening the tab alone leaves the camera off. The shortcuts below are defaults. Change them in **Settings & privacy → Shortcuts**.
 
 1. Open SignFlow and finish the tour. Click Nova, the floating butterfly, or use **Ctrl + Alt + Space**. You can also select **Flow Dive → Sign a command** in the editor. The app needs live signing and camera shortcuts enabled.
 2. Wait for **Sign now**, then sign. Pause to finish a command, or click Nova, use ✓ or repeat the shortcut. For a dedicated search, finish explicitly. Escape cancels. A submitted model request can still count toward the allowance.

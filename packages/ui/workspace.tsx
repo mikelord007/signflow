@@ -391,7 +391,7 @@ export function Workspace(){
   }
   const navigation=app&&<div className="tabs"><button aria-pressed={!inlineDive&&!form} onClick={()=>showEditor(false)}><FileText/>Dictation</button>
         {app.diveStart&&<button className="openDive" aria-haspopup={windows?undefined:'dialog'} aria-pressed={windows?dive:undefined} onClick={openDive}><MousePointer2/>Flow Dive</button>}
-        <button aria-pressed={!inlineDive&&form} onClick={()=>showEditor(true)}><ClipboardList/>Support form</button></div>
+        {!windows&&<button aria-pressed={!inlineDive&&form} onClick={()=>showEditor(true)}><ClipboardList/>Support form</button>}</div>
   const editor=form?<FormSession key={String(live)+reset} app={app} live={live&&!pendingRestart}/>:
     <Session key={String(compare)+live+reset} {...{app,compare,shortcut,take}} live={live&&!pendingRestart}/>
   return <div id="workspace" className={'workspace '+(app?'panel '+app.name.toLowerCase():'demo')}>

@@ -61,18 +61,18 @@
 @media(min-width:900px){
   .sfDesktop .panel.windows {--gutter:clamp(22px,2.2vw,44px)}
   .sfDesktop .windows .panelHeader {
-    display:grid;grid-template-columns:1fr minmax(430px,40%) 1fr;align-items:center;
+    display:grid;grid-template-columns:1fr clamp(300px,30vw,420px) 1fr;align-items:center;
     padding-block:0; background:white; border-bottom:1px solid var(--line)
   }
   .sfDesktop .windows .panelHeader .tabs {order:0;border:0}
   .sfDesktop .windows .panelHeader .tabs button {min-height:64px;font-size:.9rem}
   .windows .panelHeader>.row {justify-self:end}
-  .sfDesktop .panel.windows .columns:not(.supportForm) {
+  .sfDesktop .panel.windows .winEditorPage>.columns {
     display:grid;flex:1;grid-template-columns:minmax(0,1fr) clamp(340px,30vw,480px);
   }
   .windows .winTools {border:0;border-left:1px solid var(--line);padding:26px clamp(20px,1.8vw,32px)}
-  .sfDesktop .windows .columns:not(.supportForm)>.editor {padding-block:24px;gap:16px}
-  .windows .columns:not(.supportForm)>.editor>.editbox {
+  .sfDesktop .windows .winEditorPage>.columns>.editor {padding-block:24px;gap:16px}
+  .windows .winEditorPage>.columns>.editor>.editbox {
     flex:1;display:flex;flex-direction:column;gap:8px;padding:20px;
   }
   .windows .editbox>:is(textarea,.preview) {flex:1;resize:none;line-height:1.65}
@@ -89,25 +89,13 @@
   }
   .sfDesktop .windows .editor .capture {padding:20px}
   .sfDesktop .windows .editor .cameraActions button {padding-inline:13px}
-  .sfDesktop .windows .supportForm>.editor {
-    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);
-    align-items:start;align-content:start;column-gap:var(--gutter);
-  }
-  .windows .supportForm>.editor>* {grid-column:1;min-width:0}
-  .windows .supportForm>.editor>.sectionTitle {grid-column:1/-1}
-  .windows .supportForm>.editor>.formAnswers {grid-column:2;grid-row:2/span 7;align-items:start}
-  .windows .supportForm .transcript {background:#eceeff}
-  .windows .supportForm .answer .row {flex-wrap:wrap}
-}
-@media(min-width:1150px){
-  .windows .supportForm .formAnswers {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(min-width:900px) and (max-width:1099px){
   .sfDesktop .windows .editor .localCamera:has(.frame:not([hidden])) {display:block}
   .sfDesktop .windows .editor .localCamera .frame {margin-bottom:12px}
 }
 @media(min-width:900px) and (max-height:680px){
-  .sfDesktop .windows .columns:not(.supportForm)>.editor {padding-block:16px;gap:12px}
+  .sfDesktop .windows .winEditorPage>.columns>.editor {padding-block:16px;gap:12px}
 }
 @media(max-width:374px){
   .windows .winTools .winTabs button {font-size:.75rem;padding-inline:2px}
@@ -171,7 +159,7 @@
   .windows .winSwitch input::before {display:none}
 }
 
-/* Switching to Flow Dive preserves the draft or form without leaving its controls in the tab order. */
+/* Switching to Flow Dive preserves the draft without leaving its controls in the tab order. */
 .windows .winEditorPage:not([hidden]) {display:contents}
 .windows .winDive {
   width:100%;max-width:720px;margin:0 auto;padding:24px var(--gutter);
