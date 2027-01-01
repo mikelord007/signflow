@@ -219,6 +219,30 @@ async function talk(text,chat,signal,request=fetch,pause){
   if(!['reply','task','draw'].includes(result?.kind)||typeof result.reply!=='string')return
   return {kind:result.kind,reply:result.reply.replace(/\s+/g,' ').trim().slice(0,600)}
 }
+// A visual box can drift to the adjacent row even after a successful click.
+// Only adjust a nearby outline for a named control on the same screen.
+// The extra prepare is read-only. Its stamp is never retained or applied.
+async function alignOutline(task,result,frame,signal,run){
+  const a=task.outlineAnchor,p=result.point
+  if(!mac||!a||!p||task.stuck||a.goal!==task.goal||!a.window||a.window!==frame.window||
+     !a.app||!a.roleName||!a.control||a.control.length<3)return
+  const words=s=>' '+s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' '
+  const label=words(a.control)
+  if(label.length<5||!words(task.goal).includes(label))return
+  const {x,y,width,height}=p
+  if(![x,y,width,height].every(Number.isSafeInteger)||width<height||height<8||height>80||
+     a.x<x||a.x>=x+width||Math.abs(a.y-(y+height/2))<=height/2||
+     Math.abs(a.y-(y+height/2))>Math.min(56,height*1.6))return
+  const top=Math.round(a.y-height/2)
+  if(top<frame.top||top+height>frame.top+frame.height)return
+  signal.throwIfAborted()
+  let hit
+  try{hit=await run({op:'prepare',kind:'click',window:a.window,x:a.x,y:a.y},signal)}
+  catch{signal.throwIfAborted();return}
+  signal.throwIfAborted()
+  if(hit?.stamp&&hit.window===a.window&&hit.app===a.app&&hit.control===a.control&&
+     hit.roleName===a.roleName&&hit.x===a.x&&hit.y===a.y)result.point={...p,y:top}
+}
 // The model tends to stop one page short (the category, not the setting)
 // and to forget to mark what it was asked to show. A quick text-only check
 // of its report against the goal sends it back to carry on, at most twice.
@@ -260,12 +284,15 @@ async function review(task,result,signal,run=native,request=fetch){
     const sx=frame.width/frame.w,sy=frame.height/frame.h
     result.point={x:Math.round(frame.left+verdict.x*sx),y:Math.round(frame.top+verdict.y*sy),width:Math.round(verdict.w*sx),height:Math.round(verdict.h*sy)}
   }
+  if(verdict?.complete===true&&verdict.show===true&&verdict.found===true)
+    await alignOutline(task,result,frame,signal,run)
   return false
 }
 function nextGoal(task,result){
   if(!task.after.length||!result.completed)return false
   task.previous={goal:task.goal,outcome:result.done.replace(/\s+/g,' ')}
   task.goal=task.after.shift()
+  task.outlineAnchor=undefined
   task.queue=[]
   task.prior=undefined
   return true
@@ -424,6 +451,7 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
   if(task.pending){
     const {step,target,confirmed}=task.pending
     task.pending=null
+    task.outlineAnchor=undefined
     await show(target,step)
     active()
     let sent=false,settle=0,stamp=target.stamp
@@ -444,6 +472,10 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
       if(!error.desktopNotice)throw error
     }
     if(sent){
+      if(mac&&step.kind==='click'&&target.control&&!launcher.test(target.app||'')){
+        const {window,app,roleName,control,x,y}=target
+        task.outlineAnchor={goal:task.goal,window,app,roleName,control,x,y}
+      }
       task.acted++
       task.stuck=0
       if(step.kind==='key'&&globalKey(step.value)){
@@ -459,7 +491,7 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
       // Wait for the launched window instead of a fixed time: see below.
       else if(step.kind!=='type'&&launcher.test(target.app||'')){
         settle=550
-        task.leaving={window:target.window,until:Date.now()+3200}
+        task.leaving={window:target.window,until:Date.now()+3200,dock:mac&&target.app==='Dock'}
       }
       // Search results arrive a moment after the last letter. A look taken
       // too early shows an empty or half-filled list.
@@ -492,7 +524,19 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
         if(!error.desktopNotice)throw error
         await pause(350,undefined,{signal})
         active()
-        frame=await run({op:'look'},signal)
+        // A Dock launch can change focus before the first window is ready.
+        // Use the remaining launch budget only for observations. Never
+        // repeat the press or reuse an earlier screen after a refusal.
+        for(let retry=0;;retry++){
+          try{frame=await run({op:'look'},signal);break}
+          catch(next){
+            active()
+            const remaining=task.leaving?.until-Date.now()
+            if(!next.desktopNotice||!task.leaving?.dock||retry>=7||!(remaining>300))throw next
+            await pause(300,undefined,{signal})
+            active()
+          }
+        }
       }
       active()
       // After picking something in Start, look again until another window

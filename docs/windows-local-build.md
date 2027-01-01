@@ -4,7 +4,7 @@ Use **Build SignFlow.cmd** on an x64 Windows 10 or 11 computer. The file can liv
 
 1. Extract the ZIP if you downloaded the builder as an archive. Double-click **Build SignFlow.cmd**.
 2. On first use, sign in to GitHub through Git for Windows if prompted. The builder lists missing tools and asks before installing them. If WinGet is unavailable after the checkout, it offers direct downloads. Enter **Y** and press **Enter** to accept. Approve the Windows administrator prompts for the listed tools. Allow several GB for downloads and build files.
-3. When File Explorer opens, look for **SignFlow-0.7.0-Setup.exe**. The version follows the checked-out source. Quit SignFlow and any preview from the tray before running the installer. Building alone leaves your installation unchanged.
+3. When File Explorer opens, look for **SignFlow-0.7.1-Setup.exe**. The version follows the checked-out source. Quit SignFlow and any preview from the tray before running the installer. Building alone leaves your installation unchanged.
 
 Keep the same launcher and open it again after new Windows changes are pushed. Each successful build has a dated folder in `%LOCALAPPDATA%\SignFlow Builds` with the verified installer, checksums, practice HTML and `commit.txt`. The folder name ends with the first ten characters of the Git commit. Earlier builds stay in place. You can remove old dated folders when you no longer need them.
 

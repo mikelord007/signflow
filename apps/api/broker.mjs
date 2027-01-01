@@ -182,7 +182,7 @@ export function server(env,request=fetch){
         }
       }
       if(req.method!=='GET')return reply(405,{error:'method'})
-      const name=['/','/try','/try/','/v0.1.0/try','/v0.2.0/try','/v0.3.0/try','/v0.4.0/try','/v0.5.0/try','/v0.5.1/try','/v0.5.2/try','/v0.5.3/try','/v0.5.4/try','/v0.5.5/try','/v0.5.6/try','/v0.5.7/try','/v0.5.8/try','/v0.5.9/try','/v0.5.10/try','/v0.6.0/try','/v0.6.1/try','/v0.6.2/try','/v0.6.3/try','/v0.7.0/try','/phone','/support','/privacy'].includes(path)?'index.html':path.slice(1)
+      const name=['/','/try','/try/','/v0.1.0/try','/v0.2.0/try','/v0.3.0/try','/v0.4.0/try','/v0.5.0/try','/v0.5.1/try','/v0.5.2/try','/v0.5.3/try','/v0.5.4/try','/v0.5.5/try','/v0.5.6/try','/v0.5.7/try','/v0.5.8/try','/v0.5.9/try','/v0.5.10/try','/v0.6.0/try','/v0.6.1/try','/v0.6.2/try','/v0.6.3/try','/v0.7.0/try','/v0.7.1/try','/phone','/support','/privacy'].includes(path)?'index.html':path.slice(1)
       if(!/^[\w.-]+\.(html|js|css|woff2|png|svg|txt)$/.test(name)||!existsSync('dist/web/'+name))return reply(404,{error:'missing'})
       const type={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.woff2':'font/woff2','.png':'image/png','.svg':'image/svg+xml','.txt':'text/plain'}
       res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.sign-speak.com "+(env.SIGNFLOW_ORIGIN||'')+"; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")

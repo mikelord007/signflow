@@ -201,13 +201,24 @@ private func at(_ point: CGPoint, scene: Scene, own: pid_t) throws -> AXUIElemen
     #endif
     return node
 }
-private func inspect(_ node: AXUIElement, typing: Bool = false) throws -> String {
+// A Dock relayout can animate the same tile by a few pixels during review.
+// Only an AXPress bound to a verified application URL may use containment.
+// Both passes must still hit that application at the exact requested point.
+private func frameBinding(_ box: CGRect, dockPoint: CGPoint?) throws -> String {
+    guard let point = dockPoint else { return String(describing:box) }
+    guard box.contains(point) else { throw Stop.target }
+    return "dock-contains-point"
+}
+
+private func inspect(_ node: AXUIElement, typing: Bool = false, dockPoint: CGPoint? = nil) throws -> String {
     guard try flag(node,"AXEnabled") != false else { throw Stop.target }
     let id = try pid(node)
     _ = try shellName(id)
     let hints = try metadata(node,field:typing,appKit:true)
     var state = [String(id),String(try processStart(id)),try JSONEncoder().encode(hints).base64EncodedString()]
-    if let box = try? bounds(node) { state.append(String(describing:box)) }
+    if let box = try? bounds(node) {
+        state.append(try frameBinding(box,dockPoint:dockPoint))
+    } else if dockPoint != nil { throw Stop.target }
     // Bind associated labels and the document route locally. A different
     // page can reuse the same title, window, AX role and control geometry.
     if let label = try? element(node,"AXTitleUIElement") {
@@ -357,6 +368,18 @@ private func pointerEvents(_ kind: String, _ point: CGPoint, _ to: CGPoint?, _ v
     }
 }
 
+// Only the system Dock's application tiles support this no-hover path.
+// Bind the URL along with the AX metadata, hit point and owner. Do not
+// launch a URL or resolve an application by its display name.
+private func dockBinding(_ kind: String, bundle: String?, role: String, subrole: String?,
+                         title: String?, url: URL?, actions: [String]) throws -> [String]? {
+    guard kind == "click", bundle == "com.apple.dock", role == "AXDockItem",
+          subrole == "AXApplicationDockItem" else { return nil }
+    guard let title = title, !title.isEmpty, actions.contains(kAXPressAction as String),
+          let url = url, url.isFileURL, url.pathExtension.lowercased() == "app" else { throw Stop.target }
+    return ["dock-press",title,url.absoluteString]
+}
+
 private struct Plan {
     let events: [CGEvent]
     let stamp: String
@@ -364,6 +387,7 @@ private struct Plan {
     let pointer: CGPoint?
     private(set) var splice: AXUIElement?
     private(set) var press: AXUIElement?
+    private(set) var dockPress = false
 
     init(_ r: Request, _ scene: Scene, _ own: pid_t) throws {
         let value = r.value ?? ""
@@ -408,7 +432,24 @@ private struct Plan {
             let hit = try at(point,scene:scene,own:own)
             chosen = try control(hit)
             app = try shellName(pid(hit))
-            identity += [String(x),String(y),try inspect(hit)]
+            if kind == "click", app == "Dock", try string(hit,"AXRole") == "AXDockItem" {
+                let e = hit
+                let raw = "AXDockItem"
+                let owner = try pid(e)
+                let bundle = NSRunningApplication(processIdentifier:owner)?.bundleIdentifier
+                let subrole = try string(e,"AXSubrole")
+                if subrole == "AXApplicationDockItem" {
+                    var names: CFArray?
+                    guard AXUIElementCopyActionNames(e,&names) == .success,
+                          let binding = try dockBinding(kind,bundle:bundle,role:raw,subrole:subrole,
+                              title:try string(e,"AXTitle"),url:try attribute(e,"AXURL") as? URL,
+                              actions:names as? [String] ?? []) else { throw Stop.target }
+                    identity += binding
+                    press = e
+                    dockPress = true
+                }
+            }
+            identity += [String(x),String(y),try inspect(hit,dockPoint:dockPress ? point : nil)]
             var to: CGPoint?
             if kind == "drag" {
                 guard let x2 = r.toX, let y2 = r.toY else { throw Stop.target }
@@ -421,7 +462,7 @@ private struct Plan {
         }
         var role = "", name = ""
         if let e = chosen {
-            identity.append(try inspect(e,typing:pointer == nil))
+            identity.append(try inspect(e,typing:pointer == nil,dockPoint:dockPress ? point : nil))
             let raw = try string(e,"AXRole") ?? ""
             // For a native button, invoke the very control that was bound
             // to the stamp. A successful event post alone cannot establish
@@ -467,18 +508,30 @@ private func perform(_ request: Request, _ own: pid_t) throws -> Reply {
     if request.op == "prepare" { return plan.reply }
     guard request.op == "apply", plan.stamp == request.stamp else { throw Stop.target }
     try idle()
+    var press = plan.press
     if let point = plan.pointer {
-        try glide(point)
+        // Hover can change the AX hit before dispatch. For an application
+        // tile re-hit the original point without warping the cursor, then
+        // press only the freshly validated element. Never retry with events.
+        let stationary = plan.dockPress ? try cursor() : nil
+        if !plan.dockPress { try glide(point) }
         let after = try Scene(own)
-        guard try Plan(request,after,own).stamp == plan.stamp else { throw Stop.target }
-        try checkCursor(point)
+        let fresh = try Plan(request,after,own)
+        guard fresh.stamp == plan.stamp else { throw Stop.target }
+        if let origin = stationary {
+            guard fresh.dockPress, let tile = fresh.press else { throw Stop.target }
+            press = tile
+            try checkCursor(origin)
+        } else {
+            try checkCursor(point)
+        }
     }
     try idle()
     guard try foregroundID() == scene.owner else { throw Stop.target }
     #if !AX_TRACE
     guard getppid() == own else { throw Stop.target }
     #endif
-    if let button = plan.press {
+    if let button = press {
         guard AXUIElementPerformAction(button,kAXPressAction as CFString) == .success
         else { return ["uncertain":true] }
     } else if let field = plan.splice, let value = request.value {

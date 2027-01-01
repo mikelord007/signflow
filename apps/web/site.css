@@ -215,7 +215,14 @@
 .downloads h3 {font-size:19px;margin-bottom:6px}
 .downloads section {margin-top:18px;padding-top:18px;border-top:1px solid var(--line)}
 .downloads p {font-size:14px;line-height:1.5;color:var(--muted);margin-bottom:8px}
-.downloads a {display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--iris);font-size:15px;font-weight:620;text-decoration:none}
-.downloads a+a {font-size:12px;color:var(--muted);font-weight:520}
-.downloads a:hover {text-decoration:underline}
+.downloads a,.downloads .chipDownload {display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--iris);font-size:15px;font-weight:620;text-decoration:none}
+.downloads button:not(.icon) {border:0;background:transparent;padding:0;cursor:pointer}
+.downloads a[aria-label^="SHA-256"] {font-size:12px;color:var(--muted);font-weight:520}
+.downloads a:hover,.downloads .chipDownload:hover {text-decoration:underline}
+.macPreview p {font-size:16px;margin:16px 0 22px}
+.macActions {display:flex;flex-wrap:wrap-reverse;justify-content:flex-end;align-items:center;gap:8px 20px}
+.macActions button {min-height:44px;color:var(--muted);font-weight:600}
+.macActions a {background:var(--iris);color:white;border-radius:12px;padding:10px 14px;justify-content:center}
+.macActions svg {width:18px;height:18px;flex-shrink:0}
+@media(max-width:460px){.macActions>* {width:100%}}
 @media(max-width:390px){.downloads {padding:16px}.downloads h2 {font-size:20px}}

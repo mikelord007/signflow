@@ -1,5 +1,5 @@
 import {Download, X} from 'lucide-react'
-import type {RefObject} from 'react'
+import {useRef, useState, type RefObject} from 'react'
 
 declare const WINDOWS_DOWNLOAD:string
 // Resolve at click time so an open tab also follows new releases.
@@ -27,6 +27,8 @@ export function DownloadButton({open}:{open:()=>void}){
 }
 
 export function Downloads({dialog}:{dialog:RefObject<HTMLDialogElement>}){
+  const prompt=useRef<HTMLDialogElement>(null)
+  const [selected,select]=useState(macs[0])
   const win=<section>
     <h3>Windows</h3>
     <p>Unsigned preview for 64-bit Windows.</p>
@@ -36,12 +38,24 @@ export function Downloads({dialog}:{dialog:RefObject<HTMLDialogElement>}){
   const mac=<section>
     <h3>Mac</h3>
     <p>Requires macOS 13 or later. Check your chip under Apple menu → About This Mac. This preview isn’t notarized by Apple.</p>
-    {macs.map(({name,url})=><div key={name}><a href={url}><Download/>{name}</a>
-      <a href={url+'&checksum=1'} aria-label={'SHA-256 for '+name}>SHA-256</a></div>)}
+    {macs.map(mac=><div key={mac.name}>
+      <button className="chipDownload" aria-haspopup="dialog" onClick={()=>{
+        select(mac)
+        prompt.current?.showModal()
+      }}><Download/>{mac.name}</button>
+      <a href={mac.url+'&checksum=1'} aria-label={'SHA-256 for '+mac.name}>SHA-256</a></div>)}
   </section>
-  return <dialog className="downloads" ref={dialog} aria-labelledby="downloadTitle">
+  return <><dialog className="downloads" ref={dialog} aria-labelledby="downloadTitle">
     <header><h2 id="downloadTitle">Download SignFlow</h2>
       <button className="icon" aria-label="Close downloads" onClick={()=>dialog.current?.close()}><X/></button></header>
     {isMac()?<>{mac}{win}</>:<>{win}{mac}</>}
   </dialog>
+  <dialog className="downloads macPreview" ref={prompt} aria-labelledby="macTitle" aria-describedby="macNotice">
+    <h2 id="macTitle">Before you download for Mac</h2>
+    <p id="macNotice">We’ve tested SignFlow for Mac less extensively than the Windows version. You may encounter bugs.</p>
+    <div className="macActions">
+      <button onClick={()=>prompt.current?.close()}>Cancel</button>
+      <a href={selected.url} onClick={()=>prompt.current?.close()}><Download aria-hidden="true"/>Download for {selected.name}</a>
+    </div>
+  </dialog></>
 }

@@ -1,6 +1,6 @@
 # SignFlow
 
-[Install and verify the private 0.7.0 desktop preview](docs/redesign.md) for Windows and macOS. First launch opens the illustrated ASL tour. Returning users open directly to the signing status and draft.
+[Download SignFlow for Windows or Mac](https://signflow-ashen.vercel.app/) or [see the installers and checksums on GitHub](https://github.com/mikelord007/signflow/releases/latest). The Mac preview has had less testing than Windows and may contain bugs. First launch opens the illustrated ASL tour. Returning users open directly to the signing status and draft.
 
 **[Flow Dive](docs/flow-dive.md)** on Windows and macOS lets you sign commands to a floating mascot, locate controls and draw on screen. The owner connects OpenAI for basic commands. On Windows, a personal OpenAI API key also enables screen-guided tasks with optional signed interruptions.
 

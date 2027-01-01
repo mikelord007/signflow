@@ -71,12 +71,13 @@ try{
  const bar=await p.locator('.sampleBar').boundingBox()
  assert(preview.y+preview.height<bar.y)
  assert.equal(await p.locator('.walkthrough video').count(),0)
- for(const platform of ['Win32','MacIntel']){
+ for(const [platform,touch] of [['Win32',10],['MacIntel',0],['MacIntel',5]]){
    const page=await c.newPage()
-   await page.addInitScript(os=>{
+   await page.addInitScript(([os,points])=>{
      Object.defineProperty(navigator,'platform',{value:os})
      Object.defineProperty(navigator,'userAgentData',{value:undefined})
-   },platform)
+     Object.defineProperty(navigator,'maxTouchPoints',{value:points})
+   },[platform,touch])
    await page.goto(url)
    await page.setViewportSize({width:320,height:580})
    const hero=page.locator('.headline .primary')
@@ -84,7 +85,8 @@ try{
    assert(await film.isVisible())
    assert.equal(await film.getAttribute('href'),'https://youtu.be/rTanwYhrasY')
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
-   if(platform==='Win32'){
+   const mac=platform==='MacIntel'&&touch===0
+   if(!mac){
      assert.equal(await hero.textContent(),'Download for Windows')
      assert.match(await hero.getAttribute('href'),/platform=windows$/)
      await page.getByRole('button',{name:'Downloads'}).click()
@@ -94,10 +96,23 @@ try{
    }
    const picker=page.getByRole('dialog',{name:'Download SignFlow'})
    await picker.waitFor()
-   assert.equal(await picker.locator('h3').first().textContent(),platform==='Win32'?'Windows':'Mac')
-   assert.equal(await picker.locator('a[href*="platform="]:not([href*="checksum"])').count(),3)
-   assert.match(await picker.getByText('Apple silicon',{exact:true}).getAttribute('href'),/platform=mac-arm64$/)
-   assert.match(await picker.getByText('Intel',{exact:true}).getAttribute('href'),/platform=mac-x64$/)
+   assert.equal(await picker.locator('h3').first().textContent(),mac?'Mac':'Windows')
+   assert.match(await picker.getByText('Windows x64').getAttribute('href'),/platform=windows$/)
+   for(const [chip,arch] of [['Apple silicon','arm64'],['Intel','x64']]){
+     const choice=picker.getByRole('button',{name:chip})
+     const url='https://signflow-ashen.vercel.app/api/download?platform=mac-'+arch
+     assert.equal(await picker.getByLabel('SHA-256 for '+chip).getAttribute('href'),url+'&checksum=1')
+     await choice.press('Enter')
+     const notice=page.getByRole('dialog',{name:'Before you download for Mac'})
+     await notice.waitFor()
+     assert.match(await notice.innerText(),/less extensively than the Windows version.*bugs/)
+     assert.equal(await notice.getByRole('link',{name:'Download for '+chip}).getAttribute('href'),url)
+     assert(await notice.evaluate(el=>el.scrollWidth<=el.clientWidth))
+     if(arch==='arm64')await notice.getByText('Cancel').click()
+     else await page.keyboard.press('Escape')
+     await notice.waitFor({state:'hidden'})
+     assert(await choice.evaluate(el=>el===document.activeElement))
+   }
    assert(await picker.evaluate(el=>el.scrollWidth<=el.clientWidth))
    await page.keyboard.press('Escape')
    await picker.waitFor({state:'hidden'})
@@ -186,7 +201,7 @@ try{
  await p.locator('.writing').getByText('Please reply by email.',{exact:true}).waitFor()
  await p.locator('.writing').getByText('Delete',{exact:true}).click()
  console.log('Disagreement, missing thought, preference override, support fill and undo passed.')
- for(const path of ['/privacy','/support','/v0.6.3/try','/v0.7.0/try','/']){
+ for(const path of ['/privacy','/support','/v0.6.3/try','/v0.7.0/try','/v0.7.1/try','/']){
    await p.goto(url+path)
    await p.locator('main').waitFor()
    for(const width of [320,390,768,1024,1440]){
