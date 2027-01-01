@@ -5,7 +5,7 @@ import {WavingSigner,WelcomeArt} from '../../packages/ui/tour-art'
 import {Portrait} from './portrait'
 import {DownloadButton} from './downloads'
 
-const videoUrl='https://youtu.be/LcKXrm-02Iw'
+const videoUrl='https://youtu.be/rTanwYhrasY'
 
 function How(){
   return <section className="howBlock" id="how" tabIndex={-1}>

@@ -82,7 +82,7 @@ try{
    const hero=page.locator('.headline .primary')
    const film=page.getByRole('link',{name:'Watch demo'})
    assert(await film.isVisible())
-   assert.equal(await film.getAttribute('href'),'https://youtu.be/LcKXrm-02Iw')
+   assert.equal(await film.getAttribute('href'),'https://youtu.be/rTanwYhrasY')
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
    if(platform==='Win32'){
      assert.equal(await hero.textContent(),'Download for Windows')

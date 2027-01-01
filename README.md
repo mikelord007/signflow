@@ -43,7 +43,7 @@ Choose **Try a translation change** to resolve a simulated disagreement or **Add
 
 ### Publish the website
 
-Vercel builds the repository root with `vercel.json` and serves `dist/web` plus the download and release functions in `api/`. The homepage illustrates the Windows desktop flow. Browser practice at `/try` uses sample translations. Leave `SIGNFLOW_ORIGIN` unset for the landing page. Connected signing requires the separate service described below. [Publishing a GitHub release](docs/installer-releases.md) builds the tagged Windows and Mac installers, attaches each package and checksum, then updates the public downloads automatically. Leave `SIGNFLOW_WINDOWS_DOWNLOAD` unset to follow releases. The hero links directly to the [SignFlow demo](https://youtu.be/LcKXrm-02Iw).
+Vercel builds the repository root with `vercel.json` and serves `dist/web` plus the download and release functions in `api/`. The homepage illustrates the Windows desktop flow. Browser practice at `/try` uses sample translations. Leave `SIGNFLOW_ORIGIN` unset for the landing page. Connected signing requires the separate service described below. [Publishing a GitHub release](docs/installer-releases.md) builds the tagged Windows and Mac installers, attaches each package and checksum, then updates the public downloads automatically. Leave `SIGNFLOW_WINDOWS_DOWNLOAD` unset to follow releases. The hero links directly to the [SignFlow demo](https://youtu.be/rTanwYhrasY).
 
 ### Run checks and package
 
