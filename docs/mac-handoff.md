@@ -1,5 +1,9 @@
 # Mac handoff • Windows desktop refinements
 
+## Mac integration through Windows 95afc10
+
+The historical notes below describe Windows at the time of each change. See [Mac installation, architecture and checks](macos.md) for the current integration. Both platforms now share the two-tab editor, My Signs, manual dictation, persistent Flow Dive sessions, Nova screen planning and approval loop. Mac uses its own Accessibility, ScreenCaptureKit, Vision and input helpers. The private Mac workflow checks Apple silicon and Intel packages with offline fixtures. Live computer control needs the owner’s updated Worker for Mac-specific planning.
+
 ## Windows navigation and purple app icons
 
 - The main Windows window now has two tabs, **Dictation** and **Flow Dive**. Switching tabs keeps the draft and context mounted. The header centers both tabs at desktop widths. This supersedes the three-tab layout below. The separate practice lesson, web form and Mac navigation are unchanged.

@@ -38,6 +38,12 @@ With context off, focus the desired editor at Finish. A manual Finish accepts th
 
 Quick insertion and draft recovery send one Command+V to an eligible field. The Mac checks the receiving app, window and text field, so protected and unidentified fields can require Copy even where Windows dispatches Ctrl+V. SignFlow briefly stages text on the local pasteboard, then attempts restoration unless a new copy intervened. Clipboard managers may see the temporary text. Some formats cannot be preserved. Successful dispatch cannot prove the receiving editor accepted a paste. Check the result before retrying.
 
+### My Signs
+
+Open the hand button in the editor header. Add the phrase, record the sign twice, then use **Test it now** to check the match without inserting anything. Enrollment and testing use the camera locally. The bundled tracker works offline and stores hand positions and text in your SignFlow profile. It does not save video.
+
+As on Windows, saved signs work in shortcut dictation and Flow Dive. The main editor manages the library. Live signing still sends camera video to Sign-Speak. In dictation, a conflicting sign is offered for review with Undo. In Flow Dive, a saved sign can become the request if recognition returns no words. See [My Signs](my-signs.md) for controls and limits.
+
 ### Live Flow Dive
 
 Click Nova or use the shortcut. With **Keep signing while Nova works** enabled, pause after a request to finish it automatically. The panel stays open for follow-ups. Sign another request, redirect work or stop it. Press Escape to stop immediately. A submitted action cannot be recalled. The typed prompt works without a webcam.
@@ -70,4 +76,4 @@ Electron shares the same renderer, IPC, shortcut lifecycle, camera, recognition,
 
 Nova translates model coordinates into macOS display points, including display offsets. The helper binds a proposed input to its target and checks again before acting. It can use AXPress for a button, AXSelectedText for native text, or guarded paste for Chromium. Display changes, unsupported keys, protected controls and user pointer movement can interrupt work. The service keeps the model and credentials server-side. Local activity diagnostics omit screenshots, user goals and typed content.
 
-GitHub Actions checks native binaries and signatures before and after extraction, launches the unmodified app on a temporary profile, and exercises a separate re-signed copy with a fake camera and local WebRTC peer. No real webcam or paid API is used. The Cocoa, Vision and Chrome fixtures run separately. Read runner logs for permission skips or unsupported browser fields. The renderer comparison uses one Chromium engine with each platform bridge. A matching image does not measure OS window decorations, actual display scaling, camera quality or physical-key delivery.
+GitHub Actions checks native binaries and signatures before and after extraction, launches the unmodified app on a temporary profile, and exercises a separate re-signed copy with a fake camera and local WebRTC peer. No real webcam or paid API is used. The packaged My Signs test loads the local model, checks three hand tracker responses on synthetic frames and verifies cleanup after cancel. The Cocoa, Vision and Chrome fixtures run separately. Read runner logs for permission skips or unsupported browser fields. The renderer comparison uses one Chromium engine with each platform bridge. A matching image does not measure OS window decorations, actual display scaling, camera quality or physical-key delivery.
