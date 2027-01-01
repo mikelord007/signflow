@@ -21,6 +21,13 @@ function Signer(){
   </>
 }
 
+function Sleeve(){
+  return <>
+    <path fill="#91f0cc" d="M217 155L230 112L259 105L276 158Q281 177 263 186H227Z"/>
+    <path d="M217 155L230 112L259 105" stroke="#218773" strokeWidth="2.6" strokeLinecap="round"/>
+  </>
+}
+
 function Hello(){
   return <>
     <Signer/>
@@ -29,8 +36,7 @@ function Hello(){
         <path fill="#ffb789" d="M239 122L231 106Q221 103 215 91L206 76C202 69 209 66 214 71L224 81L215 54C213 47 221 45 224 51L234 72L230 43C229 36 238 34 240 42L245 69L245 46C245 38 254 39 254 46L255 72L261 58C264 51 271 55 269 61L262 91Q260 99 253 104L259 116Z"/>
         <path d="M223 81Q239 78 239 93" stroke="#cb6247" strokeWidth="2" strokeLinecap="round"/>
       </g>
-      <path fill="#91f0cc" d="M217 155L230 112L259 105L276 158Q281 177 263 186H227Z"/>
-      <path d="M217 155L230 112L259 105" stroke="#218773" strokeWidth="2.6" strokeLinecap="round"/>
+      <Sleeve/>
     </g>
     <path className="waveLines" d="M267 34q12 2 15 13m-10 -25q18 3 23 21" stroke="#ffad86" strokeWidth="4" strokeLinecap="round"/>
     <path d="M90 54V33h21M91 134v20h20" stroke="#fff" strokeWidth="3" strokeLinecap="round"/>
@@ -81,19 +87,54 @@ function Request(){
   </>
 }
 
-export function WelcomeArt({scene}:{scene?:'hello'|'nova'}){
+// A personal gesture for a chosen phrase. The two checks follow the two takes.
+function PersonalSign(){
+  return <>
+    <g transform="translate(-50 15) scale(.92)">
+      <Signer/>
+      <g className="personalArm">
+        <g className="personalHand">
+          <path fill="#ffb789" d="M234 118l-5-15q-10-5-11-17l-1-10q0-6 7-6l-10-23c-3-8 6-11 10-4l14 25 6-31c2-8 12-6 11 2l-4 33q7-4 10 3 8-1 7 9l-2 9q-1 7-11 13l2 8z"/>
+          <path d="M224 70q8-1 18 7t-2 10l-10-4m7 4q6 3 5 10m9-24-4 10q-1 7 8 5l5-12m-5 12q4 5 9 0"
+            stroke="#cc6747" strokeWidth="2" strokeLinecap="round"/>
+        </g>
+        <Sleeve/>
+      </g>
+    </g>
+    <g transform="translate(226 36)">
+      <rect width="171" height="114" rx="16" fill="white"/>
+      <text x="85.5" y="32" textAnchor="middle" fill="#242456" fontSize="20" fontWeight="700">See you soon!</text>
+      <path d="M51 64h69" stroke="#d9dcf2" strokeWidth="4"/>
+      <path className="takeLine" d="M51 64h69" stroke="#4944bd" strokeWidth="4"/>
+      {[51,120].map((x,i)=><g key={i} transform={'translate('+x+' 64)'}>
+        <circle r="16" fill="#e9eaff"/>
+        <text textAnchor="middle" y="5" fontSize="15" fontWeight="650" fill="#4944bd">{i+1}</text>
+        <g className={i?'takeTwo':'takeOne'}>
+          <circle r="16" fill="#94f2cb"/>
+          <path d="M-7 0l5 5L7-5" stroke="#242456" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
+        </g>
+      </g>)}
+      <g textAnchor="middle" fontSize="14" fontWeight="650" fill="#4944bd">
+        <text x="85.5" y="101" className="takePrompt" opacity="0">Sign twice</text>
+        <text x="85.5" y="101" className="takeSaved">Sign saved</text>
+      </g>
+    </g>
+  </>
+}
+
+export function WelcomeArt({scene}:{scene?:'hello'|'nova'|'signs'}){
   const [paused,pause]=useState(false)
   const art=(
     <svg className="sfHello" viewBox="0 0 420 186" fill="none" aria-hidden="true">
       <rect width="420" height="186" rx="21" fill="#242456"/>
       <path d="M0 138Q56 159 132 79T301 87T420 87M0 147Q56 168 132 88T301 96T420 96M0 156Q56 177 132 97T301 105T420 105" stroke="#55549a" strokeWidth="2"/>
-      {scene==='nova'?<Request/>:<Hello/>}
+      {scene==='signs'?<PersonalSign/>:scene==='nova'?<Request/>:<Hello/>}
     </svg>
   )
   if(!scene)return art
   const action=paused?'Play animation':'Pause animation'
   return <div className="tourFilm" data-paused={paused}>
-    <div role="img" aria-label={scene==='nova'?'A signer asks Nova to open Calculator. Nova flies to the icon and opens the app.':'A signer waves and “Hello!” appears as text.'}>{art}</div>
+    <div role="img" aria-label={scene==='signs'?'A signer repeats a personal gesture twice to save the phrase “See you soon!”':scene==='nova'?'A signer asks Nova to open Calculator. Nova flies to the icon and opens the app.':'A signer waves and “Hello!” appears as text.'}>{art}</div>
     <button type="button" className="icon filmControl" onClick={()=>pause(!paused)} aria-label={action} title={action}>
       {paused?<Play/>:<Pause/>}
     </button>
