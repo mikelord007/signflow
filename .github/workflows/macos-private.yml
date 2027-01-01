@@ -146,3 +146,5 @@ jobs:
       - run: npm run typecheck && npm test && npm run build
       - run: npx playwright install --with-deps chromium
       - run: node tests/mac-ui.mjs && node tests/quick-bar.mjs && node tests/mascot-ui.mjs && node tests/ink-ui.mjs
+      - name: Check My Signs enrollment, live integration and offline hand tracking
+        run: node tests/my-signs-ui.mjs && node tests/my-signs-ui.mjs --mac && node tests/my-signs-tracker.mjs

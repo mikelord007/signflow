@@ -116,6 +116,67 @@ function installPeer(){
   return window.quickBar?.name==='macOS'&&window.quickBar.localLive&&!window.require&&!window.platform
 }
 
+// Observe the packaged tracker without replacing its worker, WebAssembly,
+// hand model or camera capture. The launch flag supplies synthetic video.
+function observeEnrollment(){
+  const probe=window.enrollment={tracks:[],workers:0,closed:0,frames:0,failed:false}
+  const devices=navigator.mediaDevices,open=devices.getUserMedia.bind(devices)
+  devices.getUserMedia=async options=>{
+    if(options.audio!==false||!options.video)throw Error('Expected video only')
+    const stream=await open(options)
+    probe.tracks.push(...stream.getTracks())
+    return stream
+  }
+  const original=window.Worker
+  window.Worker=class extends original{
+    constructor(url,...args){
+      super(url,...args)
+      if(new URL(url,location.href).href!=='app://signflow/hands.js')return
+      probe.workers++
+      this.addEventListener('message',({data})=>{
+        if(data.failed||!Array.isArray(data.hands)||!Number.isFinite(data.t))probe.failed=true
+        else probe.frames++
+      })
+      this.addEventListener('error',()=>{probe.failed=true})
+    }
+    terminate(){probe.closed++;super.terminate()}
+  }
+  probe.restore=()=>{window.Worker=original;devices.getUserMedia=open}
+  document.querySelector('button[aria-label="My Signs"]').click()
+}
+
+async function exerciseMySigns(){
+  stage='open My Signs'
+  await editor('('+observeEnrollment+')()')
+  await until('My Signs empty state',()=>editor("!!document.querySelector('.mySigns[open] .signEmpty button:enabled')"))
+  await editor("document.querySelector('.mySigns .signEmpty button').click()")
+  await until('My Signs meaning',()=>editor("!!document.querySelector('#signMeaning')"))
+  assert(await editor('!enrollment.workers&&!enrollment.tracks.length'))
+  await editor(`(()=>{
+    const box=document.querySelector('#signMeaning')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(box,'Sample phrase')
+    box.dispatchEvent(new Event('input',{bubbles:true}))
+  })()`)
+  await editor("document.querySelector('.mySigns .signForm .primary').click()")
+  await until('My Signs offline worker frames',async()=>{
+    const state=await editor("document.querySelector('.signCamera')?.dataset.stage")
+    if(state==='error')throw Error(await editor("document.querySelector('.signCamera .signStatus').textContent"))
+    return state==='waiting'&&editor("enrollment.frames>=3&&document.querySelector('.signCamera video').videoWidth>0")
+  })
+  assert(await editor(`enrollment.workers===1&&!enrollment.failed&&enrollment.tracks.length===1&&
+    enrollment.tracks[0].kind==='video'&&enrollment.tracks[0].readyState==='live'`))
+  await capture(panel,'my-signs')
+  await editor("document.querySelector('.mySigns .signCamera button').click()")
+  await until('My Signs cancel stops worker and camera',()=>editor(`!!document.querySelector('.mySigns .signEmpty')&&
+    !document.querySelector('.signCamera')&&enrollment.closed===1&&enrollment.tracks[0].readyState==='ended'`))
+  assert.deepEqual(await editor("platform.mySigns({op:'list'}).then(result=>result.signs)"),[])
+  await editor(`enrollment.restore();document.querySelector('button[aria-label="Close My Signs"]').click()`)
+  await until('My Signs close',()=>editor("!document.querySelector('.mySigns')"))
+  assert.deepEqual(requests,[])
+  assert.equal(external,0)
+  console.log('PASS My Signs opened the packaged offline MediaPipe worker, processed synthetic frames, canceled without saving and stopped the camera')
+}
+
 // Capture handlers only for shortcuts the OS really accepted.
 const registered=new Map()
 const register=globalShortcut.register.bind(globalShortcut)
@@ -176,6 +237,7 @@ app.whenReady().then(async()=>{
   await until('settings button',()=>editor('!!document.querySelector("button[aria-label=\'Settings & privacy\']")'))
   await until('desktop status',()=>editor("!!document.querySelector('.sfDesktop .sfStatus')"))
   await capture(panel,'editor')
+  await exerciseMySigns()
   panelSession.flushStorageData()
   await editor('document.querySelector("button[aria-label=\'Settings & privacy\']").click()')
   await until('settings',()=>editor("document.querySelector('.settingsSheet[open] .macAccess')?.innerText.includes('Screen Recording')"))
@@ -315,6 +377,6 @@ app.whenReady().then(async()=>{
   await until('Nova shutdown',()=>live.isDestroyed()&&mascot.isVisible())
   assert.deepEqual(requests,[...expected,'/desktop/dive','/desktop/session','/desktop/status','/desktop/nova','/desktop/nova','/desktop/session/release'])
   assert.equal(external,0)
-  finish(0,'Packaged Mac editor, permissions, shortcuts, mascot, synthetic WebRTC signing, recovery and typed Flow Dive review.')
+  finish(0,'Packaged Mac editor, offline My Signs, permissions, shortcuts, mascot, synthetic WebRTC signing, recovery and typed Flow Dive review.')
 }).catch(error=>finish(1,error.message))
 require('./main.cjs').start()

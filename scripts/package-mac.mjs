@@ -11,10 +11,11 @@ import {signingOrigin} from './desktop-origin.mjs'
 import {desktopIcon} from './icons.mjs'
 
 const identifier='org.signflow.desktop'
-const renderer=['index.html','app.js','framing.js','style.css','inter.woff2','licenses.txt','icon.ico']
+const renderer=['index.html','app.js','framing.js','style.css','inter.woff2','licenses.txt','icon.ico',
+  'hands.js','vision_wasm_internal.js','vision_wasm_internal.wasm','hand_landmarker.task']
 const desktop=['package.json','start.cjs','main.cjs','preload.cjs','mac.cjs','guard.cjs',
   'shortcuts.cjs','mascot.cjs','local-proxy.cjs','service-client.cjs','screen-context.cjs',
-  'context-resolver.cjs','context-protocol.mjs','context-source.cjs','dive.cjs','ink.cjs','nova.cjs']
+  'context-resolver.cjs','context-protocol.mjs','context-source.cjs','dive.cjs','ink.cjs','nova.cjs','my-signs.cjs']
 const forbidden=/s8k_(?:sk|ak)_|sk-proj-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY|Bearer\s+[a-zA-Z0-9_.-]{16,}|X-Amz-Signature=|OPENAI_(?:FLOW_DIVE|API)_KEY|SIGN_SPEAK_API_KEY|SIGNFLOW_(?:JUDGE|ACCESS)_CODE|SyntheticCamera|packaged-camera\.invalid|window\.fixture|use-fake-device-for-media-stream|--signflow-(?:mock|test|fake)|desktop-(?:live-)?smoke|SIGNFLOW_COMET_TEST/i
 
 function checkedBytes(path){

@@ -7,6 +7,7 @@ import {sharedOrigin} from '../apps/desktop/local-proxy.cjs'
 
 const appFiles = [
   'index.html','icon.ico','app.js','framing.js','style.css','inter.woff2','licenses.txt',
+  'hands.js','vision_wasm_internal.js','vision_wasm_internal.wasm','hand_landmarker.task','my-signs.cjs',
   'guard.cjs','context-source.cjs','screen-context.cjs','context-resolver.cjs','context-protocol.mjs','dive.cjs','nova.cjs','mascot.cjs','ink.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','main.cjs','preload.cjs','start.cjs',
   'package.json','signing-origin.txt','SignFlowTarget.exe','SignFlowSource.exe','SignFlowCaps.exe','SignFlowLocate.exe','LegacyConfig.exe'
 ]

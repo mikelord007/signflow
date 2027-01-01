@@ -55,6 +55,10 @@ try{
     const bindings={...defaults}
     const live=location.hash!=='#practice'
     window.platform={name,version:'fixture',localLive:live,liveSetup:async()=>live?'shared':'practice',
+      mySigns:async request=>{
+        if(request.op!=='list')calls.push('unexpected change to personal signs')
+        return {enabled:true,locked:false,skipped:0,signs:[]}
+      },
       macPermissions:async action=>{
         if(window.fail)throw Error('private fixture error')
         if(action)calls.push(action)
@@ -207,6 +211,18 @@ try{
   const context=page.getByRole('textbox',{name:'Context',exact:true})
   const draft=page.getByLabel('Your draft',{exact:true})
   await draft.fill('Keep me while exploring Flow Dive.')
+  await click('My Signs')
+  await button('Add a sign').waitFor()
+  await dialog.getByText('How My Signs works').click()
+  await desktopOnly()
+  await fit()
+  await click('Add a sign')
+  await dialog.getByLabel('Text to type').fill('Avery')
+  await page.keyboard.press('Escape')
+  await button('Add a sign').waitFor()
+  await click('Close My Signs')
+  assert.equal(await draft.inputValue(),'Keep me while exploring Flow Dive.')
+  assert.deepEqual(await calls(),[['camera',false,'fixture']],'opening My Signs must not start a camera or change the library')
   await context.fill('Avery')
   for(const name of ['References','Spelling','Context'])await page.getByRole('tab',{name,exact:true}).click()
   assert.equal(await context.inputValue(),'Avery')
@@ -253,6 +269,10 @@ try{
     ['references','',900,750,'.openDive',()=>page.getByRole('tab',{name:'References'}).click()],
     ['spelling','',900,750,'.openDive',()=>page.getByRole('tab',{name:'Spelling'}).click()],
     ['welcome','',900,750,'.openDive',()=>click('Quick tour')],
+    ['my-signs','',760,720,'.openDive',async()=>{
+      await click('My Signs')
+      await button('Add a sign').waitFor()
+    }],
     ...['Flow Dive','Display & sound'].map(label=>['settings-'+label.split(' ')[0],'',760,720,'.openDive',async()=>{
       await click('Settings & privacy')
       await tab(label).click()

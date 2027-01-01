@@ -18,6 +18,7 @@ import {ReviewPanel,useReview} from './review'
 import {AvatarReader} from './avatar'
 import {WritingTools} from './writing'
 import {FlowDive} from './flow-dive'
+import {MySigns} from './my-signs'
 import {SupportForm} from './form'
 import {type Platform,type ActionKeys} from './platform'
 import {MacAccess} from './mac-permissions'
@@ -287,6 +288,7 @@ export function Workspace(){
   const [tour,open]=useState(firstVisit)
   const [dive,setDive]=useState(false)
   const [settings,setSettings]=useState(false)
+  const [mySigns,setMySigns]=useState(false)
   const [pendingRestart,setPendingRestart]=useState('')
   const [shortcut,update]=useState('')
   const [warning,warn]=useState('')
@@ -320,9 +322,21 @@ export function Workspace(){
       </div>
   const editor=form?<FormSession key={String(live)+reset} app={app} live={live&&!pendingRestart}/>:
     <Session key={String(compare)+live+reset} {...{app,compare,shortcut,take}} live={live&&!pendingRestart}/>
+  function openMySigns(){
+    if(document.querySelector('.capture[data-active=true], .phoneWriter.isActive')){
+      warn('Close the preview or finish your take before opening My Signs.')
+      return
+    }
+    warn('');setMySigns(true)
+  }
   return <div id="workspace" className={'workspace '+(app?'panel desktopWorkspace '+app.name.toLowerCase():'demo')}>
-    {app?<><header className="panelHeader"><Brand/>{navigation}<span className="row">{tourButton}<IconButton label="Settings & privacy" onClick={()=>setSettings(true)}><SettingsIcon/></IconButton></span></header>
+    {app?<><header className="panelHeader"><Brand/>{navigation}<span className="row">
+        {tourButton}
+        {app.mySigns&&<IconButton label="My Signs" onClick={openMySigns}><Hand/></IconButton>}
+        <IconButton label="Settings & privacy" onClick={()=>setSettings(true)}><SettingsIcon/></IconButton>
+      </span></header>
       {dive&&<FlowDive app={app} settingsOpen={settings} pending={pendingRestart}/>}
+      {mySigns&&<MySigns app={app} close={()=>setMySigns(false)}/>}
       {settings&&<Settings app={app} current={shortcut} update={update} close={()=>setSettings(false)} pending={pendingRestart} saved={setPendingRestart}/>}
       {app.liveSetup&&!tour&&(!enabled||pendingRestart)&&<div className="setupPrompt">
         <span>{pendingRestart?'Restart needed':'Live signing is off'}</span>

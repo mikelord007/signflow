@@ -34,6 +34,7 @@ if(process.argv.includes('--signflow-ink')){
     diveRun: id => invoke('bar-dive-run',id),
     ready: () => invoke('bar-ready'),
     source:()=>invoke('bar-source'),
+    mySigns:()=>invoke('bar-my-signs'),
     pin:value=>invoke('bar-pin',value),
     resolve:input=>invoke('bar-resolve',input),
     cancelResolution:()=>invoke('bar-cancel-resolution'),
@@ -56,6 +57,7 @@ if(process.argv.includes('--signflow-ink')){
   })
 } else contextBridge.exposeInMainWorld('platform', {
   context:value=>invoke('context',value),
+  mySigns:request=>invoke('my-signs',request),
   pin:value=>invoke('pin',value),
   resolve:input=>invoke('resolve',input),
   cancelResolution:()=>invoke('cancel-resolution'),
