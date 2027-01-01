@@ -50,7 +50,7 @@ function sources(){
   }
   window.feed=frames=>{
     const target=hooks
-    for(const frame of frames){clock+=50;target?.frame({t:clock,hands:frame},4/3)}
+    for(const frame of frames){clock+=50;target?.frame({t:clock,hands:frame},window.wideCamera?16/9:4/3)}
     return !!target
   }
   window.failTracking=()=>hooks?.failed()
@@ -58,19 +58,19 @@ function sources(){
     window.tracking.cameras++
     if(window.denyCamera)throw new DOMException('denied','NotAllowedError')
     const canvas=document.createElement('canvas')
-    canvas.width=160;canvas.height=120
-    canvas.getContext('2d').fillRect(0,0,160,120)
+    canvas.width=160;canvas.height=window.wideCamera?90:120
+    canvas.getContext('2d').fillRect(0,0,canvas.width,canvas.height)
     const stream=canvas.captureStream(5)
     window.cameraTrack=stream.getVideoTracks()[0]
     return stream
   }}})
 }
-function barBridge({dive,handsFree,live,label='Notes field'}){
+function barBridge({name,dive,handsFree,live,label='Notes field'}){
   const calls=window.calls={insert:[],plans:[],stops:0,starts:0,close:0,follow:[]}
   window.fetch=async url=>String(url)==='app://signflow/api/local/status'?
     Response.json({remaining:5,expires:Date.now()+100000}):Promise.reject(Error('offline'))
   window.quickBar={
-    localLive:true,sounds:async()=>false,
+    name,localLive:true,sounds:async()=>false,
     ready:async()=>({label,autoStart:true,dismissSeconds:0,preview:'always',autoFrame:false,dive,handsFree,followUps:live,live}),
     mySigns:()=>window.savedSigns(),
     resize:async()=>{},preview:async()=>true,dismiss:async()=>true,retake:async()=>true,
@@ -105,6 +105,7 @@ const gesture=(sign,seed,end=true)=>[...hands(rest(500,{seed})),...hands(perform
 const unrelated=seed=>[...hands(rest(500)),...hands(perform(wander(700+seed),{seed})),...hands(rest(1600))]
 const empty='No translation received. Keep your hands and face in view and try again.'
 
+const desktop=process.argv.includes('--mac')||process.platform==='darwin'?'macOS':'Windows'
 const chrome='C:/Program Files/Google/Chrome/Application/chrome.exe'
 const executablePath=process.env.CHROME_PATH||[chrome,chromium.executablePath()].find(path=>existsSync(path))
 const script=await bundle()
@@ -129,12 +130,12 @@ async function open(setup,options){
   await page.exposeFunction('signsRequest',request=>saved.request(request))
   await page.exposeFunction('savedSigns',()=>saved.active())
   await page.addInitScript(sources)
-  if(setup)await page.addInitScript(setup,options)
-  else await page.addInitScript(()=>{
+  if(setup)await page.addInitScript(setup,{...options,name:desktop})
+  else await page.addInitScript(name=>{
     window.capturing=[]
     localStorage.setItem('signflow:tour:1','done')
-    window.platform={name:'Windows',diveStart:async()=>true,mySigns:request=>window.signsRequest(request),setCapturing:active=>window.capturing.push(active)}
-  })
+    window.platform={name,diveStart:async()=>true,mySigns:request=>window.signsRequest(request),setCapturing:active=>window.capturing.push(active)}
+  },desktop)
   await page.goto('https://signflow.invalid/')
   if(!setup)await page.getByRole('button',{name:'My Signs',exact:true}).click()
   return page
@@ -164,6 +165,16 @@ try{
   let page=await open()
   await page.getByRole('heading',{name:'Make SignFlow understand you.'}).waitFor()
   await page.getByText('Add your own signs for names, phrases, and words you use every day.').waitFor()
+  assert.equal(await page.getByRole('button',{name:'My Signs',exact:true}).getAttribute('aria-pressed'),'true')
+  assert(await page.locator('.mySignsPage[open]').evaluate(el=>!el.matches(':modal')))
+  await page.getByRole('button',{name:'How it works'}).click()
+  const help=page.getByRole('dialog',{name:'How My Signs works'})
+  await help.waitFor()
+  assert.match(await help.innerText(),/works offline/)
+  assert.match(await help.innerText(),/No video is saved/)
+  if(desktop==='macOS')assert.doesNotMatch(await help.innerText(),/Windows/i)
+  await page.keyboard.press('Escape')
+  await help.waitFor({state:'hidden'})
   assert.equal(await page.evaluate(()=>window.tracking.cameras),0,'camera opened before any action')
   await page.getByRole('button',{name:'Add a sign'}).click()
   assert.ok(await page.getByLabel('Text to type').evaluate(el=>document.activeElement===el))
@@ -289,6 +300,11 @@ try{
   await page.evaluate(()=>{window.denyCamera=true})
   await page.getByRole('button',{name:'Test my signs'}).click()
   await page.getByText('SignFlow couldn’t use your camera.').waitFor()
+  const error=await page.locator('.signCamera .signCue[role=alert]').innerText()
+  if(desktop==='macOS'){
+    assert.match(error,/System Settings → Privacy & Security → Camera/)
+    assert.doesNotMatch(error,/Windows/i)
+  }else assert.match(error,/Windows privacy settings/)
   await photo(page,'camera-error')
   await page.evaluate(()=>{window.denyCamera=false})
   await page.getByRole('button',{name:'Retry camera'}).click()
@@ -304,20 +320,39 @@ try{
   await page.getByRole('alert').filter({hasText:'The camera stopped.'}).waitFor()
   await page.getByRole('button',{name:'Done testing'}).click()
   await page.getByRole('button',{name:'Add a sign'}).click()
+  await page.evaluate(()=>{window.wideCamera=true})
   await page.getByLabel('Text to type').fill('W'.repeat(200))
   await page.keyboard.press('Enter')
   await page.getByText('Loading hand tracking…').waitFor()
   await feed(page,hands(rest(300)))
   await checkCamera(page,'long-text')
+  await page.waitForFunction(()=>document.querySelector('.signView video')?.videoWidth===160)
+  const aligned=await page.locator('.signView').evaluate(view=>{
+    const video=view.querySelector('video'),trace=view.querySelector('canvas')
+    const a=video.getBoundingClientRect(),b=trace.getBoundingClientRect()
+    return video.videoHeight===90&&Math.abs(trace.width/trace.height-16/9)<.01&&
+      [video,trace].every(el=>getComputedStyle(el).objectFit==='contain')&&
+      ['x','y','width','height'].every(key=>Math.abs(a[key]-b[key])<1)
+  })
+  assert(aligned,'wide camera trace should align with the full preview')
   await page.getByRole('button',{name:'Cancel'}).click()
   await page.getByRole('heading',{name:'Saved signs · 1'}).waitFor()
   assert.equal(await page.evaluate(()=>window.cameraTrack.readyState),'ended')
+  const liveSigns='Use my signs during live signing'
+  const toggle=page.getByRole('checkbox',{name:liveSigns})
+  assert(await toggle.isChecked())
+  await toggle.click()
+  await page.locator('.signTools input:enabled:not(:checked)').waitFor()
   await page.context().close()
 
   // ── Restart: a new storage instance and a new window, still offline ──
   saved=store.createSigns(dir)
   page=await open()
   await page.getByRole('heading',{name:'Saved signs · 1'}).waitFor()
+  const enabled=page.getByRole('checkbox',{name:liveSigns})
+  assert.equal(await enabled.isChecked(),false,'My Signs must retain its preference across restart')
+  await enabled.click()
+  await page.locator('.signTools input:enabled:checked').waitFor()
   await page.getByRole('group',{name:'Actions for Manuj K'}).getByRole('button',{name:'Test',exact:true}).click()
   await feed(page,hands(rest(300)))
   await feed(page,gesture(signs.circle,12))
@@ -551,7 +586,7 @@ try{
   await page.context().close()
 
   assert.deepEqual(unexpected,[],'unexpected network or page errors')
-  console.log('My Signs made no network request in any mode.')
+  console.log(desktop+' bridge · My Signs made no network request in any mode.')
 }finally{
   await browser.close()
   rmSync(dir,{recursive:true,force:true})

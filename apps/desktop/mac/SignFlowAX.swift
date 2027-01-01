@@ -1,5 +1,5 @@
 // One invocation for one destination or one explicitly requested source.
-// The destination never leaves this process. No synthetic events or clipboard access.
+// Context edits use AX only. --paste allows a single process-targeted Command+V.
 import AppKit
 import ApplicationServices
 import CryptoKit
@@ -282,7 +282,7 @@ private struct Binding: Equatable {
         a.path.count == b.path.count && zip(a.path, b.path).allSatisfy { CFEqual($0.0, $0.1) }
     }
 
-    init(_ window: Window, selectionOnly: Bool = false, expectedPage: AXUIElement? = nil) throws {
+    init(_ window: Window, selectionOnly: Bool = false, expectedPage: AXUIElement? = nil, quick: Bool = false) throws {
         let field = try window.focused()
         try checkVisible(field)
         guard let role = try string(field, "AXRole") else { throw refuse() }
@@ -331,10 +331,17 @@ private struct Binding: Equatable {
             let addressLabels = ["address and search bar", "address bar", "search or enter web address",
                                  "smart search field", "location bar", "omnibox"]
             guard hints.contains(where: { addressLabels.contains($0) }) else { throw refuse() }
-            guard let current = try documentRoot(window, matching: expectedPage) else { throw refuse() }
-            page = current
-            path.append(current)
-            info.append(try route(current))
+            // The omnibox belongs to the browser window. Suggestions can
+            // add a second web area. Quick paste targets the focused toolbar
+            // field itself, while reviewed AX edits still bind the page.
+            if quick {
+                page = nil
+            } else {
+                guard let current = try documentRoot(window, matching: expectedPage) else { throw refuse() }
+                page = current
+                path.append(current)
+                info.append(try route(current))
+            }
         } else {
             page = nil
         }
@@ -493,12 +500,124 @@ private func input(_ binding: Binding, own: pid_t) throws -> String {
     throw refuse()
 }
 
-func runTarget(_ own: pid_t, required: pid_t? = nil) throws {
-    let saved = try capture(own, required: required)
-    let binding = saved.identity
-    let attributeName = try setter(saved)
+// The temporary pasteboard contents carry a private nonce in addition to the
+// post-write count. A user copy during the write or wait must take precedence.
+enum QuickPaste {
+    private static let marker = NSPasteboard.PasteboardType("org.signflow.paste-id")
+    private static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+    private static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+
+    // Copy only raw representations. If we cannot preserve every item, leave
+    // the pasteboard alone and allow a single, guarded AX edit instead.
+    private static func snapshot(_ board: NSPasteboard) -> [NSPasteboardItem]? {
+        guard let items = board.pasteboardItems, items.count <= 128 else { return nil }
+        var saved = [NSPasteboardItem](), budget = 16 * 1024 * 1024
+        for item in items {
+            let types = item.types
+            guard !types.isEmpty, types.count <= 64, !types.contains(concealed),
+                  !types.contains(transient), !types.contains(marker) else { return nil }
+            let copy = NSPasteboardItem()
+            for type in types {
+                guard let data = item.data(forType: type), data.count <= budget,
+                      copy.setData(data, forType: type) else { return nil }
+                budget -= data.count
+            }
+            saved.append(copy)
+        }
+        return saved
+    }
+
+    // false means setup was unavailable and no input was attempted.
+    // Any failure after setup throws, so even a partial dispatch cannot retry.
+    static func once(_ text: String, board: NSPasteboard, ready: () throws -> Void,
+                     dispatch: () throws -> Void) throws -> Bool {
+        let previous = board.changeCount
+        guard let saved = snapshot(board) else { return false }
+        let nonce = UUID().uuidString
+        let item = NSPasteboardItem()
+        guard item.setString(text, forType: .string), item.setString(nonce, forType: marker),
+              item.setData(Data(), forType: transient) else { return false }
+        try ready()
+        guard board.changeCount == previous else { throw refuse() }
+        let empty = board.prepareForNewContents(with: .currentHostOnly)
+        guard board.changeCount == empty else { throw refuse() }
+        let published = board.writeObjects([item])
+        let count = board.changeCount
+        func ours() -> Bool {
+            board.changeCount == count && board.string(forType: marker) == nonce && board.changeCount == count
+        }
+        defer {
+            if ours() || (!published && board.changeCount == empty && board.pasteboardItems?.isEmpty == true) {
+                let cleared = board.prepareForNewContents(with: .currentHostOnly)
+                if !saved.isEmpty && board.changeCount == cleared { _ = board.writeObjects(saved) }
+            }
+        }
+        guard published else { return false }
+        try ready()
+        guard ours() else { throw refuse() }
+        try dispatch()
+        return true
+    }
+}
+
+private func modifiersReleased() -> Bool {
+    let flags = CGEventSource.flagsState(.combinedSessionState)
+    return flags.intersection([.maskCommand, .maskShift, .maskControl, .maskAlternate]).isEmpty &&
+        !CGEventSource.keyState(.combinedSessionState, key: 9)
+}
+
+private func paste(_ text: String, binding: Binding, own: pid_t) throws -> Bool {
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf16.count <= 16384,
+          text.utf16.allSatisfy({ ($0 >= 32 && $0 != 127 && $0 != 0xfffc) || [9, 10, 13].contains($0) })
+    else { throw refuse() }
+    // Recovery can run while the user is releasing Command+Option+Z.
+    let end = ProcessInfo.processInfo.systemUptime + 0.5
+    while !modifiersReleased() {
+        guard ProcessInfo.processInfo.systemUptime < end else { throw refuse() }
+        Thread.sleep(forTimeInterval: 0.015)
+    }
+    let destination = binding.window.owner
+    let ready = {
+        let fresh = try pasteBinding(own, required: destination)
+        guard binding == fresh, AXIsProcessTrusted(), modifiersReleased() else { throw refuse() }
+        try fresh.verifyFocus()
+    }
+    guard CGPreflightPostEventAccess(),
+          let down = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true),
+          let up = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: false) else { return false }
+    down.flags = .maskCommand
+    up.flags = .maskCommand
+    return try QuickPaste.once(text, board: .general, ready: ready) {
+        // Deliver directly to the checked process. Never send Enter or
+        // replay a possibly successful paste, even if the app ignores it.
+        down.postToPid(destination)
+        up.postToPid(destination)
+        Thread.sleep(forTimeInterval: 0.5)
+    }
+}
+
+private func pasteBinding(_ own: pid_t, required: pid_t?) throws -> Binding {
+    let binding = try Binding(Window(excluding: own, required: required), quick: true)
+    // The app owns the splice. Rich text, placeholders and layout breaks
+    // don't have to round-trip through AXValue for an ordinary paste.
+    var writable = DarwinBoolean(false)
+    let field = binding.field
+    guard AXUIElementIsAttributeSettable(field, "AXSelectedText" as CFString, &writable) == .success,
+          writable.boolValue, try flag(field, "AXEditable") != false else { throw refuse() }
+    if binding.window.chromium {
+        guard AXUIElementIsAttributeSettable(field, "AXValue" as CFString, &writable) == .success,
+              writable.boolValue else { throw refuse() }
+    }
+    try binding.verifyFocus()
+    return binding
+}
+
+func runTarget(_ own: pid_t, required: pid_t? = nil, quick: Bool = false) throws {
+    let original = try quick ? nil : capture(own, required: required)
+    let binding = try original?.identity ?? pasteBinding(own, required: required)
+    let editAttribute = try original.map(setter)
     let r = try bounds(binding.field).integral
-    let count = saved.state.range.length
+    let count = original?.state.range.length ?? 0
     let suffix = count == 0 ? "" : " - replace \(count) characters"
     let placement = "\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width)),\(Int(r.height))"
     let kind = binding.address ? "address bar" : "text field"
@@ -525,6 +644,13 @@ func runTarget(_ own: pid_t, required: pid_t? = nil) throws {
         Thread.sleep(forTimeInterval: 0.025)
     }
     try binding.verifyFocus()
+    if quick {
+        if try paste(text, binding: binding, own: own) { return }
+        guard text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil else { throw refuse() }
+    }
+    let saved = try original ?? capture(own, required: binding.window.owner)
+    guard binding == saved.identity else { throw refuse() }
+    let attributeName = try editAttribute ?? setter(saved)
     // Omnibox suggestions may add a second web area after writing. Resolve
     // the original still-visible page by AX identity AND unchanged URL.
     var written = false
@@ -757,10 +883,10 @@ func prepareAX() throws {
             guard environment["RUNNER_ENVIRONMENT"] == "github-hosted",
                   environment["GITHUB_ACTIONS"] == "true",
                   let fixture = pid_t(environment["SIGNFLOW_FIXTURE_PID"] ?? ""), fixture > 0 else { exit(1) }
-            try runTarget(own, required: fixture)
+            try runTarget(own, required: fixture, quick: args.last == "--paste")
             #else
-            if args.count == 1 || (args.count == 2 && args[1] == "--context") {
-                try runTarget(own)
+            if args.count == 1 || (args.count == 2 && ["--context", "--paste"].contains(args[1])) {
+                try runTarget(own, quick: args.last == "--paste")
             } else if args.count == 3 && args[1] == "--bounds" {
                 let info = try masks(Window(excluding: own), own: own, previous: args[2])
                 FileHandle.standardOutput.write(try JSONEncoder().encode(info))

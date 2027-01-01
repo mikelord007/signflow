@@ -3,7 +3,7 @@ import {chromium} from 'playwright'
 import {build} from 'esbuild'
 import {spawn,spawnSync,execFileSync} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdtempSync,rmSync} from 'node:fs'
+import {existsSync,mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -13,7 +13,7 @@ assert(process.platform==='darwin'&&process.env.RUNNER_ENVIRONMENT==='github-hos
 const helper='dist/mac/SignFlowAX'
 const probe=spawnSync(helper,['--trusted'],{timeout:3000})
 if(probe.status===2){
-  console.log('SKIP Chrome AX. Accessibility permission unavailable.')
+  console.log('::warning::SKIP Chrome AX and Command+V. Accessibility permission unavailable.')
   process.exit(0)
 }
 assert.equal(probe.status,0)
@@ -46,12 +46,12 @@ try{
   await page.goto('https://example.invalid/')
   await page.bringToFront()
 
-  async function attempt(field,{select,before,blocked=false,address=false,production=false}={}){
-    if(!address)await field.click()
+  async function attempt(field,{select,before,blocked=false,address=false,production=false,paste=false,skipClick=false}={}){
+    if(!address&&!skipClick)await field.click()
     if(select)await field.evaluate((e,range)=>e.setSelectionRange(...range),select)
     await delay(400)
     if(!address)assert(await field.evaluate(e=>e===document.activeElement))
-    const child=spawn(production?helper:trace,[String(process.pid),'--context'],{
+    const child=spawn(production?helper:trace,[String(process.pid),paste?'--paste':'--context'],{
       env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)},timeout:9000,stdio:['pipe','pipe','pipe']})
     let diagnostic=''
     child.stderr.on('data',chunk=>{if(diagnostic.length<4096)diagnostic+=chunk})
@@ -105,7 +105,9 @@ try{
   for(const selector of ['[type=password]','[readonly]','[aria-label="Recipient"]','[aria-label="Verification code"]']){
     const {code,value,offered}=await attempt(page.locator(selector),{blocked:true,production:true})
     assert(!offered&&code!==0&&!value,'Protected field offered or modified')
-    console.log('PASS Chrome refused',selector)
+    const paste=await attempt(page.locator(selector),{blocked:true,production:true,paste:true})
+    assert(!paste.offered&&paste.code!==0&&!paste.value,'Protected paste offered or modified')
+    console.log('PASS Chrome refused AX and paste',selector)
   }
   if(writable.length){
     const field=page.locator(writable[0])
@@ -130,14 +132,16 @@ try{
     window.submitKeys=0
     document.addEventListener('keydown',e=>{if(e.key==='Enter')window.submitKeys++})
   })
-  const stale=await attempt(simple,{production:true,before:async()=>{
-    await other.bringToFront()
-    await other.locator('input').click()
-    await delay(350)
-  }})
-  assert(stale.offered&&stale.code!==0&&stale.value==='')
-  assert.equal(await other.locator('input').inputValue(),'')
-  await page.bringToFront()
+  for(const paste of [false,true]){
+    const stale=await attempt(simple,{production:true,paste,before:async()=>{
+      await other.bringToFront()
+      await other.locator('input').click()
+      await delay(350)
+    }})
+    assert(stale.offered&&stale.code!==0&&stale.value==='')
+    assert.equal(await other.locator('input').inputValue(),'')
+    await page.bringToFront()
+  }
   const fresh=await attempt(simple,{production:true})
   assert.equal(fresh.code,0)
   assert.equal(fresh.value,'Hello Mac')
@@ -218,31 +222,102 @@ try{
       console.log('UNSUPPORTED Chrome ProseMirror refused without editing',id)
     }
   }
-  // The browser may consume Meta+L or leave it in the page. Send a test
-  // edit only when the native helper identifies Chrome's actual address bar.
+  // A Linux bridge simulation cannot establish whether the foreground
+  // Chrome process actually receives Command+V. Exercise a real rich editor.
+  const permitted=spawnSync('xcrun',['swift','-e','import ApplicationServices; import Darwin; exit(CGPreflightPostEventAccess() ? 0 : 2)'],
+    {timeout:30000,stdio:'inherit'})
+  assert.ifError(permitted.error)
+  assert([0,2].includes(permitted.status))
+  if(permitted.status===0){
+    await page.evaluate(()=>{
+      window.pasteEvents=0
+      document.addEventListener('paste',()=>window.pasteEvents++)
+    })
+    const rich=page.locator('#textbox')
+    await rich.click()
+    await page.keyboard.press('Meta+ArrowRight')
+    const result=await attempt(rich,{paste:true,production:true,skipClick:true})
+    assert.equal(result.code,0,'Expected a real Command+V in ProseMirror')
+    const observed=await page.evaluate(()=>probeEditor())
+    assert.equal(observed.model,'Hello MacHello Mac')
+    assert.equal(observed.dom,observed.model)
+    assert.equal(observed.changes,2)
+    assert.equal(observed.submits,0)
+    assert.equal(await page.evaluate(()=>window.pasteEvents),1)
+    assert.equal(await page.evaluate(()=>window.submitKeys),0)
+    console.log('PASS native Command+V into nonempty ProseMirror once, no submission')
+    await simple.fill('keep suffix')
+    const splice=await attempt(simple,{paste:true,production:true,select:[0,1]})
+    assert.equal(splice.code,0)
+    assert.equal(splice.value,'Hello Maceep suffix')
+    console.log('PASS native Command+V preserves the suffix during a growing splice')
+    const nova='dist/mac/SignFlowNova'
+    if(existsSync(nova)){
+      function type(op,stamp){
+        const request={op,kind:'type',value:'A short draft',stamp}
+        const input=Buffer.from(JSON.stringify(request)).toString('base64')+'\n'
+        const child=spawnSync(nova,['--nova',String(process.pid)],{input,encoding:'utf8',timeout:5000})
+        assert.ifError(child.error)
+        assert.equal(child.signal,null)
+        if(child.status!==0){
+          if(child.stderr)console.log('Nova fixture refusal:',child.stderr.slice(0,200))
+          return null
+        }
+        return JSON.parse(child.stdout)
+      }
+      await simple.fill('')
+      await delay(300)
+      const planned=type('prepare')
+      assert(planned?.stamp,'Expected Nova to find an editable Chrome input')
+      await page.locator('textarea').focus()
+      await delay(300)
+      assert.equal(type('apply',planned.stamp),null,'Stale Nova input was accepted')
+      assert.equal(await simple.inputValue(),'')
+      assert.equal(await page.locator('textarea').inputValue(),'Hello Mac')
+      await simple.focus()
+      await delay(300)
+      const current=type('prepare')
+      assert(current?.stamp)
+      assert.equal(type('apply',current.stamp)?.ok,true)
+      await delay(400)
+      assert.equal(await simple.inputValue(),'A short draft')
+      assert.equal(await page.evaluate(()=>window.submitKeys),0)
+      console.log('::notice::PASS Nova typed into Chrome and refused a stale target')
+    }
+  }else console.log('::warning::SKIP native Command+V. Event posting permission unavailable.')
+  // Edit only when the native helper identifies Chrome's actual address bar.
   const url=page.url()
-  await page.keyboard.press('Meta+L')
-  await delay(300)
   const focus=join(temp,'Focus')
   execFileSync('xcrun',['swiftc','-parse-as-library','-D','AX_LIBRARY',
     'apps/desktop/mac/SignFlowAX.swift','tests/mac/ChromeFocus.swift','-o',focus])
-  if(await page.evaluate(()=>document.hasFocus())){
-    const status=spawnSync(focus,[],{timeout:5000,env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)},
-      stdio:['ignore','inherit','inherit']})
-    assert.ifError(status.error)
+  for(const paste of permitted.status===0?[false,true]:[false]){
+    // Chrome remembers an unsent omnibox edit across reloads. Start the
+    // second trial in a fresh tab with a known address and explicit selection.
+    const tab=paste?await context.newPage():page
+    if(paste){
+      await tab.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<title>Example draft</title><input>'}))
+      await tab.goto(url)
+      await tab.bringToFront()
+      await tab.locator('input').click()
+      await delay(300)
+    }
+    const options={timeout:5000,env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)},
+      stdio:['ignore','inherit','inherit']}
+    execFileSync(focus,[],options)
+    const address=await attempt(null,{address:true,paste,production:paste})
+    await delay(250)
+    assert.equal(tab.url(),url)
+    if(address.code===0){
+      assert(address.offered)
+      execFileSync(focus,['--verify'],options)
+      console.log('PASS Chrome address bar',paste?'Command+V':'AX edit','without navigation')
+    }else{
+      diagnose()
+      console.log('UNSUPPORTED Chrome address bar remained on the original page')
+    }
+    assert.equal(address.code,0,'Expected an address bar edit without navigation')
   }
-  const address=await attempt(null,{address:true})
-  await delay(250)
-  assert.equal(page.url(),url)
-  if(address.code===0){
-    assert(address.offered)
-    execFileSync(focus,['--verify'],{timeout:5000,env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)}})
-    console.log('PASS Chrome address bar AX edit without navigation')
-  }else{
-    diagnose()
-    console.log('UNSUPPORTED Chrome address bar remained on the original page')
-  }
-  assert.equal(address.code,0,'Expected an address bar edit without navigation')
+  if(permitted.status===0)console.log('::notice::PASS real Chrome Command+V into a nonempty ProseMirror editor, regular input and address bar')
   assert.deepEqual(composers,['prompt-textarea','textbox'],'Expected both empty rich editors to accept one edit')
   assert.deepEqual(writable,["#simple","textarea","div"],"Expected successful edits in the Chrome fixture")
 }finally{

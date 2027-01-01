@@ -9,7 +9,7 @@ import {ReviewPanel,useReview} from './review'
 import {AvatarReader} from './avatar'
 import {Lesson} from './lessons'
 import {MacAccess} from './mac-permissions'
-import {formatShortcut,recoveryShortcut,signingShortcut} from './platform'
+import {diveShortcut,formatShortcut,recoveryShortcut,signingShortcut} from './platform'
 
 const seen='signflow:tour:1'
 export function firstVisit(){
@@ -17,18 +17,14 @@ export function firstVisit(){
   try{return localStorage.getItem(seen)!=='done'}catch{return true}
 }
 const permissions=window.platform?.macPermissions
-const windows=window.platform?.name==='Windows'
-const steps=windows?[
-  'welcome',...(window.platform?.diveStart?['nova'] as const:[]),
-  ...(window.platform?.mySigns?['signs'] as const:[]),'camera','shortcut','finish'
-] as const:[
-  'welcome',...(permissions?['permissions'] as const:[]),'camera','context','spelling','review','shortcut','finish'
-] as const
-type Page=typeof steps[number]|'form'|'pins'|'preferences'|'phone'|'avatar'|'gap'
+const desktop=!!window.platform
+const allSteps=['welcome',...(desktop&&window.platform?.diveStart?['nova'] as const:[]),...(window.platform?.mySigns?['signs'] as const:[]),...(permissions?['permissions'] as const:[]),'camera','context','spelling','review','shortcut','finish'] as const
+const steps=desktop?allSteps.filter(s=>s!=='context'&&s!=='spelling'&&s!=='review'):allSteps
+type Page=typeof allSteps[number]|'form'|'pins'|'preferences'|'phone'|'avatar'|'gap'
 const copy:Record<Page,[string,string]>={
   welcome:['Hi, I’m SignFlow.','Sign in ASL. I’ll turn it into English you can edit and use in a reply.'],
   signs:['My Signs','Teach SignFlow a sign for a name or phrase you use often.'],
-  nova:['Meet Nova','Use Flow Dive to control your PC in ASL.'],
+  nova:['Meet Nova',window.platform?.name==='macOS'?'Use Flow Dive to control your Mac in ASL.':'Use Flow Dive to control your PC in ASL.'],
   permissions:['Set up your Mac.','Choose which features to use. You can change these permissions later in Settings & privacy.'],
   camera:enabled?['Try a sign.','Choose Start signing. When “Signing” appears, try a sign below and choose Finish.']:['Try your camera.','Practice a sign in the preview. Your video stays on this device.'],
   context:['Which time works?','Try sharing Maya’s invitation to see what “the second one” means.'],
@@ -111,7 +107,7 @@ function MeetNova(){
   const [off,setOff]=useState(!app.localLive)
   useEffect(()=>{
     void Promise.all([app.diveKey?.(),app.actionKeys?.(),app.autoSign?.()]).then(([available,keys,automatic])=>{
-      if(available)setShortcut(formatShortcut(keys?.dive||'Ctrl+Alt+Space'))
+      if(available)setShortcut(diveShortcut(app.name,keys))
       if(automatic===false)setOff(true)
     }).catch(()=>{})
   },[app])
@@ -125,7 +121,7 @@ function MeetNova(){
 function SigningKey({shortcut}:{shortcut:string}){
   return shortcut==='Double Caps Lock'?<>Double-tap <kbd>Caps Lock</kbd></>:<>Press <kbd>{formatShortcut(shortcut)}</kbd></>
 }
-function WindowsPractice({shortcut,active,setActive,complete,done}:{
+function DesktopPractice({shortcut,active,setActive,complete,done}:{
   shortcut:string,active:boolean,setActive:(value:boolean)=>void,complete:()=>void,done:boolean
 }){
   const draft=useDraft()
@@ -165,7 +161,7 @@ function LiveLesson({phone,result,accept,openResult,note}:{phone:boolean,result:
     </div>}
     <CameraPanel tour={phone?'phone':'camera'} busy={busy} setBusy={setBusy} replacing={false} abort={()=>{}}
       review={review} onText={accept}/>
-    {(review.pending||result||review.repair)&&<ReviewPanel hideGapAction={windows} review={review} text={result} busy={busy} practice={false}
+    {(review.pending||result||review.repair)&&<ReviewPanel hideGapAction={desktop} review={review} text={result} busy={busy} practice={false}
       live={enabled} onChange={accept} onResolved={accept}/>}
   </>
 }
@@ -190,6 +186,7 @@ export function Tour({close,shortcut,acceptDraft}:{close:(openEditor?:boolean)=>
   const index=steps.findIndex(s=>s===page)
   const extra=index<0
   const welcome=page==='welcome',finish=page==='finish'
+  const macPreview=welcome&&window.platform?.name==='macOS'
   const [barActive,setBarActive]=useState(false)
   const [enrolling,enroll]=useState(false)
   const canContinue=page==='permissions'||page==='nova'||page==='signs'||done
@@ -211,62 +208,57 @@ export function Tour({close,shortcut,acceptDraft}:{close:(openEditor?:boolean)=>
     return ()=>el.close()
   },[])
   useEffect(()=>{
-    const target=windows&&page==='shortcut'?dialog.current?.querySelector<HTMLTextAreaElement>('#practiceReply'):heading.current
+    const target=desktop&&page==='shortcut'?dialog.current?.querySelector<HTMLTextAreaElement>('#practiceReply'):heading.current
     target?.focus({preventScroll:true})
     const el=dialog.current?.querySelector('.tourBody')
     if(el)el.scrollTop=0
   },[page])
   const complete=()=>check(true)
-  return <><dialog ref={dialog} className={windows?'tour winTour':'tour'} aria-labelledby="tourTitle" onCancel={e=>{e.preventDefault();if(!barActive)exit()}}>
+  return <><dialog ref={dialog} className={desktop?'tour winTour':'tour'} aria-labelledby="tourTitle" aria-describedby={macPreview?'macPreview':undefined} onCancel={e=>{e.preventDefault();if(!barActive)exit()}}>
     <div className="tourTop">
       <Brand/>
       <button className="link tourExit" disabled={barActive} onClick={()=>exit()}>{finish?'Close':'Skip tour'}<X/></button>
     </div>
     <div className="tourBody">
       <div key={page} className={'tourStep '+page}>
-        {welcome?window.platform?<WelcomeArt scene={windows?'hello':undefined}/>:<Greeting/>:finish?<div className="finishMark"><Check/></div>:!extra&&
+        {macPreview&&<p id="macPreview" className="macPreview">
+          <strong>Mac preview</strong> We’ve tested SignFlow extensively on Windows. The Mac app is still a work in progress, so you may encounter bugs.
+        </p>}
+        {welcome?desktop?<WelcomeArt scene="hello"/>:<Greeting/>:finish?<div className="finishMark"><Check/></div>:!extra&&
           <div className="tourProgress">
             <div aria-hidden="true">{steps.slice(1,-1).map((s,i)=><i className={i<index?'lit':''} key={s}/>)}</div>
             <span>Step {index} of {steps.length-2}</span>
           </div>}
         {(page==='nova'||page==='signs')&&<WelcomeArt scene={page}/>}
-        <h2 ref={heading} id="tourTitle" tabIndex={-1}>{welcome&&window.platform?'Sign in ASL.':windows&&page==='shortcut'?'Try the Flowbar.':title}</h2>
-        {windows?shortIntro&&<p className="tourIntro">{shortIntro}</p>:<p className="tourIntro">{welcome&&window.platform?'Turn signing into an English draft. Review the words, then insert them where you work.':intro}</p>}
-        {welcome&&windows&&<p className="tourTip">{enabled?'Sign-Speak receives video for translation and possible training. Your microphone stays off.':'Camera previews stay on this PC.'}</p>}
-        {welcome&&window.platform&&!windows&&<div className="sfWelcome">
-          <div><Video/><span><b>{enabled?'Live signing':'Practice mode'} · Camera off</b>Try a local camera preview in the tour.</span></div>
-          {enabled&&<div><Hand/><span><b>Sign in another app</b>{shortcut==='Double Caps Lock'?'Double-tap Caps Lock':shortcut?'Press '+shortcut:'Set a shortcut in Settings'}. Wait for “Sign now”.</span></div>}
-        </div>}
+        <h2 ref={heading} id="tourTitle" tabIndex={-1}>{welcome&&window.platform?'Sign in ASL.':desktop&&page==='shortcut'?'Try the Flowbar.':title}</h2>
+        {desktop?shortIntro&&<p className="tourIntro">{shortIntro}</p>:<p className="tourIntro">{welcome&&window.platform?'Turn signing into an English draft. Review the words, then insert them where you work.':intro}</p>}
+        {welcome&&desktop&&<p className="tourTip">{enabled?'Sign-Speak receives video for translation and possible training. Your microphone stays off.':'Camera previews stay on this device.'}</p>}
         {welcome&&!window.platform&&<div className="tourPreview">
           <div><Video/>Try a sign</div><div><Monitor/>Answer an invitation</div><div><Check/>Check your reply</div>
         </div>}
-        {welcome&&window.platform&&!windows&&<p className="tourTip">
-          {enabled?<>No sign-in or access code needed. Live signing sends camera video to Sign-Speak for translation and possible training. Your microphone stays off. Disable camera shortcuts in <b>Settings &amp; privacy</b>.</>:
-            <>You’re in practice mode. Camera previews stay on this device. You can try sample replies without using your camera.</>}
-        </p>}
         {page==='nova'&&<MeetNova/>}
         {page==='signs'&&<>
           <button className="tourAddSign" onClick={()=>enroll(true)}><Plus/>Add a sign</button>
-          <p className="tourTip">Training stays on this PC. No video is saved.</p>
+          <p className="tourTip">Training stays on this device. No video is saved.</p>
         </>}
         {page==='permissions'&&permissions&&<MacAccess permissions={permissions}/>}
         {(page==='camera'||page==='phone')&&<LiveLesson phone={page==='phone'} result={result} accept={s=>{setResult(s);tell('');check(true)}}
-          openResult={windows&&acceptDraft?useTranslation:undefined} note={windows?note:undefined}/>}
+          openResult={desktop&&acceptDraft?useTranslation:undefined} note={desktop?note:undefined}/>}
         {(page==='context'||page==='review'||page==='spelling'||page==='form'||page==='pins'||page==='preferences')&&<Lesson kind={page} onComplete={complete}/>}
         {page==='context'&&<p className="tourTip">{window.platform?'In the editor, open Resolve references and paste the invitation. Check the excerpt before sharing.':'You choose which messages SignFlow can use.'}</p>}
         {page==='spelling'&&<p className="tourTip">Save a spelling for this site or app in Spellings &amp; preferences.</p>}
         {page==='review'&&<p className="tourTip">You can also edit or re-sign just one sentence.</p>}
-        {page==='shortcut'&&(windows?<WindowsPractice shortcut={shortcut} active={barActive} setActive={setBarActive} done={done} complete={complete}/>:
+        {page==='shortcut'&&(desktop?<DesktopPractice shortcut={shortcut} active={barActive} setActive={setBarActive} done={done} complete={complete}/>:
           <InsertExample shortcut={shortcut} done={done} complete={complete}/>)}
         {page==='gap'&&<GapLesson complete={complete}/>}
         {page==='avatar'&&<div className="exampleReply"><small>Sample question</small><p>Which time works for you?</p>
           <AvatarReader text="Which time works for you?" onReply={()=>go('camera')}/></div>}
         {finish&&<>
-          {!windows&&result&&<div className="exampleReply"><small>Your translation</small><p>{result}</p>
+          {!desktop&&result&&<div className="exampleReply"><small>Your translation</small><p>{result}</p>
             {acceptDraft&&<button onClick={useTranslation}>Use in editor</button>}
             {note&&<p role="status">{note}</p>}
           </div>}
-          {windows?<p className="tourIntro">{enabled&&shortcut?
+          {desktop?<p className="tourIntro">{enabled&&shortcut?
             <>Click a text field in any app. <SigningKey shortcut={shortcut}/> to sign.</>:
             'Open Dictation to start a draft.'}</p>:<div className="tourExtras">{extras.map(([key,label,Icon])=>!hosted&&(key==='phone'||key==='avatar')?null:
             <button key={key} onClick={()=>go(key)}><Icon/>{label}<ChevronRight/></button>)}</div>}
@@ -275,7 +267,7 @@ export function Tour({close,shortcut,acceptDraft}:{close:(openEditor?:boolean)=>
     </div>
     <div className="tourFoot">
       {welcome?<small>Camera optional</small>:<button className="link" disabled={barActive} onClick={()=>go(extra?'finish':steps[index-1])}><ArrowLeft/>{extra?'All tools':'Back'}</button>}
-      {!extra&&<button disabled={barActive} className={welcome||finish||canContinue?'primary':'skipStep'} onClick={()=>finish?exit(windows):go(steps[index+1])}>
+      {!extra&&<button disabled={barActive} className={welcome||finish||canContinue?'primary':'skipStep'} onClick={()=>finish?exit(desktop):go(steps[index+1])}>
         {welcome?'Let’s start':finish?'Open editor':canContinue?'Continue':'Skip step'}<ArrowRight/>
       </button>}
     </div>

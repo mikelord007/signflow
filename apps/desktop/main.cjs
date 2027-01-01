@@ -42,7 +42,7 @@ function start() {
   app.once('before-quit',()=>service?.stop())
   app.whenReady().then(async()=>{
     restorePointer()
-    nova?.record(path.join(app.getPath('userData'),'nova-activity.log'))
+    nova.record(path.join(app.getPath('userData'),'nova-activity.log'))
     let proxy
     try {
       if (localLive) proxy=await require('./local-proxy.cjs').connectLauncher(process.env)
@@ -200,7 +200,7 @@ function barEvent(event,item=bar) {
 }
 // During review only an explicit hotkey authorizes a fresh snapshot. Start
 // the helper at the key event, before requesting the edited draft via IPC.
-const destinationKey=()=>mac?'Command+Alt+Z':actionKeys.keys.recover
+const destinationKey=()=>actionKeys.keys.recover
 function disarm(item) {
   if (!item.hotkey) return
   item.hotkey=undefined
@@ -273,7 +273,6 @@ function disposeBar(item,editor=false) {
   disarm(item)
   endDraft(item)
   bar=undefined
-  if(item.dive&&mac)mascot?.settle(!item.diveRan&&!item.reply&&!item.diveComplete,item.dismissSeconds)
   releaseEscape()
   clearTimeout(item.timeout)
   if (!editor||item.recovery) reset()
@@ -283,7 +282,7 @@ function disposeBar(item,editor=false) {
     // Let the renderer dispatch the session release after stopping its tracks.
     setTimeout(()=>{if(!win.isDestroyed())win.destroy()},600)
   }
-  if(item.dive&&!mac)syncMascot()
+  if(item.dive)syncMascot()
   if (editor) {
     if (item.field) placeBeside(item.field)
     show()
@@ -359,7 +358,7 @@ function initMascot(){
 }
 function syncMascot(){
   if(!mascot)return
-  if(!quitting&&localProxy&&!restartPending&&autoSign()&&mascotEnabled()&&(mac||!bar?.dive))mascot.show()
+  if(!quitting&&localProxy&&!restartPending&&autoSign()&&mascotEnabled()&&!bar?.dive)mascot.show()
   else mascot.hide()
 }
 function releaseConfirm(item){
@@ -386,7 +385,7 @@ function divePhase(event,phase){
     case 'done':if(bar.diveComplete&&bar.caption)mascot?.say(bar.caption,'done');break
   }
 }
-let diveRegistered=false,actionKeys,recordingShortcut=false
+let actionKeys,recordingShortcut=false
 // Windows consumes already registered combinations before the input receives
 // a keydown. Route them to the recorder instead of opening the camera.
 function recorded(key){
@@ -394,10 +393,10 @@ function recorded(key){
   if(key!==typedKey)panel.webContents.send('signflow:recorded',key)
   return true
 }
-const confirmShortcut=()=>mac?'Ctrl+Alt+Enter':actionKeys.keys.confirm
+const confirmShortcut=()=>actionKeys.keys.confirm
 // Unlisted keyboard entry is an alternate input, never a privilege. Only
 // this main-process shortcut can create a command bar without a camera.
-const typedKey='Ctrl+Shift+Alt+Space'
+const typedKey=mac?'Ctrl+Shift+Option+Space':'Ctrl+Shift+Alt+Space'
 let typedRegistered=false
 function syncTypedShortcut(){
   const enabled=!!localProxy&&!quitting&&!restartPending&&autoSign()
@@ -420,7 +419,7 @@ function rememberDive(step){
   if(previousDive)forgetDive=setTimeout(()=>{previousDive=undefined},60000).unref()
 }
 const keepSigning=value=>preference('nova-follow-ups.txt',value)
-const nova=mac?null:require('./nova.cjs')
+const nova=require('./nova.cjs')
 function offerConfirmation(item,id){
   try{
     item.confirmKey=globalShortcut.register(confirmShortcut(),()=>{
@@ -447,8 +446,16 @@ async function planComputer(item,text,signal){
   if(!item.redirect&&overlay(text))return
   const enabled=await nova.available(signal)
   signal.throwIfAborted()
-  nova.trace('goal',text,enabled?'screen control':'service has no Nova')
+  nova.trace('goal',enabled?'screen control':'service has no Nova')
   if(!enabled)return
+  if(mac){
+    const permissions=await mac.permissions()
+    signal.throwIfAborted()
+    if(!permissions.accessibility||permissions.screen!=='granted'){
+      item.reply='For computer control, allow Accessibility and Screen Recording in System Settings → Privacy & Security, then reopen SignFlow.'
+      return {message:item.reply}
+    }
+  }
   const task=nova.createTask(text)
   task.prior=item.redirect
   item.redirect=undefined
@@ -465,7 +472,6 @@ function recall(item,who,text){
 // user's pointers when this pipe closes or SignFlow is gone.
 let novaPointer
 function wearPointer(on){
-  if(mac)return
   if(!on){
     const child=novaPointer
     novaPointer=undefined
@@ -474,7 +480,7 @@ function wearPointer(on){
   }
   if(novaPointer)return
   try{
-    const child=novaPointer=require('node:child_process').spawn(path.join(__dirname,'SignFlowLocate.exe'),
+    const child=novaPointer=require('node:child_process').spawn(mac?mac.helper('SignFlowNova'):path.join(__dirname,'SignFlowLocate.exe'),
       ['--nova-pointer',String(process.pid)],{windowsHide:true,shell:false,stdio:['pipe','ignore','ignore']})
     child.on('error',()=>{if(novaPointer===child)novaPointer=undefined})
     child.stdin.on('error',()=>{})
@@ -494,7 +500,7 @@ async function clearOfNova(item,target,signal){
   const win=item.win
   if(!Number.isInteger(target?.x)||!win.getBounds||!item.area)return
   const {screen}=require('electron')
-  const at=screen.screenToDipPoint({x:target.x,y:target.y})
+  const at=mac?target:screen.screenToDipPoint({x:target.x,y:target.y})
   const b=win.getBounds()
   if(at.x<b.x-16||at.x>b.x+b.width+16||at.y<b.y-16||at.y>b.y+b.height+16)return
   const area=item.area
@@ -518,7 +524,14 @@ async function runComputer(item,task){
       const now=screen.getCursorScreenPoint()
       if(Math.hypot(now.x-expected.x,now.y-expected.y)>24)throw Object.assign(Error(),{notice:'You moved the mouse, so I stopped.'})
     }
-    try{return await nova.native(data.op==='apply'&&novaPointer?{...data,ripple:true}:data,quit)}
+    if(mac&&data.op==='prepare'&&Number.isInteger(data.x))await clearOfNova(item,data,quit)
+    try{
+      const reply=await nova.native(data.op==='apply'&&novaPointer?{...data,ripple:true}:data,quit)
+      if(reply.uncertain)throw Object.assign(Error(),{notice:'macOS couldn’t verify this input. Check the result before trying again.'})
+      if(mac&&data.op==='apply'&&reply.ok&&['click','right_click','double_click'].includes(data.kind))
+        novaPointer?.stdin.write('ripple\n')
+      return reply
+    }
     finally{if(data.op==='apply'&&!['type','key'].includes(data.kind))expected=screen.getCursorScreenPoint()}
   }
   try{
@@ -576,7 +589,7 @@ async function runComputer(item,task){
   }catch(error){
     if(!active())return {count:0,superseded:true}
     item.diveComplete=true
-    nova.trace('task error',error.notice||error.desktopNotice||String(error?.stack||error))
+    nova.trace('task error',error.notice||error.desktopNotice||'Unexpected failure')
     const reason=error.notice||error.desktopNotice||'Nova couldn’t finish this task. Check the result before trying again.'
     recall(item,'Nova',reason)
     return {count:0,error:reason}
@@ -595,7 +608,6 @@ function startDive(mode='command',typed=false) {
   reset()
   watchEscape()
   const opened=!!openBar(undefined,mode,typed)
-  if(opened&&!typed&&mac)mascot?.say('Getting the camera ready…','waiting')
   return opened
 }
 function commandReady(item){
@@ -618,7 +630,7 @@ async function divePlan(item,text){
   mascot?.say('Thinking…','working','thinking')
   let sketch
   try{
-    if(nova&&item.dive==='command'){
+    if(item.dive==='command'){
       // Greetings, small talk and general questions get a direct answer
       // without a screenshot. A request that plainly starts with an action
       // skips this and goes straight to the screen.
@@ -647,18 +659,16 @@ async function divePlan(item,text){
     const action=plan(value,item.dive,sketch||text)
     if(!action)return null
     if(action.message){
-      if(nova&&/catalog|can.t (?:open|click|interact)|not supported/i.test(action.message))action.message='Nova screen control isn’t available for this task.'
+      if(/catalog|can.t (?:open|click|interact)|not supported/i.test(action.message))action.message='Nova screen control isn’t available for this task.'
       item.reply=action.message
       mascot?.say(item.reply,'review','response')
       return action
     }
-    // Context may have resolved a reference in ways the signer didn't intend.
-    if(context&&mac)action.review=true
     const visual=visualFor(action.steps[0])
     let snapshot
     if(visual?.kind==='click'){
       // The shared service can only invoke the navigation buttons in dive.cjs.
-      if(nova)action.review=false
+      action.review=false
       snapshot=await require('./ink.cjs').locate(visual.control,task.signal)
       await drawingSurface().show(visual,snapshot,task.signal)
     }
@@ -673,7 +683,7 @@ async function divePlan(item,text){
   }catch(error){
     if(!current())return null
     item.reply=error?.code==='missing_control'?'I couldn’t identify one matching control in the active window.':
-      error?.code==='unconfigured'?(nova?'The SignFlow service isn’t connected. Dictation is still available.':'Flow Dive needs its owner to connect OpenAI. Dictation is still available.'):
+      error?.code==='unconfigured'?'The SignFlow service isn’t connected. Dictation is still available.':
       error?.code==='limit'?'The Flow Dive usage limit was reached. Dictation is still available.':
       'I couldn’t reach the Flow Dive model. No action ran.'
     mascot?.say(item.reply,'review','error')
@@ -776,8 +786,8 @@ function openBar(target,dive,typed=false,draft) {
   }
   item.dive=dive
   item.typed=typed
-  item.live=!mac&&dive==='command'&&!typed&&!!keepSigning()
-  if(dive&&!mac){
+  item.live=dive==='command'&&!typed&&!!keepSigning()
+  if(dive){
     item.anchor=mascot?.anchor?.()||screen.getCursorScreenPoint()
     item.area=screen.getDisplayNearestPoint(item.anchor).workArea
     win.setBounds(surfaceBounds(item,164,76))
@@ -846,7 +856,7 @@ function createBar(area) {
     item.planning?.abort()
     releaseConfirm(item)
     if(standby===item)discardStandby()
-    if(bar===item){endDraft(item);disarm(item);clearTimeout(item.timeout);bar=undefined;if(item.dive){if(mac)mascot?.say('','idle');else syncMascot()}reset()}
+    if(bar===item){endDraft(item);disarm(item);clearTimeout(item.timeout);bar=undefined;if(item.dive)syncMascot();reset()}
   })
   // Only the expanded review card can take focus. Compact-mode destination
   // changes are checked by the native helper.
@@ -939,7 +949,7 @@ function configureBar(){
     }
     clearTimeout(item.timeout)
     item.ready=true
-    if(item.dive&&!mac)mascot?.hide()
+    if(item.dive)mascot?.hide()
     item.win.showInactive()
     // Draft dictation keeps its editor on screen. For external targets,
     // keep a visible surface through the handoff. On Windows, hiding the
@@ -950,7 +960,7 @@ function configureBar(){
     item.dismissSeconds=dismissSeconds()
     item.preview=preview()?'always':'off'
     const custom=actionKeys?.overrides
-    return {...(!mac&&item.dive==='command'&&!item.typed?{handsFree:true,followUps:!!item.live,live:!!item.live}:{}),...(custom&&Object.keys(custom).length?{actionKeys:custom}:{}),...(item.strict?{scope:item.setting.scope}:{}),...(item.dive?{dive:item.dive}:{}),...(item.typed?{typed:true}:{}),label:capture?.label||'',...(item.draft?{draft:true}:{}),autoStart:item.manual||autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
+    return {...(item.dive==='command'&&!item.typed?{handsFree:true,followUps:!!item.live,live:!!item.live}:{}),...(custom&&Object.keys(custom).length?{actionKeys:custom}:{}),...(item.strict?{scope:item.setting.scope}:{}),...(item.dive?{dive:item.dive}:{}),...(item.typed?{typed:true}:{}),label:capture?.label||'',...(item.draft?{draft:true}:{}),autoStart:item.manual||autoSign(),dismissSeconds:item.dismissSeconds,preview:item.preview,autoFrame:autoFrame()}
   })
   handle('sounds',()=>sounds())
   handle('preview',(item,action)=>{
@@ -969,7 +979,7 @@ function configureBar(){
   handle('retake',item=>{
     if(!item.ready||!item.reviewed||!item.expanded||!item.finishRequested||item.dismissed||
        item.recovery||item.canceled||item.typed||item.planning||item.plan||item.diveRan||
-       inserting||editorCapturing||quitting||!autoSign())return false
+       inserting||editorCapturing||quitting||!(item.manual||autoSign()))return false
     disarm(item)
     context.cancel(item)
     if(!item.strict)reset()
@@ -995,7 +1005,7 @@ function configureBar(){
       item.watching=false
       return true
     }
-    if(mac||item.typed||!item.plan?.task?.visual||item.plan.id!==id||!autoSign()||!keepSigning())return false
+    if(item.typed||!item.plan?.task?.visual||item.plan.id!==id||!autoSign()||!keepSigning())return false
     item.watching=true
     return true
   })
@@ -1030,7 +1040,7 @@ function configureBar(){
       catch{
         intent=typeof value==='string'&&/^(?:stop|wait|cancel|pause)[.!?]*$/i.test(value.trim())?'stop':'unclear'
       }
-      nova.trace('signed during task',value,'→',intent)
+      nova.trace('signed during task',intent)
       if(item.hearing!==turn||signal.aborted||item.computer!==task||!item.watching)return 'gone'
       if(intent==='append'){
         if(task.after.length>=4)return 'full'
@@ -1053,7 +1063,7 @@ function configureBar(){
   })
   // How long the signing, the pause and the translation of one request took.
   handle('nova-timing',(item,value)=>{
-    if(item.dive&&value&&typeof value==='object')nova?.trace('signing',Object.fromEntries(Object.entries(value).filter(([k,v])=>/^[a-z]{1,12}$/.test(k)&&Number.isFinite(v)).slice(0,6)))
+    if(item.dive&&value&&typeof value==='object')nova.trace('signing',Object.fromEntries(Object.entries(value).filter(([k,v])=>/^[a-z]{1,12}$/.test(k)&&Number.isFinite(v)).slice(0,6)))
   })
   handle('dive-plan',divePlan)
   handle('dive-run',diveRun)
@@ -1090,7 +1100,9 @@ function configureBar(){
     // sends visibilitychange and cancels the pending command. Keep the
     // nonactivating panel visible through review while yielding key input.
     if(!mac&&item.typed&&!expanded&&item.win.isFocused())item.win.blur()
-    item.win.setFocusable(expanded)
+    // A Nova approval is already non-focusable. Setting false again on
+    // Windows can move foreground ownership off the approved control.
+    if(expanded||item.win.isFocusable?.()!==false)item.win.setFocusable(expanded)
     if(restore)promptFocus(restore)
     if(yieldFocus)syncMascot()
     if(expanded){
@@ -1099,7 +1111,7 @@ function configureBar(){
       // Windows can refuse the foreground change, for example while Start or
       // Search is open. A typing box without the keyboard sends every key to
       // the other app, so ask once more and otherwise close the box.
-      if(item.typed&&!mac)setTimeout(()=>{
+      if(item.typed)setTimeout(()=>{
         const waiting=()=>bar===item&&!item.win.isDestroyed?.()&&item.expanded&&!item.planning&&!item.plan&&!item.diveRan&&!item.win.isFocused()
         if(!waiting())return
         item.win.show()
@@ -1140,14 +1152,14 @@ function pickTarget() {
     return
   }
   if(editorCapturing){
-    if(!mac&&panel.isVisible())panel.webContents.send('signflow:finish-signing')
+    if(panel.isVisible())panel.webContents.send('signflow:finish-signing')
     else show()
     return
   }
   if (capture && !capture.label) return reset()
   reset()
   watchEscape()
-  if(!mac&&draftFocused&&panel.isFocused()&&panel.isVisible()){
+  if(draftFocused&&panel.isFocused()&&panel.isVisible()){
     return openBar(undefined,undefined,false,'shortcut')
   }
   // Hiding our focused editor can expose a different application's field.
@@ -1158,7 +1170,7 @@ function pickTarget() {
 function captureTarget(mode) {
   // Ordinary Windows dictation needs only a foreground window. Context
   // retargeting keeps its existing field snapshot without collecting context.
-  const flags=mode==='context'?['--context']:mode==='dictation'&&!mac?['--paste']:[]
+  const flags=mode==='context'?['--context']:mode==='dictation'?['--paste']:[]
   let helper
   try {
     if(mac&&!mac.trusted())return
@@ -1267,11 +1279,12 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
   const ses=session.fromPartition('persist:signflow',{cache:false})
   configureSession(ses,()=>panel)
   configureSession(session.fromPartition('signflow-bar',{cache:false}),
-    ()=>bar?.ready&&!bar.typed&&!bar.canceled&&!bar.dismissed?bar.win:undefined,autoSign)
+    ()=>bar?.ready&&!bar.typed&&!bar.canceled&&!bar.dismissed?bar.win:undefined,
+    ()=>!!bar?.manual||autoSign())
   configureBar()
   panel = new BrowserWindow({
     title: 'SignFlow', icon, width: 464, height: 780, minWidth: 348, minHeight: 440,
-    show: false, alwaysOnTop: !!mac, backgroundColor: mac ? '#fffaf0' : '#f6f7fc',
+    show: false, alwaysOnTop: false, backgroundColor: '#f6f7fc',
     webPreferences: preferences(ses)
   })
   if(!mac)panel.setMenu(null)
@@ -1326,38 +1339,36 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
     if(typeof value==='boolean')syncMascot()
     return enabled
   })
-  if(!mac){
-    handle('draft-focus',active=>{draftFocused=active===true})
-    handle('draft-start',()=>{
-      if(!draftFocused||!panel.isFocused()||!panel.isVisible()||!localProxy||restartPending||
-         editorCapturing||inserting||quitting)return false
-      if(bar?.dismissed||bar?.diveComplete&&!bar.live)disposeBar(bar)
-      if(bar)return false
-      reset()
-      watchEscape()
-      return !!openBar(undefined,undefined,false,'button')
-    })
-    handle('draft-received',value=>{
-      if(bar?.draft&&value?.id===bar.draft)bar.ack?.(value.ok===true)
-    })
-    const leaveDraft=()=>{
-      draftFocused=false
-      if(bar?.draft)cancelBar()
-    }
-    panel.on('hide',leaveDraft)
-    panel.on('minimize',leaveDraft)
-    wc.on('render-process-gone',leaveDraft)
-    actionKeys=createActionKeys(globalShortcut,app.getPath('userData'),triggerDive,typedKey)
-    handle('nova-follow-ups',keepSigning)
-    handle('record-shortcut',active=>{recordingShortcut=active===true})
-    handle('action-keys',async change=>{
-      if(change===undefined)return actionKeys.keys
-      const signing=await shortcuts?.current()
-      if(bar||quitting||inserting||!panel.isFocused())return false
-      return actionKeys.change(change?.id,change?.value,signing)?actionKeys.keys:false
-    })
+  handle('draft-focus',active=>{draftFocused=active===true})
+  handle('draft-start',()=>{
+    if(!draftFocused||!panel.isFocused()||!panel.isVisible()||!localProxy||restartPending||
+       editorCapturing||inserting||quitting)return false
+    if(bar?.dismissed||bar?.diveComplete&&!bar.live)disposeBar(bar)
+    if(bar)return false
+    reset()
+    watchEscape()
+    return !!openBar(undefined,undefined,false,'button')
+  })
+  handle('draft-received',value=>{
+    if(bar?.draft&&value?.id===bar.draft)bar.ack?.(value.ok===true)
+  })
+  const leaveDraft=()=>{
+    draftFocused=false
+    if(bar?.draft)cancelBar()
   }
-  handle('dive-key',()=>mac?diveRegistered:actionKeys.registered)
+  panel.on('hide',leaveDraft)
+  panel.on('minimize',leaveDraft)
+  wc.on('render-process-gone',leaveDraft)
+  actionKeys=createActionKeys(globalShortcut,app.getPath('userData'),triggerDive,typedKey)
+  handle('nova-follow-ups',keepSigning)
+  handle('record-shortcut',active=>{recordingShortcut=active===true})
+  handle('action-keys',async change=>{
+    if(change===undefined)return actionKeys.keys
+    const signing=await shortcuts?.current()
+    if(bar||quitting||inserting||!panel.isFocused())return false
+    return actionKeys.change(change?.id,change?.value,signing)?actionKeys.keys:false
+  })
+  handle('dive-key',()=>actionKeys.registered)
   handle('dive-start',mode=>panel.isVisible()&&panel.isFocused()&&startDive(mode))
   handle('sounds',sounds)
   handle('dismiss-seconds',dismissSeconds)
@@ -1382,7 +1393,7 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
   handle('currentShortcut', () => shortcuts?.current() || '')
   handle('shortcut', async keys => {
     const next=shortcutName(keys)
-    if(!mac&&(next===typedKey||Object.values(actionKeys.keys).includes(next)))return false
+    if(next===typedKey||Object.values(actionKeys.keys).includes(next))return false
     if (!await shortcuts?.register(keys)) return false
     try { writeFileSync(pref, next) } catch { /* active for this session */ }
     return true
@@ -1413,12 +1424,10 @@ function activate() {
   try { saved = shortcutName(readFileSync(pref, 'utf8')) || saved } catch {}
   void shortcuts.register(saved)
   syncTypedShortcut()
-  if(!mac)actionKeys.start()
-  else try{diveRegistered=globalShortcut.register('Ctrl+Alt+Space',triggerDive)}
-  catch{ /* The editor button is available when the shortcut is taken. */ }
+  actionKeys.start()
 }
 function triggerDive(){
-  if(!mac&&recorded(actionKeys.keys.dive))return
+  if(recorded(actionKeys.keys.dive))return
   if(bar?.dive&&!bar.diveComplete)pickTarget()
   else if(!startDive()&&!bar&&!editorCapturing)show()
 }

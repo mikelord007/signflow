@@ -231,8 +231,7 @@ export function SupportForm({app,live,camera,extras,reviewBlocked=false,onReset}
       <div className="sectionTitle"><div className="eyebrow"><ClipboardList/>Form answers</div>
         <button disabled={busy||writing} className="link" onClick={reset}><Trash2/>Clear form</button></div>
       {app&&<div className="formTarget">
-        <p>{app.name==='Windows'?'Check for errors on the website. Copy each answer or verify the selected field before inserting.':
-          app.name+' cannot link website errors to these answers. Check the form yourself and copy each answer. If you chose Open editor on the floating bar, check the selected text box before inserting an answer.'}</p>
+        <p>Check for errors on the website. Copy each answer or verify the selected field before inserting.</p>
         <strong>{native||'No text box selected'}</strong>
       </div>}
       <div className="formPin">

@@ -7,6 +7,14 @@
 - [Publishing a versioned GitHub release](installer-releases.md) now runs the existing `scripts/build-mac.sh` on Apple silicon and Intel and attaches both ZIPs and SHA-256 files automatically. Merge the intended Mac changes into the tagged commit first. Use a `vX.Y.Z-mac` tag for Mac only. Leave the release attachments empty. The website resolves Apple silicon, Intel and Windows downloads at click time. No manual URL edit is needed. A Windows-only release leaves the Mac links intact. The initial Mac builds came from run `53082226146` at `a6cc674`. The repository stays private.
 - `WavingSigner` in `packages/ui/tour-art.tsx` and the My Signs motion rules in `packages/ui/sign-animation.css` are shared with the website. The desktop tour and Mac shortcuts are unchanged. No Mac port is required for the site.
 
+## Combined desktop release
+
+The v0.7.0 release brings the tested Mac branch at `a6cc674` into main. The website favicon now uses the shared violet desktop icon. GitHub builds both Mac architectures and Windows from the same release tag.
+
+## Mac integration through c506189
+
+The notes below describe Windows at each handoff. Both platforms now share the animated tour with optional local My Signs training, practice field, three tabs, draft Flowbar, My Signs training and unified Ask Nova panel with a draggable header. The Mac welcome adds the preview notice and the tour keeps the permissions step. Mac uses native shortcuts, Accessibility, ScreenCaptureKit and Vision for other applications. See [Mac installation and checks](macos.md). The private workflow exercises both Intel and Apple silicon with offline fixtures. Physical camera, keyboard and multi-display tests remain separate.
+
 ## My Signs in the Windows Quick tour
 
 - In `packages/ui/tour.tsx`, **My Signs** follows **Meet Nova** when the Windows host provides `mySigns`. With both features enabled, this is step 2 of 4. **Continue** skips training without opening the camera.

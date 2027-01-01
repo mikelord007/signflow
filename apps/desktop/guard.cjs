@@ -7,13 +7,14 @@ function shortcutName(value,mac=process.platform==='darwin',action=false) {
   if (!action && /^double\s+caps\s+lock$/i.test(value.trim())) return doubleCaps
   const parts = value.replace(/\s+/g, '').toUpperCase().split('+')
   const key = parts.pop()
-  if (!/^(?:[A-Z0-9]|SPACE|F[1-9]|F1[0-2])$/.test(key) && !(action && !mac && key==='ENTER')) return ''
+  if (!/^(?:[A-Z0-9]|SPACE|F[1-9]|F1[0-2])$/.test(key) && !(action && key==='ENTER')) return ''
   if(mac){
-    const mods=parts.map(m=>({CMD:'COMMAND',ALT:'OPTION'})[m]||m)
-    if(!mods.includes('COMMAND')||mods.length<2||new Set(mods).size!==mods.length||
-      !mods.every(m=>['COMMAND','SHIFT','OPTION'].includes(m)))return ''
-    return ['Command',mods.includes('SHIFT')&&'Shift',mods.includes('OPTION')&&'Option',
-      key==='SPACE'?'Space':key].filter(Boolean).join('+')
+    const mods=parts.map(m=>({CMD:'COMMAND',ALT:'OPTION',CONTROL:'CTRL'})[m]||m)
+    const primary=action&&mods.includes('CTRL')?'CTRL':'COMMAND'
+    if(!mods.includes(primary)||mods.length<2||new Set(mods).size!==mods.length||
+      !mods.every(m=>[primary,'SHIFT','OPTION'].includes(m)))return ''
+    return [primary==='CTRL'?'Ctrl':'Command',mods.includes('SHIFT')&&'Shift',mods.includes('OPTION')&&'Option',
+      key==='SPACE'?'Space':key==='ENTER'?'Enter':key].filter(Boolean).join('+')
   }
   const mods = parts.map(m => m === 'CONTROL' ? 'CTRL' : m)
   if ((!action && !mods.includes('CTRL')) || mods.length < 2 || new Set(mods).size !== mods.length ||

@@ -25,7 +25,7 @@ let count=0,checks=0
 const mf=new Miniflare(convertV4MiniflareOptions({
   cf:false,modules:true,scriptPath:'.work/worker-build/worker.js',
   compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,
-  durableObjects:{LEDGER:{className:'SigningLedger',useSQLite:true}},bindings:{...settings,OPENAI_FLOW_DIVE_KEY:crypto.randomUUID(),FLOW_DIVE_LIMIT:'5',SIGNFLOW_CONTEXT_LIMIT:'1'},
+  durableObjects:{LEDGER:{className:'SigningLedger',useSQLite:true}},bindings:{...settings,OPENAI_FLOW_DIVE_KEY:crypto.randomUUID(),FLOW_DIVE_LIMIT:'6',SIGNFLOW_CONTEXT_LIMIT:'1'},
   outboundService:async req=>{
     if(req.url==='https://api.openai.com/v1/responses'){
       const body=await req.json()
@@ -43,7 +43,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({
           {type:'click',button:'left',x:484,y:175}]}]})
       }
       if(body.text.format.name!=='context_substitutions'){
-        const result=body.text.format.name==='immediate_effect'?{effect:'routine',detail:''}:{intent:'append'}
+        const result=body.text.format.name==='immediate_effect'?{effect:'routine',detail:''}:{intent:JSON.parse(body.input).latest.includes('cancel')?'stop':'append'}
         return Response.json({status:'completed',output:[{type:'message',content:[
           {type:'output_text',text:JSON.stringify(result)}]}]})
       }
@@ -70,6 +70,7 @@ try{
   await assert.rejects(run())
   assert.equal(checks,1)
   assert(await ready(url,request,true,true,true,true))
+  // One context call, four Nova checks and one inline screenshot continuation.
   assert(await verifyNova(request))
   await assert.rejects(verifyNova(request),/shared limit/)
   const headers={Origin:'app://signflow','X-SignFlow-Client':crypto.randomUUID()}

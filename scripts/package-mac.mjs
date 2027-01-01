@@ -8,14 +8,14 @@ import {accessSync,constants,copyFileSync,lstatSync,mkdirSync,mkdtempSync,readdi
 import {basename,join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {signingOrigin} from './desktop-origin.mjs'
-import {icon} from './icons.mjs'
+import {desktopIcon} from './icons.mjs'
 
 const identifier='org.signflow.desktop'
 const renderer=['index.html','app.js','framing.js','style.css','inter.woff2','licenses.txt','icon.ico',
   'hands.js','vision_wasm_internal.js','vision_wasm_internal.wasm','hand_landmarker.task']
 const desktop=['package.json','start.cjs','main.cjs','preload.cjs','mac.cjs','guard.cjs',
   'shortcuts.cjs','mascot.cjs','local-proxy.cjs','service-client.cjs','screen-context.cjs',
-  'context-resolver.cjs','context-protocol.mjs','context-source.cjs','dive.cjs','ink.cjs','my-signs.cjs']
+  'context-resolver.cjs','context-protocol.mjs','context-source.cjs','dive.cjs','ink.cjs','nova.cjs','my-signs.cjs']
 const forbidden=/s8k_(?:sk|ak)_|sk-proj-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY|Bearer\s+[a-zA-Z0-9_.-]{16,}|X-Amz-Signature=|OPENAI_(?:FLOW_DIVE|API)_KEY|SIGN_SPEAK_API_KEY|SIGNFLOW_(?:JUDGE|ACCESS)_CODE|SyntheticCamera|packaged-camera\.invalid|window\.fixture|use-fake-device-for-media-stream|--signflow-(?:mock|test|fake)|desktop-(?:live-)?smoke|SIGNFLOW_COMET_TEST/i
 
 function checkedBytes(path){
@@ -34,7 +34,7 @@ export function stageApp(target,origin){
     for(const name of names)writeFileSync(join(target,name),checkedBytes(join(dir,name)))
   }
   writeFileSync(join(target,'signing-origin.txt'),origin)
-  writeFileSync(join(target,'icon.png'),icon(256))
+  writeFileSync(join(target,'icon.png'),desktopIcon(256))
 }
 
 export function verifyApp(target,version,origin){
@@ -87,7 +87,7 @@ function buildIcon(work,resources){
   for(const size of [16,32,128,256,512]){
     for(const scale of [1,2]){
       const pixels=size*scale
-      if(!sizes.has(pixels))sizes.set(pixels,icon(pixels))
+      if(!sizes.has(pixels))sizes.set(pixels,desktopIcon(pixels))
       const file='icon_'+size+'x'+size+(scale===2?'@2x':'')+'.png'
       writeFileSync(join(set,file),sizes.get(pixels))
     }
@@ -119,7 +119,7 @@ function signFrameworks(frameworks,version){
 
 function verifyBundle(bundle,arch,version,origin){
   const contents=join(bundle,'Contents')
-  for(const name of ['SignFlow','SignFlowAX','SignFlowVision','SignFlowLocate']){
+  for(const name of ['SignFlow','SignFlowAX','SignFlowVision','SignFlowLocate','SignFlowNova']){
     const path=join(contents,'MacOS',name)
     accessSync(path,constants.X_OK)
     assert.equal(run('lipo','-archs',path),arch,'Wrong architecture for '+name)
@@ -157,7 +157,7 @@ function packageMac(){
     stageApp(join(resources,'app'),origin)
     buildIcon(work,resources)
     brand(bundle,'Electron','SignFlow',identifier,version)
-    for(const name of ['SignFlowAX','SignFlowVision','SignFlowLocate']){
+    for(const name of ['SignFlowAX','SignFlowVision','SignFlowLocate','SignFlowNova']){
       const helper=join(contents,'MacOS',name)
       writeFileSync(helper,checkedBytes(join('dist/mac',name)),{mode:0o755,flag:'wx'})
       sign(helper,'--identifier',identifier+'.'+name.toLowerCase())

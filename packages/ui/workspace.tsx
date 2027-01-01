@@ -21,7 +21,7 @@ import {WritingTools} from './writing'
 import {FlowDive} from './flow-dive'
 import {MySigns} from './my-signs'
 import {SupportForm} from './form'
-import {recoveryShortcut,signingShortcut,type Platform,type ActionKeys} from './platform'
+import {type Platform,type ActionKeys} from './platform'
 import {MacAccess} from './mac-permissions'
 
 const mailbox=[
@@ -80,7 +80,7 @@ function LiveSetup({app,pending,saved}:{app:Platform}&SetupNotice){
         <button className="link" disabled={working} onClick={()=>{setConfirm(false);setError('')}}>Cancel</button>
       </div>
     </>:<>
-      {status==='shared'&&<p>{app.name==='Windows'?'SignFlow connects automatically.':'Live signing is on. SignFlow connects automatically. No sign-in or access code needed.'}</p>}
+      {status==='shared'&&<p>SignFlow connects automatically.</p>}
       {status==='practice'&&<p>This installation is offline. You can type a draft or practice with sample replies.</p>}
       {(status==='configured'||status==='legacy')&&<p>Live signing uses your existing connection. Canceled sessions can still count toward its usage limit.</p>}
       {disabled&&<>
@@ -143,8 +143,7 @@ function SigningModel({app}:{app:Platform}){
         onChange={e=>void choose(e.target.value)}>
         {signingModels.map(model=><option key={model.id} value={model.id}>{model.name} · {model.benefit}</option>)}
       </select>
-      <p id="modelHint">{app.name==='Windows'?'Applies to your next session in the editor or signing bar.':
-        'In tests, View scored best on short messages and Gaze on long clips. Your choice applies to the next session in the editor or signing bar.'}</p>
+      <p id="modelHint">Applies to your next session in the editor or signing bar.</p>
     </>}
     <p id="modelStatus" role="status">{error||(!saved?'Loading models…':pending?'Saving…':
       last&&last!==saved?'Last session used '+(previous?.name||'a different model')+'.':'')}</p>
@@ -152,7 +151,6 @@ function SigningModel({app}:{app:Platform}){
 }
 
 function Settings({app,current,update,close,pending,saved,draft}:{draft:ReturnType<typeof useDraft>,app:Platform,current:string,update:(v:string)=>void,close:()=>void}&SetupNotice){
-  const [keys,setKeys]=useState('')
   const [actions,setActions]=useState<ActionKeys>()
   const [automatic,setAuto]=useState<boolean>()
   const [preview,setPreview]=useState<boolean>()
@@ -197,17 +195,15 @@ function Settings({app,current,update,close,pending,saved,draft}:{draft:ReturnTy
   }
   useEffect(()=>{void showSettings()},[])
   useEffect(()=>{if(pending)sheet.current?.scrollTo(0,0)},[pending])
-  useEffect(()=>{setKeys(current)},[current])
   const [info,notify]=useState('')
-  const windows=app.name==='Windows'
   async function save(value:string){
     if(!await app.shortcut?.(value)){notify('Unavailable. Try another shortcut.');return false}
     const active=await app.currentShortcut?.()||value
-    setKeys(active);update(active);notify('Saved.')
+    update(active);notify('Saved.')
     return true
   }
-  const duration=app.dismissSeconds&&<label className="dismissChoice">{windows?'Hide messages after':'Hide idle prompts and errors after'}
-          <select value={dismissSeconds??5} disabled={dismissSeconds===undefined} aria-describedby={windows?undefined:'dismissHint'}
+  const duration=app.dismissSeconds&&<label className="dismissChoice">Hide messages after
+          <select value={dismissSeconds??5} disabled={dismissSeconds===undefined}
             onChange={async e=>{
               try{setDismissSeconds(await app.dismissSeconds!(Number(e.target.value)))}
               catch{notify('Couldn’t save the auto-hide setting.')}
@@ -219,7 +215,6 @@ function Settings({app,current,update,close,pending,saved,draft}:{draft:ReturnTy
       <section><h3 id="setting4" tabIndex={-1}>Camera &amp; usage</h3>
         <p>Live signing sends camera video to Sign-Speak for translation and possible training. Ask everyone in view first. Your microphone stays off.</p>
         {!app.localLive&&enabled&&<p>Live signing can use credits, even if you cancel.</p>}
-        {!windows&&usage&&!pending&&<p>{usage}</p>}
         {app.localLive&&<button className="link" onClick={async()=>{
           try{
             if(app.autoSign)setAuto(await app.autoSign(false))
@@ -229,117 +224,49 @@ function Settings({app,current,update,close,pending,saved,draft}:{draft:ReturnTy
         }}>Disable camera shortcuts and ask before signing in the editor</button>}
       </section>
       <section><h3>Your data</h3><p>Drafts stay in memory. Your saved spellings and preferences stay on this device.</p>
-        {windows&&<p>In other apps with context off, dictation sends Ctrl+V wherever the cursor is, including password boxes and terminals. SignFlow tries to restore your clipboard. Some formats may be lost.</p>}
+        <p>{app.name==='macOS'?
+          'In other apps with context off, SignFlow sends Command+V to the focused text field and tries to restore your clipboard. Check the destination before trying again. Protected or unsupported fields may require Copy.':
+          'In other apps with context off, dictation sends Ctrl+V wherever the cursor is, including password boxes and terminals. SignFlow tries to restore your clipboard. Some formats may be lost.'}</p>
         {enabled&&<p>Previews and replay clips stay on this device. Clearing a draft can’t delete video already shared with Sign-Speak.</p>}
         {enabled&&!app.localLive&&<p>Phone pairing relays text through SignFlow. Viewing a passage in ASL shares the previewed text with Sign-Speak.</p>}
       </section>
   </>
-  if(windows){
-    function toggle(label:string,setting:Platform['autoSign'],value:boolean|undefined,update:(value:boolean)=>void){
-      return setting&&<WindowsSwitch label={label} value={value} save={async next=>{
-        try{update(await setting(next));notify('')}
-        catch{notify('Couldn’t save your choice. Try again.')}
-      }}/>
-    }
-    return <dialog ref={sheet} className="settingsSheet winSettings" aria-labelledby="settingsTitle" onClose={close}>
-      <div className="sectionTitle"><h2 id="settingsTitle">Settings &amp; privacy</h2>
-        <IconButton label="Close settings" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
-      <WindowsSettings change={()=>notify('')} current={current} actions={actions} saveAction={async(id,value)=>{
-        try{
-          const updated=await app.setActionKey?.(id,value)
-          if(!updated){notify('Unavailable. Try another shortcut.');return false}
-          setActions(updated);notify('Saved.');return true
-        }catch{notify('Couldn’t save your shortcut. Try again.');return false}
-      }} save={app.shortcut?async value=>{
-        try{return await save(value)}
-        catch{notify('Couldn’t save your shortcut. Try again.');return false}
-      }:undefined} camera={<>
-        {app.liveSetup&&<LiveSetup app={app} pending={pending} saved={saved}/>}
-        {usage&&!pending&&<p>{usage}</p>}
-        <section><CameraChoice/></section>
-        {app.signingModel&&!pending&&<SigningModel app={app}/>}
-      </>} automatic={toggle('Start the camera with the shortcut',app.autoSign,automatic,setAuto)}
-      mascot={toggle('Show Nova on the desktop',app.diveMascot,mascot,setMascot)}
-      display={<>
-        {toggle('Show camera preview',app.preview,preview,setPreview)}
-        {toggle('Keep face and hands in frame',app.autoFrame,autoFrame,setAutoFrame)}
-        {toggle('Play Flowbar sounds',app.sounds,sounds,setSounds)}
-        {duration}
-      </>} privacy={<>{app.context&&<ScreenSettings app={app} clear={()=>{}}/>}{privacy}</>}
-      writing={<WritingTools text={draft.history.current.text} sources={[]} scope="SignFlow" disabled={false} change={draft.edit}/>}/>
-      {info&&<p className="winNotice" role="status">{info}</p>}
-      <small>SignFlow {app.version}</small>
-    </dialog>
+  function toggle(label:string,setting:Platform['autoSign'],value:boolean|undefined,update:(value:boolean)=>void){
+    return setting&&<WindowsSwitch label={label} value={value} save={async next=>{
+      try{update(await setting(next));notify('')}
+      catch{notify('Couldn’t save your choice. Try again.')}
+    }}/>
   }
-  return <dialog ref={sheet} className="settingsSheet" aria-labelledby="settingsTitle" onClose={close}>
-      <div className="sectionTitle"><h2 id="settingsTitle">Settings &amp; privacy</h2>
-        <IconButton label="Close settings" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
-      <nav aria-label="Jump to setting" className="sfJumps">
-        {['Camera','Shortcuts','Flow Dive','Display & sound','Privacy'].map((label,i)=>
-          <button key={label} className="link" onClick={()=>{
-            const target=sheet.current?.querySelector<HTMLElement>('#setting'+i)
-            target?.focus({preventScroll:true});target?.scrollIntoView({block:'start'})
-          }}>{label}</button>)}
-      </nav>
+  return <dialog ref={sheet} className="settingsSheet winSettings" aria-labelledby="settingsTitle" onClose={close}>
+    <div className="sectionTitle"><h2 id="settingsTitle">Settings &amp; privacy</h2>
+      <IconButton label="Close settings" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
+    <WindowsSettings change={()=>notify('')} current={current} actions={actions} saveAction={async(id,value)=>{
+      try{
+        const updated=await app.setActionKey?.(id,value)
+        if(!updated){notify('Unavailable. Try another shortcut.');return false}
+        setActions(updated);notify('Saved.');return true
+      }catch{notify('Couldn’t save your shortcut. Try again.');return false}
+    }} save={app.shortcut?async value=>{
+      try{return await save(value)}
+      catch{notify('Couldn’t save your shortcut. Try again.');return false}
+    }:undefined} camera={<>
       {app.liveSetup&&<LiveSetup app={app} pending={pending} saved={saved}/>}
-      {app.macPermissions&&<section><h3>macOS permissions</h3><MacAccess permissions={app.macPermissions}/></section>}
-      <section><h3 id="setting0" tabIndex={-1}>Camera</h3><CameraChoice/></section>
+      {usage&&!pending&&<p>{usage}</p>}
+      <section><CameraChoice/></section>
       {app.signingModel&&!pending&&<SigningModel app={app}/>}
-      {(app.shortcut||app.currentShortcut)&&<section><h3 id="setting1" tabIndex={-1}>Quick signing</h3>
-        {app.name==='macOS'&&!current?<p>Signing shortcut unavailable. Choose another combination under Change shortcut.</p>:
-        <p>{current==='Double Caps Lock'?'Tap Caps Lock twice or press '+signingShortcut(app.name):current?'Press '+current:'Use your shortcut'} to open the Flowbar. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Repeating while you wait cancels. You can also cancel with × or Escape.</p>}
-        <p>Sign when you see the hand and “Sign now”. While connecting, SignFlow holds video in memory and sends it in order once connected.</p>
-        {app.autoSign&&<label className="autoChoice">
-          <input type="checkbox" disabled={automatic===undefined} checked={!!automatic} onChange={async e=>{
-            try{setAuto(await app.autoSign!(e.target.checked))}catch{notify('Couldn’t save your choice.')}
-          }}/>Start live signing with the shortcut when connected</label>}
-        {app.shortcut&&<details><summary>Change shortcut</summary>
-          <p>Use {signingShortcut(app.name)} or choose a combination with {app.name==='macOS'?'Command and Shift or Option':'Ctrl and a second modifier'}.</p>
-          <div className="row"><input value={keys} aria-label="Global shortcut" onChange={e=>setKeys(e.target.value)}/>
-            <button onClick={()=>save(keys)}>Save</button></div>
-          <button className="link" onClick={()=>save('Double Caps Lock')}>Restore double Caps Lock</button>
-          <p>With the default shortcut, SignFlow checks only the Caps Lock key.</p>
-        </details>}
-        <h3 id="setting2" tabIndex={-1}>Flow Dive</h3>
-        {app.diveMascot&&<>
-          <label className="autoChoice">
-            <input type="checkbox" aria-describedby="mascotHint" disabled={mascot===undefined} checked={!!mascot}
-              onChange={async e=>{
-                try{setMascot(await app.diveMascot!(e.target.checked))}
-                catch{notify('Couldn’t save your mascot setting.')}
-              }}/>Show the floating Flow Dive mascot</label>
-          <p id="mascotHint">With live shortcuts enabled, click the mascot to sign a command. Drag to move it or right-click to hide. Flow Dive sends the translation and recent destination to OpenAI via Cloudflare. {app.name==='macOS'?'Your screen stays on this Mac.':'Computer control shares the active display with OpenAI.'}</p>
-        </>}
-        <h3 id="setting3" tabIndex={-1}>Display &amp; sound</h3>
-        {app.preview&&<>
-          <label className="autoChoice">
-            <input type="checkbox" aria-describedby="previewHint" disabled={preview===undefined} checked={!!preview}
-              onChange={async e=>{
-                try{setPreview(await app.preview!(e.target.checked))}
-                catch{notify('Couldn’t save your preview setting.')}
-              }}/>Show my camera preview while signing</label>
-          <p id="previewHint">The preview stays on until you choose Hide. Turn it back on here.</p>
-        </>}
-        {app.autoFrame&&<>
-          <label className="autoChoice">
-            <input type="checkbox" aria-describedby="framingHint" disabled={autoFrame===undefined} checked={!!autoFrame}
-              onChange={async e=>{
-                try{setAutoFrame(await app.autoFrame!(e.target.checked))}
-                catch{notify('Couldn’t save your framing setting.')}
-              }}/>Automatically frame me while signing</label>
-          <p id="framingHint">When SignFlow detects a signer, it adjusts the view to keep their face and hands in frame.</p>
-        </>}
-        {app.sounds&&<label className="autoChoice">
-          <input type="checkbox" disabled={sounds===undefined} checked={!!sounds} onChange={async e=>{
-            try{setSounds(await app.sounds!(e.target.checked))}catch{notify('Couldn’t save your sound setting.')}
-          }}/>Play sounds for the Flowbar</label>}
-        {duration}
-        <p id="dismissHint">If you signed without selecting a field, click a text box and press {recoveryShortcut(app.name)} to insert your translation.
-          {app.dismissSeconds&&' After the bar hides, you have up to two minutes. Opening SignFlow or using the signing shortcut again clears the hidden translation.'}</p>
-        {info&&<p role="status">{info}</p>}</section>}
-      {privacy}
-      <small>SignFlow {app.version}</small>
-    </dialog>
+      {app.macPermissions&&<section><h3>macOS permissions</h3><MacAccess permissions={app.macPermissions}/></section>}
+    </>} automatic={toggle('Start the camera with the shortcut',app.autoSign,automatic,setAuto)}
+    mascot={toggle('Show Nova on the desktop',app.diveMascot,mascot,setMascot)}
+    display={<>
+      {toggle('Show camera preview',app.preview,preview,setPreview)}
+      {toggle('Keep face and hands in frame',app.autoFrame,autoFrame,setAutoFrame)}
+      {toggle('Play Flowbar sounds',app.sounds,sounds,setSounds)}
+      {duration}
+    </>} privacy={<>{app.context&&<ScreenSettings app={app} clear={()=>{}}/>}{privacy}</>}
+    writing={<WritingTools text={draft.history.current.text} sources={[]} scope="SignFlow" disabled={false} change={draft.edit}/>}/>
+    {info&&<p className="winNotice" role="status">{info}</p>}
+    <small>SignFlow {app.version}</small>
+  </dialog>
 }
 
 const webScope=location.protocol==='file:'?'SignFlow practice':location.origin
@@ -363,9 +290,8 @@ export function Workspace(){
   const [live,setLive]=useState(!window.platform?false:enabled)
   const app=window.platform
   const [tour,open]=useState(firstVisit)
-  const [dive,setDive]=useState(false)
+  const [tab,setTab]=useState<'draft'|'dive'|'signs'>('draft')
   const [settings,setSettings]=useState(false)
-  const [mySigns,setMySigns]=useState(false)
   const [pendingRestart,setPendingRestart]=useState('')
   const [shortcut,update]=useState('')
   const [warning,warn]=useState('')
@@ -377,7 +303,7 @@ export function Workspace(){
     return ()=>window.removeEventListener('focus',refresh)
   },[app])
   function launchTour(){
-    if(windows&&document.querySelector('.mySignsPage .signForm, .mySignsPage .signCamera')){
+    if(app&&document.querySelector('.mySignsPage .signForm, .mySignsPage .signCamera')){
       warn('Finish or cancel your sign before starting the tour.');return
     }
     if(document.querySelector('.capture[data-active=true], .phoneWriter.isActive')){
@@ -385,44 +311,37 @@ export function Workspace(){
     }
     warn('');open(true)
   }
-  const windows=app?.name==='Windows'
-  const tourButton=<button className="link tourButton" aria-label="Quick tour" title="Quick tour" onClick={launchTour}>{app&&<BookOpen/>}{windows?<span>Quick tour</span>:'Quick tour'}</button>
-  const inlineDive=windows&&dive
-  // On Windows My Signs is a page of its own beside Dictation and Flow Dive.
-  const signsPage=windows&&mySigns
-  function openDive(){
-    if(windows&&document.querySelector('.capture[data-active=true], .phoneWriter.isActive')){
-      warn('Close the preview or finish your take before opening Flow Dive.')
+  const tourButton=<button className="link tourButton" aria-label="Quick tour" title="Quick tour" onClick={launchTour}>
+    {app?<><BookOpen/><span>Quick tour</span></>:'Quick tour'}
+  </button>
+  function navigate(next:typeof tab){
+    if(next!=='draft'&&document.querySelector('.capture[data-active=true], .phoneWriter.isActive')){
+      warn('Close the preview or finish your take before opening '+(next==='dive'?'Flow Dive':'My Signs')+'.')
       return
     }
-    warn('');setMySigns(false);setDive(true)
+    warn('');setTab(next)
   }
-  function showEditor(isForm:boolean){
-    warn('');setDive(false);setMySigns(false);setForm(isForm)
-  }
-  const navigation=app&&<div className="tabs"><button aria-pressed={!inlineDive&&!signsPage&&!form} onClick={()=>showEditor(false)}><FileText/>Dictation</button>
-        {app.diveStart&&<button className="openDive" aria-haspopup={windows?undefined:'dialog'} aria-pressed={windows?dive:undefined} onClick={openDive}><MousePointer2/>Flow Dive</button>}
-        {windows&&app.mySigns&&<button aria-pressed={signsPage} onClick={()=>{
-          if(document.querySelector('.capture[data-active=true], .phoneWriter.isActive'))return warn('Close the preview or finish your take before opening My Signs.')
-          warn('');setDive(false);setMySigns(true)
-        }}><Hand/>My Signs</button>}
-        {!windows&&<button aria-pressed={!inlineDive&&!signsPage&&form} onClick={()=>showEditor(true)}><ClipboardList/>Support form</button>}</div>
-  const editor=windows?<WindowsDraft suspended={tour} app={app} draft={draft} active={active} setActive={setActive}
-    shortcut={shortcut} take={take} live={live&&!pendingRestart}/>:form?<FormSession key={String(live)+reset} app={app} live={live&&!pendingRestart}/>:
-    <Session key={String(compare)+live+reset} {...{app,compare,shortcut,take}} live={live&&!pendingRestart}/>
-  return <div id="workspace" className={'workspace '+(app?'panel '+app.name.toLowerCase():'demo')}>
-    {app?<><header className="panelHeader" ref={el=>{if(el&&windows)el.inert=active}}><Brand/>{app.name==='Windows'&&navigation}<span className="row">{tourButton}{app.mySigns&&!windows&&<IconButton label="My Signs" onClick={()=>{
-        if(document.querySelector('.capture[data-active=true], .phoneWriter.isActive'))return warn('Close the preview or finish your take before opening My Signs.')
-        warn('');setMySigns(true)
-      }}><Hand/></IconButton>}<IconButton label="Settings & privacy" onClick={()=>setSettings(true)}><SettingsIcon/></IconButton></span></header>
-      {dive&&!signsPage&&<FlowDive app={app} settingsOpen={settings} pending={pendingRestart} close={()=>setDive(false)}/>}
-      {mySigns&&(!windows||!tour)&&<MySigns app={app} page={signsPage} close={()=>setMySigns(false)}/>}
+  const navigation=app&&<div className="tabs">
+    <button aria-pressed={tab==='draft'} onClick={()=>navigate('draft')}><FileText/>Dictation</button>
+    {app.diveStart&&<button className="openDive" aria-pressed={tab==='dive'} onClick={()=>navigate('dive')}><MousePointer2/>Flow Dive</button>}
+    {app.mySigns&&<button aria-pressed={tab==='signs'} onClick={()=>navigate('signs')}><Hand/>My Signs</button>}
+  </div>
+  const editor=app?<WindowsDraft suspended={tour} app={app} draft={draft} active={active} setActive={setActive}
+    shortcut={shortcut} take={take} live={live&&!pendingRestart}/>:form?<FormSession key={String(live)+reset} live={live}/>:
+    <Session key={String(compare)+live+reset} {...{compare,shortcut,take}} live={live}/>
+  return <div id="workspace" className={'workspace '+(app?'panel desktopWorkspace '+app.name.toLowerCase():'demo')}>
+    {app?<><header className="panelHeader" ref={el=>{if(el)el.inert=active}}><Brand/>{navigation}<span className="row">
+        {tourButton}
+        <IconButton label="Settings & privacy" onClick={()=>setSettings(true)}><SettingsIcon/></IconButton>
+      </span></header>
+      {tab==='dive'&&<FlowDive app={app} settingsOpen={settings} pending={pendingRestart}/>}
+      {tab==='signs'&&!tour&&<MySigns app={app} page close={()=>setTab('draft')}/>}
       {settings&&<Settings draft={draft} app={app} current={shortcut} update={update} close={()=>setSettings(false)} pending={pendingRestart} saved={setPendingRestart}/>}
       {app.liveSetup&&!tour&&(!enabled||pendingRestart)&&<div className="setupPrompt">
         <span>{pendingRestart?'Restart needed':'Live signing is off'}</span>
         <button className="link" onClick={()=>setSettings(true)}>{pendingRestart?'Review changes':'Live signing settings'}<ArrowRight/></button>
       </div>}
-      {app.name!=='Windows'&&navigation}</>:
+    </>:
     <div className="bar">
       <span className="mode"><span/>{live?'Signing':'Scripted practice'}</span>
       <div className="tabs">
@@ -437,13 +356,13 @@ export function Workspace(){
       </div>
     </div>}
     {warning&&<p role="status" className="notice">{warning}</p>}
-    {windows?<div className="winEditorPage" hidden={inlineDive||signsPage}>{editor}</div>:editor}
+    {app?<div className="winEditorPage" hidden={tab!=='draft'}>{editor}</div>:editor}
     {tour&&<Tour shortcut={shortcut} close={openEditor=>{
-      if(openEditor&&windows)showEditor(false)
+      if(openEditor&&app)navigate('draft')
       open(false)
       window.dispatchEvent(new Event('signflow:allowance'))
     }}
-      acceptDraft={live&&!form&&!inlineDive&&!signsPage?s=>take.current?.(s)??false:undefined}/>}
+      acceptDraft={live&&!form&&tab==='draft'?s=>take.current?.(s)??false:undefined}/>}
   </div>
 }
 

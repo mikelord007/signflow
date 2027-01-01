@@ -482,7 +482,7 @@ async function diveChecks(){
       camera.hooks.delta('Meet me at the blue door after','sample')
       camera.hooks.delta('Meet me at the blue door after lunch','sample')
     })
-    await click(label)
+    if(label)await click(label) // An early provider stop always requires review.
     await receive('Meet me after lunch.')
     await page.getByText('Possible missing detail').waitFor()
     await page.evaluate(()=>{window.retarget();window.repeat()})
@@ -491,7 +491,7 @@ async function diveChecks(){
   }
   await open({name:'macOS'})
   await compact()
-  await omission(finish)
+  await omission()
   await click('Use earlier')
   await click('Insert text')
   assert.deepEqual((await calls()).insert,['Meet me at the blue door after lunch'])
@@ -502,7 +502,7 @@ async function diveChecks(){
   await check([])
   await open({name:'macOS'})
   await compact()
-  await omission(finish)
+  await omission()
   await click('Re-sign')
   await page.locator('.quickBar[data-phase=signing]').waitFor()
   await click(finish)
@@ -1274,9 +1274,8 @@ try{
   await compact()
   await click(finish)
   await page.evaluate(()=>camera.final('Tuesday works. Actually, Thursday works.'))
-  await button('Insert text').waitFor()
-  assert.deepEqual((await calls()).insert,[])
-  assert.match(await translation().inputValue(),/Tuesday.*Thursday/)
+  await page.waitForFunction(()=>calls.close===1)
+  assert.deepEqual((await calls()).insert,['Tuesday works. Actually, Thursday works.'])
 
   await open()
   await compact()

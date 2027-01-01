@@ -43,10 +43,10 @@ export function WritingTools({text,sources,scope,disabled,change,applyPreference
     else if(proposed!==undefined)change(proposed)
     preview('')
   }
-  const windows=window.platform?.name==='Windows'
+  const desktop=!!window.platform
   const fields=
     <fieldset disabled={disabled}>
-    {windows&&scope==='SignFlow'&&<form className="row" onSubmit={e=>{
+    {desktop&&scope==='SignFlow'&&<form className="row" onSubmit={e=>{
       e.preventDefault()
       const value=String(new FormData(e.currentTarget).get('term')||'').trim()
       if(value){save(key,[...words,value]);e.currentTarget.reset()}
@@ -55,9 +55,9 @@ export function WritingTools({text,sources,scope,disabled,change,applyPreference
       <button>Save spelling</button>
     </form>}
     <strong>Spelling suggestions</strong>
-    {!windows&&<small>Suggestions come from text you share and words you save. You choose which changes to make.</small>}
+    {!desktop&&<small>Suggestions come from text you share and words you save. You choose which changes to make.</small>}
     {practice&&<label><input type="checkbox" checked={example} onChange={e=>{useExample(e.target.checked);offer('')}}/> Use “Maira” from a sample email. Try typing “Hi Myra”.</label>}
-    {!options.length&&<p>{windows&&scope==='SignFlow'?'Saved words appear here when you can use them in your draft.':windows?'Add context or save words to see suggestions.':'No suggestions yet. Share a passage or pin a source to check spellings.'}</p>}
+    {!options.length&&<p>{desktop&&scope==='SignFlow'?'Saved words appear here when you can use them in your draft.':desktop?'Add context or save words to see suggestions.':'No suggestions yet. Share a passage or pin a source to check spellings.'}</p>}
     {options.map(({term,source,before,offset})=><div className="wordChoice" key={term}>
       <small>{source}</small>
       {before&&<p>Keep “{before}” or use “{term}”?</p>}
@@ -76,7 +76,7 @@ export function WritingTools({text,sources,scope,disabled,change,applyPreference
         <input aria-label="Saved spelling" name="word" defaultValue={w} maxLength={45} required/><button>Save spelling</button></form>:
         <button className="link" onClick={()=>setSpelling(w)}>Edit {w}</button>}
       <button className="link" onClick={()=>save(key,words.filter(v=>v!==w))}>Remove {w}</button></div>)}
-    <strong>Contact preferences</strong><small>{windows?'Save how people should reach you.':'Save how you’d like people to reach you. Choose when to include it in a reply or form.'}</small>
+    <strong>Contact preferences</strong><small>{desktop?'Save how people should reach you.':'Save how you’d like people to reach you. Choose when to include it in a reply or form.'}</small>
     {lines.map((line,i)=><div className="wordChoice" key={line}><p>{line}</p><div className="row">
       <button onClick={()=>preview(line)}>Preview</button>
       <button className="link" onClick={()=>{preview('');setDraft(line);setEdit(i)}}>Edit</button>
@@ -94,7 +94,7 @@ export function WritingTools({text,sources,scope,disabled,change,applyPreference
       <button onClick={()=>preview('')}>{conflict?'Keep current request':'Cancel'}</button></div>
     </div>}
     <small role="status">{note}</small></fieldset>
-  if(windows)return <section className="writing">
+  if(desktop)return <section className="writing">
     <h3><WholeWord/>Spellings &amp; preferences {options.some(t=>t.before)?'· Check a spelling':''}</h3>
     {fields}
   </section>

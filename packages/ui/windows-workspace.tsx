@@ -68,6 +68,9 @@ function ShortcutEditor({current,save,action,edit,editing}:{
   useEffect(()=>{
     if(editing)return window.platform?.recordShortcut?.(setKeys)
   },[editing])
+  const mac=window.platform?.name==='macOS'
+  const modifiers=mac?(action?'Command or Control plus Shift or Option':'Command + Shift or Command + Option'):
+    action?'Ctrl + Shift, Ctrl + Alt or Alt + Shift':'Ctrl + Shift or Ctrl + Alt'
   const id=action?'winKeys-'+action:'winKeys'
   const label=action?labels[action]:'Start or finish signing'
   function finish(){
@@ -84,15 +87,19 @@ function ShortcutEditor({current,save,action,edit,editing}:{
     {editing?<form className="winKeyEdit" onSubmit={e=>{e.preventDefault();void apply(keys)}}
       onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();if(!busy)finish()}}}>
       <label htmlFor={id}>{action?'New shortcut':'Global shortcut'}</label>
-      <p id={id+'-help'}>Press or type {action?'Ctrl + Shift, Ctrl + Alt or Alt + Shift':'Ctrl + Shift or Ctrl + Alt'} with a letter, number, Space{action?', Enter':''} or F1–F12.</p>
+      <p id={id+'-help'}>Press or type {modifiers} with a letter, number, Space{action?', Enter':''} or F1–F12.</p>
       <input id={id} aria-label={action?label+' shortcut':undefined} ref={input} value={keys} maxLength={34} aria-describedby={id+'-help'}
-        placeholder="Ctrl + Shift + K" disabled={busy} onChange={e=>setKeys(e.target.value)}
+        placeholder={mac?"Command + Shift + K":"Ctrl + Shift + K"} disabled={busy} onChange={e=>setKeys(e.target.value)}
         onKeyDown={e=>{
-          if(e.metaKey||!(e.ctrlKey&&(e.shiftKey||e.altKey)||action&&e.shiftKey&&e.altKey))return
-          const key=/^Digit[0-9]$/.test(e.code)?e.code.slice(-1):e.key===' '?'Space':e.key==='Enter'?'Enter':e.key.toUpperCase()
+          if(mac){
+            if(e.metaKey===e.ctrlKey||!e.metaKey&&!action||!(e.shiftKey||e.altKey))return
+          }else if(e.metaKey||!(e.ctrlKey&&(e.shiftKey||e.altKey)||action&&e.shiftKey&&e.altKey))return
+          // Option can replace event.key with a symbol or dead key.
+          const key=/^Digit[0-9]$/.test(e.code)||mac&&/^Key[A-Z]$/.test(e.code)?e.code.slice(-1):
+            e.key===' '?'Space':e.key==='Enter'?'Enter':e.key.toUpperCase()
           if(!/^(?:[A-Z0-9]|Space|F[1-9]|F1[0-2])$/.test(key)&&!(action&&key==='Enter'))return
           e.preventDefault()
-          setKeys([e.ctrlKey&&'Ctrl',e.shiftKey&&'Shift',e.altKey&&'Alt',key].filter(Boolean).join('+'))
+          setKeys([e.metaKey&&'Command',e.ctrlKey&&'Ctrl',e.shiftKey&&'Shift',e.altKey&&(mac?'Option':'Alt'),key].filter(Boolean).join('+'))
         }}/>
       <div className="row">
         <button className="primary" disabled={busy||!keys.trim()}>Save</button>
@@ -132,6 +139,7 @@ type Sections={
   camera:ReactNode,automatic:ReactNode,mascot:ReactNode,display:ReactNode,privacy:ReactNode,writing:ReactNode
 }
 export function WindowsSettings({change,current,save,actions,saveAction,camera,automatic,mascot,display,privacy,writing}:Sections){
+  const platform=window.platform!.name
   const [editing,edit]=useState<'signing'|keyof ActionKeys>()
   const editor=(id:NonNullable<typeof editing>)=>({
     editing:editing===id,edit:(open:boolean)=>{if(open)change();edit(open?id:undefined)}
@@ -140,11 +148,11 @@ export function WindowsSettings({change,current,save,actions,saveAction,camera,a
     {label:'Camera',icon:<Video/>,content:camera},
     {label:'Shortcuts',icon:<Keyboard/>,content:<>
       {save?<ShortcutEditor current={current} save={save} {...editor('signing')}/>:<kbd>{current||'Unavailable'}</kbd>}
-      {current==='Double Caps Lock'&&<p>Also works with <kbd>{signingShortcut('Windows')}</kbd></p>}
+      {current==='Double Caps Lock'&&<p>Also works with <kbd>{signingShortcut(platform)}</kbd></p>}
       {automatic}
       {actions?(Object.keys(labels) as (keyof ActionKeys)[]).map(id=>
         <ShortcutEditor key={id} current={actions[id]} action={id} {...editor(id)} save={value=>saveAction(id,value||null)}/>):
-        <div className="winKeyRow">Insert a pending draft <kbd>{recoveryShortcut('Windows')}</kbd></div>}
+        <div className="winKeyRow">Insert a pending draft <kbd>{recoveryShortcut(platform)}</kbd></div>}
       <div className="winKeyRow">Cancel signing <kbd>Esc</kbd></div>
     </>},
     {label:'Flow Dive',icon:<MousePointer2/>,content:<>

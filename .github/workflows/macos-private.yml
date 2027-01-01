@@ -22,6 +22,16 @@ jobs:
           persist-credentials: false
       - name: Test Cocoa editing and context
         run: bash tests/mac/ax-test.sh
+      - name: Compile native Nova with the shared Accessibility guards
+        if: ${{ !cancelled() }}
+        run: xcrun swiftc -parse-as-library -D AX_TRACE -D AX_LIBRARY apps/desktop/mac/{SignFlowAX,SignFlowNova}.swift -o "$RUNNER_TEMP/TraceNova"
+      - name: Exercise native Nova against a disposable Cocoa window
+        if: ${{ !cancelled() }}
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          xcrun swiftc -parse-as-library tests/mac/NovaTests.swift -o "$RUNNER_TEMP/NovaTests"
+          "$RUNNER_TEMP/NovaTests" "$RUNNER_TEMP/TraceNova"
       - name: Test locating and pressing a reviewed native control
         if: ${{ !cancelled() }}
         env:
@@ -51,9 +61,10 @@ jobs:
         run: |
           mkdir -p dist/mac
           xcrun swiftc -parse-as-library apps/desktop/mac/SignFlowAX.swift -o dist/mac/SignFlowAX
+          xcrun swiftc -parse-as-library -D AX_LIBRARY apps/desktop/mac/{SignFlowAX,SignFlowNova}.swift -o dist/mac/SignFlowNova
           node tests/mac/chrome.mjs
   native:
-    needs: [accessibility, browser]
+    needs: [accessibility]
     if: github.event.repository.private
     strategy:
       fail-fast: false
@@ -135,3 +146,5 @@ jobs:
       - run: npm run typecheck && npm test && npm run build
       - run: npx playwright install --with-deps chromium
       - run: node tests/mac-ui.mjs && node tests/quick-bar.mjs && node tests/mascot-ui.mjs && node tests/ink-ui.mjs
+      - name: Check My Signs enrollment, live integration and offline hand tracking
+        run: node tests/my-signs-ui.mjs && node tests/my-signs-ui.mjs --mac && node tests/my-signs-tracker.mjs

@@ -18,7 +18,8 @@ export async function pasteControls(page,paste){
       document.addEventListener('paste',()=>events.paste++)
       document.addEventListener('input',()=>events.input++)
       document.addEventListener('keydown',e=>{
-        if(e.ctrlKey&&e.code==='KeyV')events.shortcut++
+        // Win32 SendInput can omit the physical scan code. The virtual key still identifies V.
+        if(e.ctrlKey&&(e.code==='KeyV'||e.key.toLowerCase()==='v'||e.keyCode===86))events.shortcut++
         if(e.key==='Enter')events.enter++
       })
     })

@@ -2,6 +2,9 @@
 const {execFile}=require('node:child_process')
 const {join}=require('node:path')
 const fs=require('node:fs')
+const mac=process.platform==='darwin'
+const system=mac?'macOS':'Windows'
+const launcher=mac?/^(?:Spotlight|Dock|Launchpad)$/i:/^(?:StartMenuExperienceHost|SearchHost|SearchApp)$/i
 const {setTimeout:delay}=require('node:timers/promises')
 
 // A local activity record of each helper call, service call and step, so a
@@ -30,7 +33,7 @@ function fail(message){trace('stop',message);throw Object.assign(Error('Nova sto
 // include a screenshot, target title, command text or raw OS error in a notice.
 function desktopError(data){
   const message=data.op==='look'?'Nova couldn’t capture the screen. Focus a window without a protected field and try again.':
-    data.op==='apply'?'Windows didn’t confirm the action. Check the result before trying again.':
+    data.op==='apply'?system+' didn’t confirm the action. Check the result before trying again.':
     'Nova couldn’t identify the target for this step. Check the active window and try again.'
   return Object.assign(Error('Desktop unavailable'),{desktopNotice:message})
 }
@@ -38,7 +41,7 @@ function native(data,signal){
   signal.throwIfAborted()
   const began=Date.now()
   return new Promise((resolve,reject)=>{
-    const child=execFile(join(__dirname,'SignFlowLocate.exe'),['--nova',String(process.pid)],
+    const child=execFile(mac?require('./mac.cjs').helper('SignFlowNova'):join(__dirname,'SignFlowLocate.exe'),['--nova',String(process.pid)],
       {signal,shell:false,windowsHide:true,timeout:5500,maxBuffer:1500000},(error,result,why)=>{
         const what=[data.op,data.kind,data.kind==='type'?'('+String(data.value||'').length+' characters)':data.value,Number.isInteger(data.x)?data.x+','+data.y:''].filter(Boolean).join(' ')
         if(error||!result||signal.aborted){
@@ -47,7 +50,7 @@ function native(data,signal){
         }
         try{
           const reply=JSON.parse(result)
-          trace('helper',what,{...reply,image:reply.image?reply.image.length:undefined,stamp:undefined},Date.now()-began+'ms')
+          trace('helper',what,{ok:reply.ok,prepared:!!reply.stamp,imageBytes:reply.image?.length,windowChanged:reply.windowChanged},Date.now()-began+'ms')
           resolve(reply)
         }catch{reject(desktopError(data))}
       })
@@ -63,17 +66,21 @@ const allowedKeys=new Set(['enter','tab','space','escape','up','down','left','ri
   'backspace','delete','f5','windows','windows+i','windows+e','windows+d','windows+s','windows+a',
   'shift+tab','alt+tab','alt+left','alt+right','ctrl+tab','ctrl+shift+tab','ctrl+home','ctrl+end',
   'ctrl+a','ctrl+c','ctrl+f','ctrl+l','ctrl+n','ctrl+r','ctrl+s','ctrl+t','ctrl+v','ctrl+w','ctrl+x','ctrl+z'])
-const globalKey=value=>value==='alt+tab'||value.startsWith('windows')
+const globalKey=value=>mac?['cmd+tab','cmd+space'].includes(value):value==='alt+tab'||value.startsWith('windows')
+const macKeys=new Set([...allowedKeys].filter(key=>!key.startsWith('windows')&&!key.startsWith('ctrl+')&&!['alt+tab','f5'].includes(key)))
+for(const key of ['ctrl+tab','ctrl+shift+tab','cmd+space','cmd+tab','cmd+left','cmd+right','cmd+up','cmd+down',
+  ...[...'acflnrstvwxz'].map(letter=>'cmd+'+letter)])macKeys.add(key)
 const plain=(value,max)=>typeof value==='string'&&value.trim()&&value.length<=max&&!/[\p{Cc}\p{Cf}\p{Cs}]/u.test(value)
 const keyNames={control:'ctrl',ctl:'ctrl',option:'alt',win:'windows',cmd:'windows',super:'windows',meta:'windows',
   return:'enter',esc:'escape',del:'delete',spacebar:'space',arrowup:'up',arrowdown:'down',arrowleft:'left',
   arrowright:'right',pageup:'page up',pagedown:'page down',pgup:'page up',pgdn:'page down'}
-const modifiers=['ctrl','alt','shift','windows']
+const modifiers=['ctrl','alt','shift','windows',...(mac?['cmd']:[])]
 // The model names keys loosely (CTRL, Return, ArrowDown, Page_Down). Use one
 // spelling and one modifier order so they match the native key table.
 function normalizeKey(keys){
   const parts=keys.flatMap(key=>key.split('+')).map(key=>{
     const name=key.trim().toLowerCase().replace(/[\s_-]+/g,'')
+    if(mac&&['command','cmd','meta','super'].includes(name))return 'cmd'
     return keyNames[name]||name
   }).filter(Boolean)
   const held=modifiers.filter(name=>parts.includes(name))
@@ -92,7 +99,7 @@ function unsupported(action){
   return 'the '+type+' action is not available or points outside the screenshot.'
 }
 function mapAction(action,frame){
-  const bad=()=>fail('Nova couldn’t safely translate this step into Windows input.')
+  const bad=()=>fail('Nova couldn’t safely translate this step into '+system+' input.')
   if(!action||typeof action!=='object'||action.keys?.length&&action.type!=='keypress')return bad()
   function point(p){
     if(!Number.isInteger(p?.x)||!Number.isInteger(p?.y)||p.x<0||p.y<0||p.x>=frame.w||p.y>=frame.h)return bad()
@@ -119,7 +126,7 @@ function mapAction(action,frame){
     case 'keypress':{
       if(!Array.isArray(action.keys)||!action.keys.every(k=>plain(k,16)))return bad()
       const value=normalizeKey(action.keys)
-      if(!allowedKeys.has(value))return bad()
+      if(!(mac?macKeys:allowedKeys).has(value))return bad()
       return {kind:'key',value}
     }
     default:return bad()
@@ -143,7 +150,7 @@ function describe(step,target={}){
 const missed={
   type:'no editable text field has keyboard focus. Click the field first.',
   key:'nothing in the active window has keyboard focus. Click the window first.',
-  drag:'Windows could not verify both ends of the drag.'}
+  drag:system+' could not verify both ends of the drag.'}
 function setback(task,text){
   if(++task.stuck>3)fail('Nova couldn’t make progress on this screen. Please take over.')
   task.history.push('Not done: '+text)
@@ -152,7 +159,7 @@ function setback(task,text){
 // The same fixed, packaged HTTPS service as Flow Dive. Only the Worker
 // authenticates with OpenAI. No app preference or IPC can change the host.
 const client=require('node:crypto').randomUUID()
-const headers={Origin:'app://signflow','X-SignFlow-Client':client}
+const headers={...(mac?{'X-SignFlow-Platform':'macOS'}:{}),Origin:'app://signflow','X-SignFlow-Client':client}
 function endpoint(){
   const origin=require('./local-proxy.cjs').sharedOrigin(fs.readFileSync(join(__dirname,'signing-origin.txt'),'utf8').trim())
   if(!origin)fail('Nova screen control is unavailable in this build.')
@@ -179,7 +186,7 @@ async function shared(input,signal,request,pause=delay){
       signal:AbortSignal.any([signal,AbortSignal.timeout(input.op==='plan'?52000:20000)]),
       headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(input)})
     signal.throwIfAborted()
-    trace('service',input.op,res.status,Date.now()-began+'ms',input.history||'')
+    trace('service',input.op,res.status,Date.now()-began+'ms')
     // The service allows a few requests a minute per app. A long task waits
     // for the window to move on. A spent allowance (budget) still ends it.
     if(res.status!==429||attempt>=5||(await res.json().catch(()=>null))?.error!=='rate_limited')break
@@ -241,7 +248,7 @@ async function review(task,result,signal,run=native,request=fetch){
     frame=await run({op:'look'},signal)
     verdict=await shared({op:'verify',goal:task.goal,history:task.history.slice(-12),answer:result.done.slice(0,1200),image:frame.image},signal,request)
   }catch{signal.throwIfAborted();return false}
-  trace('finish check',{...verdict})
+  trace('finish check',verdict?.complete,verdict?.found)
   if(verdict?.complete===false&&(task.reviews||0)<2){
     task.reviews=(task.reviews||0)+1
     task.queue=[]
@@ -268,7 +275,7 @@ async function suggest(task,frame,signal,request=fetch){
     prior:task.prior,previous:task.previous},signal,request)
   if(typeof data?.answer==='string'&&data.answer.trim()){
     let answer=data.answer.trim()
-    trace('model answer',answer)
+    trace('model answer',answer.length)
     // The model can end with the box of the thing it was asked to show, in
     // screenshot pixels. Turn it into screen pixels for the drawn circle.
     let point
@@ -285,7 +292,7 @@ async function suggest(task,frame,signal,request=fetch){
     // The model can claim success right after Windows refused its last
     // step (for example typing into a password field). Don't pass that on.
     if(answer.startsWith('[DONE]')&&task.stuck)
-      return {done:'Not finished. Windows refused the last step, so check the screen. Nova reported: '+text,completed:false,refused:true}
+      return {done:'Not finished. '+system+' refused the last step, so check the screen. Nova reported: '+text,completed:false,refused:true}
     return {done:text,completed:answer.startsWith('[DONE]'),...(point?{point}:{})}
   }
   if(!Array.isArray(data?.actions)||!data.actions.length||data.actions.length>8)
@@ -307,11 +314,11 @@ async function suggest(task,frame,signal,request=fetch){
 function directEffect({step,target={}}){
   const {app='',control='',roleName=''}=target
   const key=step.kind==='key'?step.value:''
-  if(key==='delete'&&!(/^(?:Notepad|Wordpad)$/i.test(app)&&/\.(Edit|Document)$/.test(roleName)))return 'Delete the selection'
+  if(key==='delete'&&!(/^(?:Notepad|Wordpad|TextEdit)$/i.test(app)&&/\.(Edit|Document)$/.test(roleName)))return 'Delete the selection'
   const activate=['click','double_click'].includes(step.kind)||['enter','space'].includes(key)
   if(!activate)return
   const edit=/\.(Edit|Document|ComboBox)$/.test(roleName)
-  if(key==='enter'&&(edit&&!/\bsearch\b/i.test(control)&&/^(?:Slack|Discord|WhatsApp|Telegram|ms-teams|Teams)$/i.test(app)||
+  if(key==='enter'&&(edit&&!/\bsearch\b/i.test(control)&&/^(?:Slack|Discord|WhatsApp|Telegram|ms-teams|Teams|Messages|Mail|Microsoft Teams)$/i.test(app)||
      /\b(?:message|chat|reply|comment|compose)\b/i.test(control)))return 'Send or post the current message'
   if(edit&&key!=='enter')return
   const name=control.normalize('NFKC').replace(/[&\p{Cf}]/gu,'').trim()
@@ -329,18 +336,21 @@ function routine({step,target={}},goal=''){
   if(['move','scroll','right_click'].includes(step.kind))return true
   const {app='',control='',roleName='',navigation}=target
   const key=step.kind==='key'?step.value:''
+  if(mac&&['cmd+a','cmd+c','cmd+f','cmd+l','cmd+t','cmd+left','cmd+right','cmd+up','cmd+down'].includes(key))return true
   if(globalKey(key)||['tab','shift+tab','escape','up','down','left','right','home','end','backspace','ctrl+a','ctrl+c','ctrl+f',
     'ctrl+l','ctrl+t','ctrl+tab','ctrl+shift+tab','alt+left','alt+right','ctrl+home','ctrl+end','page up','page down'].includes(key))return true
-  const shell=/^(?:StartMenuExperienceHost|SearchHost|SearchApp)$/i.test(app)
-  const settings=/^SystemSettings$/i.test(app)
+  const shell=launcher.test(app)
+  const settings=/^System ?Settings$/i.test(app)
   const editor=/^(?:Notepad|Wordpad)$/i.test(app)
   const field=/\.(Edit|Document|ComboBox)$/.test(roleName)
   const search=field&&/\bsearch\b/i.test(control)
   // Text in a field is a draft until something submits it. The helper has
   // already refused password, protected and recipient fields.
   if(step.kind==='type')return editor||shell||field
+  if(mac&&app==='TextEdit'&&field&&['enter','space','delete'].includes(key))return true
   if(key&&editor&&/\.(Edit|Document)$/.test(roleName)&&key!=='ctrl+s')return true
   if(step.kind==='click'){
+    if(mac&&shell)return false
     if(navigation===true)return true
     // Start and Search often expose no control name, and a result there can
     // be “Install” from the Store as easily as an app. Those keep the check.
@@ -368,7 +378,7 @@ async function assess(task,proposal,{signal,run=native,request=fetch}){
   // Never send input into a console or the registry editor. Start, Alt+Tab
   // and the other desktop keys go to Windows, not to the app in front, so a
   // task that begins with a terminal focused can still leave it.
-  if(/^(?:cmd|powershell|pwsh|WindowsTerminal|conhost|regedit|wscript)$/i.test(app)&&
+  if(/^(?:cmd|powershell|pwsh|WindowsTerminal|conhost|regedit|wscript|Terminal|iTerm2?|Script Editor|Automator)$/i.test(app)&&
      !['move','scroll'].includes(step.kind)&&!(step.kind==='key'&&globalKey(step.value)))
     fail('Nova stopped at a system tool. Please take over.')
   const explicit=directEffect(proposal)
@@ -422,7 +432,7 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
     // often. For a control with no name, take the identity again right before
     // the input and use it when the window, app and kind of control still
     // match. A step the user approved keeps its original identity.
-    if(!confirmed&&Number.isInteger(step.x)&&!target.control){
+    if(!mac&&!confirmed&&Number.isInteger(step.x)&&!target.control){
       const fresh=await run({...step,op:'prepare'},signal).catch(()=>undefined)
       active()
       if(fresh?.stamp&&!fresh.control&&fresh.window===target.window&&fresh.app===target.app&&
@@ -447,13 +457,13 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
       // Picking something in Start or Search launches an app. Looking too
       // soon shows the old desktop and the model opens Start again.
       // Wait for the launched window instead of a fixed time: see below.
-      else if(step.kind!=='type'&&/^(?:StartMenuExperienceHost|SearchHost|SearchApp)$/i.test(target.app||'')){
+      else if(step.kind!=='type'&&launcher.test(target.app||'')){
         settle=550
         task.leaving={window:target.window,until:Date.now()+3200}
       }
       // Search results arrive a moment after the last letter. A look taken
       // too early shows an empty or half-filled list.
-      else if(step.kind==='type'&&/^(?:StartMenuExperienceHost|SearchHost|SearchApp)$/i.test(target.app||''))settle=1100
+      else if(step.kind==='type'&&launcher.test(target.app||''))settle=1100
       continuingBatch=task.queue.length>0
       task.history.push(describe(step,target))
       task.lastKind=step.kind
@@ -538,7 +548,7 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
       // Tell the model why instead of ending the task. It sees this in the
       // history beside the next screenshot and can click the field first.
       setback(task,label(step)+' — '+(target?.windowChanged?'a different window is now active.':
-        missed[step.kind]||'Windows found no enabled, unprotected control at that point.'))
+        missed[step.kind]||system+' found no enabled, unprotected control at that point.'))
       continue
     }
     return task.pending={label:label(step,target),target,step}

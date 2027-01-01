@@ -101,7 +101,7 @@ export function WindowsDraft({app,live,shortcut,draft,take,active,setActive,susp
   function move(step:'undo'|'redo'){jump(step);notify('')}
   async function copy(){
     try{await navigator.clipboard.writeText(text);notify('Copied')}
-    catch{field.current?.select();notify('Press Ctrl + C to copy.')}
+    catch{field.current?.select();notify(app.name==='macOS'?'Press Command + C to copy.':'Press Ctrl + C to copy.')}
   }
   return <section className="winDraft" aria-label="SignFlow editor">
     <div className="draftPaper">
@@ -116,7 +116,7 @@ export function WindowsDraft({app,live,shortcut,draft,take,active,setActive,susp
       <textarea aria-label="Your draft" {...binding} value={text} readOnly={active}
         onChange={e=>{notify('');edit(e.target.value)}}
         onKeyDown={e=>{
-          if(!e.ctrlKey||active)return
+          if(active||!(app.name==='macOS'?e.metaKey:e.ctrlKey))return
           const k=e.key.toLowerCase()
           if(k==='z'||k==='y'){e.preventDefault();move(k==='y'||e.shiftKey?'redo':'undo')}
         }}

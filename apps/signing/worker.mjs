@@ -61,7 +61,7 @@ export default {
       if(!ip)return fail(403,'access')
       const model=req.headers.get('X-SignFlow-Model')
       if(model!==null&&(url.pathname!=='/desktop/session'||!desktopModels.includes(model)))return fail(400,'invalid_request')
-      const mac=url.pathname==='/desktop/dive'&&req.headers.get('X-SignFlow-Platform')==='macOS'
+      const mac=(computer||url.pathname==='/desktop/dive')&&req.headers.get('X-SignFlow-Platform')==='macOS'
       const input=text?await readText(req,context,computer):undefined
       if(text&&!input)return fail(400,'invalid_request')
       // Forward only validated fields over the internal binding. No camera,
@@ -139,9 +139,9 @@ export class SigningLedger {
         // One short-lived, single-use continuation per client and goal: the
         // model's last call, answered by this app's next screenshot. The
         // follow-up and assessment paths must not consume a pending plan.
-        const turn={}
+        const turn={mac:req.headers.get('platform')==='macOS'}
         const plan=input.op==='plan'
-        const fingerprint=plan?await digest(salt+JSON.stringify([input.goal,input.prior,input.previous])):null
+        const fingerprint=plan?await digest(salt+JSON.stringify([turn.mac,input.goal,input.prior,input.previous])):null
         if(plan){
           for(const [client,entry] of this.frames)if(entry.expires<=Date.now())this.frames.delete(client)
           const cached=this.frames.get(id)

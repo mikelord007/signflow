@@ -55,7 +55,7 @@
 .signActions .icon:hover:not(:disabled){background:var(--soft);color:var(--ink)}
 .signActions .signDelete .icon:hover:not(:disabled){background:#fde8ea;color:#b3212f}
 
-/* My Signs as a page of the Windows app, laid out like the Flow Dive page. */
+/* My Signs as a page of the desktop app, laid out like the Flow Dive page. */
 dialog.mySignsPage{
   position:static;display:flex;flex-direction:column;gap:16px;width:100%;max-width:720px;max-height:none;
   margin:0 auto;padding:24px var(--gutter);border:0;background:none;color:inherit;box-shadow:none;overflow:visible;overflow-wrap:anywhere

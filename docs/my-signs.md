@@ -6,7 +6,7 @@ It works when the ASL translation comes back empty.
 
 ## Using it
 
-1. On Windows, open the **My Signs** tab or go to **My Signs** in the Quick tour.
+1. On Windows or Mac, open the **My Signs** tab or go to **My Signs** in the Quick tour.
    In the tour, **Continue** skips training without using the camera.
 2. Choose **Add a sign** and enter the text the sign should type.
 3. Choose **Record the sign**. Make the sign once, then hold still.
@@ -26,7 +26,8 @@ this:
 | --- | --- | --- |
 | No translation, strong saved sign | Saved text is shown for review. You choose Insert. | Saved text becomes the request. |
 | Translation contains the saved text | Ordinary flow, text appears once. | Ordinary flow. |
-| Translation differs | Translation is kept. **Use my sign** is offered, with Undo. | Translation is used. The saved sign is shown beside it. |
+| Translation differs and at least half the gestures match saved signs | Saved text replaces the translation. Manual Finish can insert it with context off. | Saved text becomes the request. |
+| Translation differs in a longer take with fewer than half the gestures matched | Translation is kept. **Use my sign** is offered, with Undo. | Translation is used. The saved sign is shown beside it. |
 | Weak or ambiguous match, feature off, nothing saved | Ordinary flow. Hand tracking does not load. | Ordinary flow. |
 
 ## How it works

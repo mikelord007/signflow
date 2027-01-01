@@ -190,7 +190,7 @@ export function CameraPanel({flowbar,done,hasText,onCode,busy,setBusy,onText,rep
     let continued=false
     let input:MediaStream|undefined
     const take=new Live({
-      manualFinish:window.platform?.name==='Windows',
+      manualFinish:!!window.platform,
       continuation:allowContinuation&&!piece&&!replacing&&!review?.replacing?offerContinuation:undefined,
       nextTurn:s=>{continued=true;review?.nextTurn(s);setInterim('')},
       status:s=>{
@@ -210,7 +210,7 @@ export function CameraPanel({flowbar,done,hasText,onCode,busy,setBusy,onText,rep
     void take.start(localLive?'app://signflow':API_ORIGIN,credential,camera)
   }
   const desktop=!!window.platform&&!tour
-  const tourCue=tour==='camera'&&window.platform?.name==='Windows'&&busy
+  const tourCue=tour==='camera'&&!!window.platform&&busy
   return <div className="capture" hidden={hide} data-active={busy||checking}>
     {localLive&&!busy&&locked&&remaining!==undefined&&<p role="status">
       {remaining===-1?<>Couldn’t check live signing. <button className="link"

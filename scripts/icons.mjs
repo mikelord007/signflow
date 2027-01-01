@@ -6,7 +6,7 @@ function chunk(type,data){
   return Buffer.concat([integer(data.length),body,integer(crc32(body))])
 }
 const original={tile:[8,77,70],ink:[255,251,239],dot:[255,137,83]}
-const windows={tile:[73,68,189],ink:[255,255,255],dot:[255,173,134]}
+const iris={tile:[73,68,189],ink:[255,255,255],dot:[255,173,134]}
 function mark(x,y,palette){
   const line=(x,y,a,b,c,d)=>Math.hypot(x-(a+(b-a)*Math.min(1,Math.max(0,(x-a)/(b-a)))),
      y-(d+(c-d)*(0.5+0.5*Math.cos(Math.PI*Math.min(1,Math.max(0,(x-a)/(b-a)))))))<2.5
@@ -31,6 +31,8 @@ export function icon(n,palette=original){
   return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',Buffer.concat([integer(n),integer(n),Buffer.from([8,6,0,0,0])])),chunk('IDAT',deflateSync(buf)),chunk('IEND',Buffer.alloc(0))])
 }
 
+export const desktopIcon=size=>icon(size,iris)
+
 // Native sizes for Windows title bars, notification icons and Explorer at common DPI scales.
 export function windowsIcon(){
   const sizes=[16,20,24,32,40,48,64,128,256]
@@ -39,7 +41,7 @@ export function windowsIcon(){
   directory.writeUInt16LE(sizes.length,4)
   let offset=directory.length
   const images=sizes.map((size,i)=>{
-    const png=icon(size,windows),entry=6+16*i
+    const png=desktopIcon(size),entry=6+16*i
     directory[entry]=directory[entry+1]=size===256?0:size
     directory.writeUInt16LE(1,entry+4)
     directory.writeUInt16LE(32,entry+6)
@@ -78,18 +80,18 @@ function bitmap(width,height,pixel){
 export function installerArt(){
   const night=[36,36,86]
   const side=bitmap(164,314,(x,y)=>{
-    const logo=mark((x-82)/2.6+20,(y-108)/2.6+20,windows)
+    const logo=mark((x-82)/2.6+20,(y-108)/2.6+20,iris)
     if(logo)return logo
     const wave=y-246-40*Math.cos(Math.PI*(x-5)/164)
     const light=Math.abs(wave)<5||Math.abs(wave-24)<5||Math.abs(wave-48)<5
-    return windows.tile.map((v,i)=>v+(night[i]-v)*y/314+(light?22:0))
+    return iris.tile.map((v,i)=>v+(night[i]-v)*y/314+(light?22:0))
   })
-  const header=bitmap(150,57,(x,y)=>mark(x-96,y-8, {ink:windows.tile,dot:[236,113,62]})??windows.ink)
+  const header=bitmap(150,57,(x,y)=>mark(x-96,y-8, {ink:iris.tile,dot:[236,113,62]})??iris.ink)
   return {side,header}
 }
 
 export function icons(){
-  writeFileSync('dist/web/icon32.png',icon(32,windows))
+  writeFileSync('dist/web/icon32.png',desktopIcon(32))
   writeFileSync('dist/desktop/icon.ico',windowsIcon())
   mkdirSync('dist/windows',{recursive:true})
   const {side,header}=installerArt()

@@ -424,3 +424,22 @@ test('Nova chains each screenshot to the model’s last call, one provider reque
   assert.equal(bodies.length,count+2)
   assert.equal((await post({...request,pending:{call:'injected'}})).status,400)
 })
+
+test('Nova isolates Mac desktop instructions and pending frames from Windows on the same client',async t=>{
+  const f=fixture(t),client=randomUUID(),bodies=[]
+  f.provider.mock.mockImplementation(async(_,opts)=>{
+    const body=JSON.parse(opts.body)
+    bodies.push(body)
+    return Response.json({status:'completed',output:[{type:'computer_call',call_id:'opaque',status:'completed',
+      actions:[{type:'click',button:'left',x:1,y:1}]}]})
+  })
+  for(const platform of ['macOS','Windows','macOS','macOS']){
+    const input={op:'plan',goal:'Open Settings',history:[],image:'/9j/AAAA'}
+    assert.equal((await f.post({client,path:'nova',headers:{'X-SignFlow-Platform':platform},input})).status,200)
+    const {instructions}=bodies.at(-1)
+    assert.equal(instructions.includes('Command+Space'),platform==='macOS')
+    assert.equal(instructions.includes('Windows key'),platform==='Windows')
+    assert.match(instructions,/Never handle credentials/)
+    assert.equal(bodies.at(-1).input.at(-1).type==='computer_call_output',bodies.length===4)
+  }
+})

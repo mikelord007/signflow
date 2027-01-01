@@ -281,9 +281,9 @@ export function QuickBar(){
   const capturing=!!stream&&(phase==='starting'||phase==='signing')
   const visible=capturing&&preview
   const hint=capturing&&hiddenNote
-  const nova=!!dive&&bar.name!=='macOS'
+  const nova=!!dive
   const [draftTarget,setDraftTarget]=useState(false)
-  const plainPaste=!contextual&&!dive&&bar.name!=='macOS'
+  const plainPaste=!contextual&&!dive
   const height=(visible?170:hint?86:44)+(nova?32:0)
   const panel=session.current&&nova
   useLayoutEffect(()=>{
@@ -596,8 +596,8 @@ export function QuickBar(){
     setMessage(reason)
     setPhase(retry.current&&latest.current?'review':'error')
   }
-  // A saved sign is only ever offered. Using it takes the same explicit
-  // step, and the same single commit, as any reviewed translation.
+  // With no translation, offer the sign for review. A saved-sign take can
+  // use the normal single insertion path after an explicit Finish.
   async function offerSaved(value:string,finished=false){
     take.current=undefined
     setStream(undefined)
@@ -610,8 +610,7 @@ export function QuickBar(){
     const label=await destination.current
     if(closed.current)return
     if(scope.current!=='off'){accept(value);revise(n=>n+1)}
-    // The user already pressed Finish, as for any Windows dictation.
-    if(finished&&bar.name!=='macOS'&&scope.current==='off'&&label&&confirmed.current)return void insert(value)
+    if(finished&&scope.current==='off'&&label&&confirmed.current)return void insert(value)
     setTarget(label)
     setText(value)
     setMessage('SignFlow recognized your saved sign. Check it before inserting.')
@@ -684,7 +683,7 @@ export function QuickBar(){
     planBusy(true)
     try{
       if(typed.current){
-        await bar.resize(164,bar.name==='macOS'?44:76)
+        await bar.resize(164,76)
         if(closed.current||seq!==checked.current)return
       }
       const action=await bar.divePlan(value)
@@ -750,7 +749,7 @@ export function QuickBar(){
     let began=0,duration:number|undefined
     const elapsed=()=>(performance.now()-began)/1000
     const live=new Live({
-      manualFinish:bar.name!=='macOS',
+      manualFinish:true,
       status:s=>{
         if(closed.current||take.current!==live)return
         if(s.startsWith('Signing')){
@@ -784,9 +783,9 @@ export function QuickBar(){
         const fix=sign.kind==='correction'||sign.kind==='replace'?sign.text:''
         offerSign(fix)
         const rows=review.finish('quick',value,id,elapsed())
-        // A Windows dictation Finish accepts the final wording. Keep incomplete
+        // An explicit dictation Finish accepts the final wording. Keep incomplete
         // captures, context, re-signs and commands on their review paths.
-        const directFinish=bar.name!=='macOS'&&confirmed.current&&!mode.current&&
+        const directFinish=confirmed.current&&!mode.current&&
           scope.current==='off'&&!retry.current&&!notice&&!fix
         const flagged=!directFinish&&(!!notice||checkOutput(value,duration)||restarts(rows).length||rows.some(row=>row.earlier))
         // Only publish a destination once the user has finished or the
@@ -999,7 +998,7 @@ export function QuickBar(){
       </div>
       {turns.length>0?<ol className="novaTurns" aria-live="polite">{turns.slice(caption?-1:-2).map((turn,i)=>
         <li key={i+turn.text} data-who={turn.who}><b>{turn.who==='you'?'You':'Nova'}</b>{turn.text}</li>)}</ol>:
-        !caption&&phase!=='error'&&<p className="novaHint">Sign to me. Say hi, ask something, or tell me what to do on this PC. Pause when you finish. Esc closes me.</p>}
+        !caption&&phase!=='error'&&<p className="novaHint">Sign to me. Say hi, ask something, or tell me what to do on this computer. Pause when you finish. Esc closes me.</p>}
       {phase==='error'&&message&&<p role="status">{message}</p>}
       {phase==='review'&&plan&&<div className="novaConfirm">
         <p role="status">{message}</p>
@@ -1133,7 +1132,7 @@ export function QuickBar(){
             draftTarget?(target?'Review before inserting.':'Copy the translation to keep it.'):
             contextual&&target?'Check the recipient before inserting.':hotkey==='unavailable'?recoverKeys+' is unavailable. Choose Copy text and paste it yourself.':
             hotkey==='loading'?'Preparing shortcut…':<>
-              {!target&&commit.current!=='failed'&&(plainPaste?'No active window for paste. ':'SignFlow couldn’t confirm a text box. ')}
+              {!target&&commit.current!=='failed'&&(plainPaste&&bar.name!=='macOS'?'No active window for paste. ':'SignFlow couldn’t confirm a text box. ')}
               Click a text box, then press <b className="recoveryKeys">{recoverKeys}</b> to insert your text.
             </>}
         </p>}

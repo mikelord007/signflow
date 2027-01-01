@@ -55,7 +55,9 @@ function SignCamera({app,prompt,onTake,children,page,busy,note,results,hint}:Cam
         take:result=>{if(!closed)report.current(result)},
         failed:()=>fail('Hand tracking couldn’t start on this computer. Live signing still works without My Signs.')
       })
-    }).catch(()=>fail('SignFlow couldn’t use your camera. Check that it is connected and allowed in Windows privacy settings.'))
+    }).catch(()=>fail(app.name==='macOS'?
+      'SignFlow couldn’t use your camera. Check the connection and allow access in System Settings → Privacy & Security → Camera.':
+      'SignFlow couldn’t use your camera. Check that it is connected and allowed in Windows privacy settings.'))
     function draw(frame:RawFrame,aspect:number){
       if(closed)return
       setStage(current=>current==='loading'?'waiting':current)
@@ -154,7 +156,7 @@ export function MySigns({app,close,page=false,enroll=false}:{app:Platform,close:
     }
     if(!editing&&!removing)previousAction.current=undefined
   },[page,editing?.id,removing,view.name])
-  // A non-modal Windows page doesn't receive the native dialog cancel event.
+  // A non-modal desktop page doesn't receive the native dialog cancel event.
   useEffect(()=>{
     if(!page||enroll)return
     function escape(event:KeyboardEvent){
@@ -357,7 +359,7 @@ export function MySigns({app,close,page=false,enroll=false}:{app:Platform,close:
     {body}
   </dialog>
   const explanation=<>
-    <p>Your signs are matched on this computer by hand shape and movement. The examples are stored only in your Windows profile as hand positions. No video is saved, and adding or testing a sign sends nothing anywhere.</p>
+    <p>Your signs are matched on this computer by hand shape and movement. The examples are stored only in your SignFlow profile as hand positions. No video is saved, and adding or testing a sign sends nothing anywhere.</p>
     <p>Live signing still sends your camera video to Sign-Speak for ASL translation, including while you make a personal sign. SignFlow then offers your saved text for you to accept.</p>
     <p>My Signs does not learn ASL grammar, facial expressions or signs that have no movement.</p>
   </>
@@ -371,7 +373,7 @@ export function MySigns({app,close,page=false,enroll=false}:{app:Platform,close:
       <div className="sectionTitle"><h2 id="signHelpTitle">How My Signs works</h2>
         <IconButton label="Close help" onClick={()=>help.current?.close()}><X/></IconButton></div>
       <p>Use personal signs for names, words and phrases in Dictation and Flow Dive.</p>
-      <p>Adding or testing signs works offline. Only hand positions are saved in your Windows profile. SignFlow matches hand shape and movement.</p>
+      <p>Adding or testing signs works offline. SignFlow saves your text and hand positions on this computer. No video is saved. SignFlow matches hand shape and movement.</p>
       <p>During live signing, Sign-Speak still receives video for translation. A matching sign can supply the words for your draft or Nova request.</p>
       <p>My Signs doesn’t learn facial expressions, grammar or signs without movement.</p>
     </dialog>:view.name==='list'&&state&&<details className="signPrivacy"><summary>How My Signs works</summary>
