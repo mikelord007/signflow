@@ -404,7 +404,7 @@ export function Workspace(){
           warn('');setDive(false);setMySigns(true)
         }}><Hand/>My Signs</button>}
         {!windows&&<button aria-pressed={!inlineDive&&!signsPage&&form} onClick={()=>showEditor(true)}><ClipboardList/>Support form</button>}</div>
-  const editor=windows?<WindowsDraft app={app} draft={draft} active={active} setActive={setActive}
+  const editor=windows?<WindowsDraft suspended={tour} app={app} draft={draft} active={active} setActive={setActive}
     shortcut={shortcut} take={take} live={live&&!pendingRestart}/>:form?<FormSession key={String(live)+reset} app={app} live={live&&!pendingRestart}/>:
     <Session key={String(compare)+live+reset} {...{app,compare,shortcut,take}} live={live&&!pendingRestart}/>
   return <div id="workspace" className={'workspace '+(app?'panel '+app.name.toLowerCase():'demo')}>
@@ -435,7 +435,11 @@ export function Workspace(){
     </div>}
     {warning&&<p role="status" className="notice">{warning}</p>}
     {windows?<div className="winEditorPage" hidden={inlineDive||signsPage}>{editor}</div>:editor}
-    {tour&&<Tour shortcut={shortcut} close={()=>{open(false);window.dispatchEvent(new Event('signflow:allowance'))}}
+    {tour&&<Tour shortcut={shortcut} close={openEditor=>{
+      if(openEditor&&windows)showEditor(false)
+      open(false)
+      window.dispatchEvent(new Event('signflow:allowance'))
+    }}
       acceptDraft={live&&!form&&!inlineDive&&!signsPage?s=>take.current?.(s)??false:undefined}/>}
   </div>
 }

@@ -263,6 +263,11 @@ try{
     let sounds=true,automatic=true,dismissSeconds=5,preview=true,autoFrame=true
     window.platform={name:'Windows',localLive:true,
       draftFocus:async active=>{window.focusedDraft=active},
+      onDraft:handler=>{
+        if(window.draftHandler)throw Error('Duplicate Flowbar destinations')
+        window.draftHandler=handler
+        return ()=>{delete window.draftHandler}
+      },
       startDraft:async()=>{if(!focusedDraft)return false;desktopCalls.push('flowbar');return true},
       sounds:async value=>sounds=value??sounds,
       diveMascot:async value=>window.showMascot=value??window.showMascot,
@@ -349,7 +354,9 @@ try{
     assert.doesNotMatch(await p.locator('body').innerText(),/API key|spending cap|sign with code|credit|one hour|check your account/i)
   }
   await noCredentials()
-  assert.match(await tour.innerText(),/No sign-in or access code needed.*camera video to Sign-Speak.*microphone stays off/s)
+  assert.match(await tour.innerText(),/Sign-Speak receives video for translation and possible training.*microphone stays off/s)
+  assert.equal(await tour.locator('.tourFilm').count(),1)
+  assert.equal(await tour.locator('.waveHand').evaluate(el=>el.getAnimations().length),0)
   await click('Let’s start')
   await text('Meet Nova')
   await text('Ctrl + Alt + Space')
@@ -367,23 +374,33 @@ try{
   assert.deepEqual(await p.evaluate(()=>desktopCalls),[])
   await noCredentials()
   await click('Cancel')
-  for(let i=0;i<4;i++)await click('Skip step')
+  await click('Skip step')
   await fit()
+  await text('Step 3 of 3')
   await text('Caps Lock')
-  await text('Ctrl + Shift + Space')
-  assert.match(await tour.innerText(),/shortcut starts your camera immediately/)
-  const pill=tour.getByRole('group',{name:'Practice signing bar'})
-  const bounds=await pill.boundingBox()
-  assert(bounds&&bounds.width===160&&bounds.height===40)
-  await button('Cancel sample').press('Enter')
-  await text('Canceled. Your reply is empty.')
-  assert.equal(await tour.getByLabel('Reply').inputValue(),'')
-  await click('Try again')
-  await button('Insert sample').press('Space')
-  await text('Inserted once. Nothing sent.')
-  assert.equal(await tour.getByLabel('Reply').inputValue(),'Thursday works for me.')
+  const field=tour.getByLabel('Practice reply')
+  await field.click()
+  assert(await p.evaluate(()=>focusedDraft))
+  await field.fill('Hello Maya.')
+  await field.evaluate(el=>el.setSelectionRange(6,10))
+  const event=(phase,id,value)=>p.evaluate(([phase,id,text])=>draftHandler({phase,id,text}),[phase,id,value])
+  assert(await event('start',10))
+  assert(await button('Skip step').isDisabled())
+  assert(!await field.isEditable())
+  assert(await event('end',10))
+  assert.equal(await field.inputValue(),'Hello Maya.')
+  assert(await event('start',11))
+  assert(!await event('insert',10,'Stale'))
+  assert(await event('insert',11,'Ada'))
+  assert(!await event('insert',11,'Duplicate'))
+  assert(await event('end',11))
+  assert.equal(await field.inputValue(),'Hello Ada.')
+  assert.equal(await field.evaluate(el=>el.selectionStart),9)
   assert.equal(await p.evaluate(()=>fixture.tracks.length),0)
   await next()
+  await text('You’re ready.')
+  assert.equal(await tour.locator('.tourExtras').count(),0)
+  assert(!await p.evaluate(()=>focusedDraft))
   await click('Open editor')
   await closed()
   const openDive=p.getByRole('button',{name:'Flow Dive',exact:true})

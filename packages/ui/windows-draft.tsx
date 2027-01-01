@@ -1,4 +1,4 @@
-import {useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {useLayoutEffect,useRef,useState} from 'react'
 import {Copy,Redo2,Trash2,Undo2} from 'lucide-react'
 import {direct,History,invitation} from '../core/draft'
 import {CameraPanel} from './camera'
@@ -19,34 +19,31 @@ export function useDraft(){
   return {history,edit,move}
 }
 type Props={
-  app:Platform,live:boolean,shortcut:string,draft:ReturnType<typeof useDraft>,
+  app:Platform,live:boolean,suspended:boolean,shortcut:string,draft:ReturnType<typeof useDraft>,
   take:{current?: (value:string)=>boolean},active:boolean,setActive:(active:boolean)=>void
 }
-export function WindowsDraft({app,live,shortcut,draft:{history,edit,move:jump},take,active,setActive}:Props){
+// Only one field may acknowledge an insertion. Suspend the editor while its
+// modal tour owns the shortcut, and never share the two fields’ histories.
+export function useFlowbarField({app,draft:{history,edit},setActive,suspended,onStart,onInsert}:
+  Pick<Props,'app'|'draft'|'setActive'> & {suspended?:boolean,onStart?:()=>void,onInsert?:()=>void}){
   const field=useRef<HTMLTextAreaElement>(null)
   const range=useRef<{id:number,start:number,end:number,revision:number}>()
   const caret=useRef<number>()
-  const [notice,notify]=useState('')
-  const text=history.current.text
-  const words=text.match(/\S+/g)?.length||0
-  const key=shortcut==='Double Caps Lock'?'Caps Lock × 2':formatShortcut(shortcut)
+  const callbacks=useRef({edit,onStart,onInsert})
+  callbacks.current={edit,onStart,onInsert}
   useLayoutEffect(()=>{
     if(caret.current===undefined||!field.current)return
     field.current.setSelectionRange(caret.current,caret.current)
     caret.current=undefined
   })
-  useEffect(()=>{
-    take.current=value=>{
-      if(range.current||history.current.text.trim())return false
-      edit(value)
-      return true
-    }
+  useLayoutEffect(()=>{
+    if(suspended)return
     const off=app.onDraft?.(({id,phase,text:value})=>{
       const el=field.current
       if(!el)return false
       if(phase==='start'){
         range.current={id,start:el.selectionStart,end:el.selectionEnd,revision:history.revision}
-        notify('')
+        callbacks.current.onStart?.()
         setActive(true)
         return true
       }
@@ -64,11 +61,35 @@ export function WindowsDraft({app,live,shortcut,draft:{history,edit,move:jump},t
       const gap=/\S$/.test(before)&&!/[([{“‘]$/.test(before)&&!/^\p{P}/u.test(translated)?' ':''
       const prefix=before+gap+translated
       caret.current=prefix.length
-      edit(prefix+(/^[\p{L}\p{N}]/u.test(after)?' ':'')+after)
+      callbacks.current.edit(prefix+(/^[\p{L}\p{N}]/u.test(after)?' ':'')+after)
+      callbacks.current.onInsert?.()
       return true
     })
-    return ()=>{off?.();take.current=undefined;void app.draftFocus?.(false)}
-  },[app,history,setActive,take])
+    return ()=>{
+      off?.()
+      range.current=undefined
+      void app.draftFocus?.(false)
+    }
+  },[app,history,setActive,suspended])
+  return {ref:field,onFocus:()=>void app.draftFocus?.(true),onBlur:()=>void app.draftFocus?.(false)}
+}
+
+export function WindowsDraft({app,live,shortcut,draft,take,active,setActive,suspended}:Props){
+  const {history,edit,move:jump}=draft
+  const [notice,notify]=useState('')
+  const binding=useFlowbarField({app,draft,setActive,suspended,onStart:()=>notify('')})
+  const field=binding.ref
+  const text=history.current.text
+  const words=text.match(/\S+/g)?.length||0
+  const key=shortcut==='Double Caps Lock'?'Caps Lock × 2':formatShortcut(shortcut)
+  useLayoutEffect(()=>{
+    take.current=value=>{
+      if(active||history.current.text.trim())return false
+      edit(value)
+      return true
+    }
+    return ()=>{take.current=undefined}
+  },[active,history,take])
   async function start(){
     notify('')
     field.current?.focus()
@@ -92,8 +113,7 @@ export function WindowsDraft({app,live,shortcut,draft:{history,edit,move:jump},t
           <IconButton label="Clear draft" disabled={active||!text} onClick={()=>{edit('');notify('');field.current?.focus()}}><Trash2/></IconButton>
         </div>
       </div>
-      <textarea aria-label="Your draft" ref={field} value={text} readOnly={active}
-        onFocus={()=>void app.draftFocus?.(true)} onBlur={()=>void app.draftFocus?.(false)}
+      <textarea aria-label="Your draft" {...binding} value={text} readOnly={active}
         onChange={e=>{notify('');edit(e.target.value)}}
         onKeyDown={e=>{
           if(!e.ctrlKey||active)return

@@ -202,17 +202,142 @@
 .windows .winKeyEdit p {margin:6px 0 10px;color:var(--muted)}
 .windows .winKeyEdit label {font-weight:550}
 
-.windows .novaIntro {
-  display:flex;gap:16px;align-items:center;border-radius:16px;
-  background:var(--sf-night);color:white;padding:16px;
-}
-.windows .novaIntro svg {flex:none;width:72px;height:72px}
-.windows .novaIntro strong,.windows .novaIntro span {display:block;line-height:1.45}
-.windows .novaIntro strong {font-size:1.04rem;color:var(--sf-mint);margin-bottom:4px}
-.windows .tour .novaStart {margin:16px 0;line-height:1.6}
-.windows .novaStart kbd {font:650 .87rem Inter,sans-serif;color:var(--sf-iris);white-space:normal}
-.windows .novaExamples {display:grid;gap:10px}
-.windows .novaExamples p {margin:0;color:var(--muted);line-height:1.5}
-.windows .novaExamples b {display:block;color:var(--ink)}
 .novaConnection{display:grid;gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid #cecfdf}
 .novaConnection h3,.novaConnection p{margin:0}
+
+/* Windows Quick tour. Keep the feature demonstration and its instruction together. */
+.sfDesktop dialog.winTour {height:min(648px,100dvh);width:min(526px,100vw)}
+@media(max-width:526px){
+  .sfDesktop dialog.winTour {height:100dvh}
+}
+.winTour .tourBody {display:flex;flex-direction:column}
+.winTour .tourStep {margin-block:auto}
+.winTour .tourStep:not(.welcome,.finish) {margin-top:0}
+.winTour .tourProgress i {background:#e8e8f6}
+.winTour .tourProgress {margin-bottom:18px}
+.winTour .tourStep .tourTip {font-size:.8rem;padding-top:14px;border-top:1px solid var(--line);margin-top:20px}
+.sfDesktop .winTour .novaStart,.winTour .tourPractice p {font-size:var(--sf-body);color:var(--ink);line-height:1.6}
+.winTour .tourStep kbd {font:650 .86rem Inter,sans-serif;color:var(--sf-iris);border-color:#c7cae6;box-shadow:0 2px #dcdef2}
+.winTour .tourStep .practiceSigns {background:var(--sf-paper);margin-block:14px}
+.winTour .practiceSigns button {border-color:var(--line);border-radius:9px}
+.winTour .practiceSigns button[aria-pressed=true] {background:var(--sf-iris);color:white}
+.winTour .tourStep .capture,.winTour .tourStep .capture .cameraState {background:var(--sf-paper)}
+.winTour .tourStep .framingGuide {background:transparent;margin:0;padding:0 0 8px;color:var(--muted)}
+.winTour .tourStep .capture .frame {margin:0 0 8px;outline:none}
+.winTour .tourStep .capture .frame video {background:#18183a}
+.winTour .tourStep .capture .tourCue {
+  display:flex;gap:10px;align-items:center;background:var(--sf-night);color:white;
+  border-radius:10px;padding:12px 14px;font-size:1rem;font-weight:660;line-height:1.35
+}
+.winTour .tourStep .capture .tourCue svg {color:var(--sf-peach)}
+.winTour .tourStep .capture .tourCue[data-ready=true] svg {color:var(--sf-mint)}
+.winTour .tourStep .capture .tourCue:has(+.frame) {border-radius:10px 10px 0 0}
+.winTour .tourCue+.frame video {border-radius:0 0 10px 10px}
+.winTour .tourStep.camera:has(.tourCue,.tourResult) :is(.tourIntro,.framingGuide) {display:none}
+.winTour .tourStep .tourResult {background:var(--soft);border:0;color:var(--sf-night)}
+.winTour .tourPractice label {font-size:var(--sf-body);font-weight:640;margin:16px 0 7px}
+.winTour .tourPractice textarea {
+  display:block;width:100%;border:1px solid #888aa2;border-radius:12px;resize:none;
+  background:white;padding:13px 14px;font:400 1rem/1.55 Inter,sans-serif
+}
+.winTour .tourPractice textarea:focus {outline:3px solid #dcdafe;border-color:var(--sf-iris);outline-offset:0}
+.winTour .tourPractice p[role=status] {color:var(--muted);font-size:var(--sf-small);margin:12px 0}
+.winTour .finish {text-align:center}
+.winTour .finishMark {margin:auto;background:var(--sf-mint);color:var(--sf-night)}
+.winTour .finish .tourIntro {margin:16px auto;max-width:330px;line-height:1.9}
+.winTour .tourPractice b {white-space:nowrap}
+.winTour .tourFilm {position:relative}
+.winTour .tourFilm .filmControl {
+  position:absolute;bottom:7px;right:7px;background:#171739d9;color:white;
+  width:30px;height:30px;min-height:30px;border-radius:50%;border:1px solid #ffffff5c
+}
+.winTour .tourFilm .filmControl:hover:not(:disabled) {background:#484887;color:white}
+.winTour .filmControl svg {width:14px;height:14px}
+.winTour .filmControl:focus-visible {outline-color:var(--sf-mint)}
+.winTour .requestArm {transform-origin:238px 188px;transform:rotate(11deg)}
+.winTour .novaFlight {transform:translate(341px,79px)}
+.winTour .novaFlight .pip {width:47px;height:47px}
+@media(prefers-reduced-motion:reduce){
+  .winTour .filmControl {display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+  .winTour .waveArm {transform-origin:250px 186px;animation:sfWaveArm 5s ease-in-out infinite}
+  .winTour .waveHand {transform-origin:244px 107px;animation:sfWave 5s ease-in-out infinite}
+  .winTour .waveLines {animation:sfAccent 5s ease-in-out infinite}
+  .winTour .helloBubble {transform-origin:284px 135px;animation:sfReply 5s ease-in-out infinite}
+  .winTour .requestArm {animation:sfRequest 6s ease-in-out infinite}
+  .winTour .requestBubble {transform-origin:146px 55px;animation:sfCommand 6s ease-in-out infinite}
+  .winTour .novaFlight {animation:sfFly 6s ease-in-out infinite}
+  .winTour .novaFlight .pipWings {transform-origin:center;animation:sfWings .38s ease-in-out infinite alternate}
+  .winTour .calcIcon {transform-origin:244px 68px;animation:sfTap 6s ease-out infinite}
+  .winTour .calcWindow {transform-origin:244px 68px;animation:sfOpen 6s ease-out infinite}
+  .winTour .tourFilm[data-paused=true] * {animation-play-state:paused}
+}
+@keyframes sfWaveArm {
+  0%,52%,100% {transform:rotate(0)}
+  12%,36% {transform:rotate(5deg)}
+  24% {transform:rotate(-3deg)}
+}
+@keyframes sfWave {
+  0%,52%,100% {transform:rotate(0)}
+  12%,36% {transform:rotate(14deg)}
+  24% {transform:rotate(-10deg)}
+}
+@keyframes sfAccent {
+  0%,9%,23%,34%,50%,100% {opacity:0}
+  17%,43% {opacity:1}
+}
+@keyframes sfReply {
+  0%,37%,100% {opacity:0;transform:scale(.75)}
+  46% {opacity:1;transform:scale(1.05)}
+  51%,89% {opacity:1;transform:scale(1)}
+}
+@keyframes sfRequest {
+  0%,8%,100% {transform:rotate(-20deg)}
+  26%,44% {transform:rotate(13deg)}
+  57%,90% {transform:rotate(3deg)}
+}
+@keyframes sfCommand {
+  0%,19%,88%,100% {opacity:0;transform:scale(.8)}
+  28%,81% {opacity:1;transform:scale(1)}
+}
+@keyframes sfFly {
+  0%,26%,100% {transform:translate(169px,124px)}
+  39% {transform:translate(186px,60px) rotate(-12deg)}
+  50% {transform:translate(215px,54px) scale(.85)}
+  61% {transform:translate(275px,96px) rotate(12deg)}
+  74%,86% {transform:translate(350px,66px)}
+  94% {transform:translate(261px,129px) rotate(-8deg)}
+}
+@keyframes sfWings {to {transform:scaleX(.91)}}
+@keyframes sfTap {0%,46%,57%,100% {transform:scale(1)} 51% {transform:scale(1.32)}}
+@keyframes sfOpen {
+  0%,52%,100% {opacity:0;transform:scale(.1)}
+  64%,89% {opacity:1;transform:scale(1)}
+}
+@media(max-height:580px){
+  .sfDesktop .winTour :is(.tourTop,.tourFoot) {padding-block:8px}
+  .winTour .tourStep .tourFilm {max-width:340px;margin:auto}
+  .winTour .tourProgress {margin-bottom:10px}
+  .sfDesktop .winTour h2 {margin:10px 0 6px;font-size:1.45rem}
+  .winTour .tourStep .tourTip {margin-top:10px;padding-top:8px}
+  .winTour .tourPractice textarea {height:90px}
+}
+@media(forced-colors:active){
+  .winTour .tourPractice textarea:focus {outline-color:Highlight}
+  .winTour .tourFilm svg {forced-color-adjust:none}
+}
+@media(max-height:540px){
+  .sfDesktop .winTour .tourBody {padding-block:4px 8px}
+  .winTour .tourStep:is(.nova,.camera) .tourIntro {display:none}
+  .winTour .tourStep.nova .tourFilm {max-width:264px}
+  .winTour .tourStep.nova .tourTip {margin-top:6px;padding-top:6px}
+  .winTour .tourStep .novaStart {margin:6px 0;font-size:.82rem}
+  .winTour .tourStep .practiceSigns {margin:7px 0;padding:8px}
+  .winTour .tourStep .practiceSigns p {margin-top:6px;font-size:.8rem}
+  .winTour .tourStep .capture {padding:8px}
+  .winTour .tourStep .framingGuide {font-size:.78rem;padding:0 0 4px;line-height:1.3}
+  .winTour .tourStep .framingGuide svg {display:none}
+  .winTour .tourStep .capture .tourCue {padding:8px 10px;font-size:.9rem}
+  .winTour .tourStep .capture .frame video {max-height:25dvh}
+}

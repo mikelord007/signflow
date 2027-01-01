@@ -6,6 +6,8 @@ Sign a request or search from the same **Ask Nova** screen. For computer control
 
 With **Keep signing while Nova works** on (the default), signed Flow Dive is one continuous session. A panel shows the camera, the words being recognised and a short You/Nova transcript. Each time you pause, Nova either answers or starts working, then goes back to listening in the same panel. Sign “hi” and it says hello. Ask a general question and it answers without looking at the screen. Ask for something on the PC and it works while the camera stays on, so you can sign to change direction or stop. This is turn-based on Sign-Speak’s recognition: Nova responds when a sentence is finished, not while you are mid-sign. The session closes on Esc or ×, or after 150 seconds with no signing, because live recognition uses Sign-Speak credits. A request that starts with a plain action word such as open, click or type skips the conversation check and goes straight to the screen.
 
+Drag the Nova panel by its title bar to move it, including to another display. The panel keeps that position as the conversation grows, within the available screen space. Moving the pointer while Nova is controlling it interrupts the task, so reposition the panel between requests.
+
 While a task runs, the Windows pointer itself is drawn as Nova. It glides to each target and is the pointer that clicks, so there is one pointer on screen and it stays visible over Start and Search. Your own pointer returns when the task pauses or ends, when SignFlow quits and at the next start. Moving the mouse stops the task. The panel stays where it is and steps aside if Nova needs to click underneath it.
 
 ## Computer control and interruptions

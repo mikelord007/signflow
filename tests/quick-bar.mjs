@@ -437,6 +437,10 @@ async function diveChecks(){
   // answers, works and goes back to listening in the same bar.
   await start({handsFree:true,live:true,preview:'always'})
   await page.locator('.quickBar.novaLive .novaCamera video').waitFor()
+  const header=page.locator('.novaLive .quickHead')
+  await header.locator('.novaGrip').waitFor()
+  assert.equal(await header.evaluate(el=>getComputedStyle(el).webkitAppRegion),'drag')
+  assert(await header.locator('button').evaluateAll(buttons=>buttons.every(el=>getComputedStyle(el).webkitAppRegion==='no-drag')))
   await click('Finish with Nova')
   await receive('Hi')
   await page.locator('.novaTurns li[data-who=nova]',{hasText:'Hello!'}).waitFor()

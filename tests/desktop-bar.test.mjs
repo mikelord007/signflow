@@ -1396,6 +1396,23 @@ test('“Open Settings” has no local shortcut: Nova takes it as a goal and obs
   close(win)
 })
 
+test('Dragging Nova to another display keeps the header in place as the conversation grows',async t=>{
+  const {win,invoke,close}=await commandBar(t,'command',async()=>{},true)
+  const resize=height=>invoke(win,'bar-resize',{width:308,height,live:true})
+  await resize(240)
+  win.getBounds=()=>({x:-800,y:300,width:308,height:240})
+  win.emit('will-move',{},win.getBounds())
+  win.emit('moved')
+  await resize(310)
+  assert.deepEqual([win.x,win.y],[-800,300])
+  await resize(420)
+  assert.deepEqual([win.x,win.y],[-800,260])
+  win.emit('moved')
+  await resize(240)
+  assert.deepEqual([win.x,win.y,win.focusable],[-800,300,false])
+  close(win)
+})
+
 test('A live session answers conversation without the screen and takes another request after a task',async t=>{
   const f=await commandBar(t,'command',async()=>{},true)
   const {win,invoke,close,talk}=f

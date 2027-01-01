@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Nova} from './pip'
-import {Hand,Check,Copy,EyeOff,X,MousePointer2,Video,TriangleAlert,FileText} from 'lucide-react'
+import {GripHorizontal,Hand,Check,Copy,EyeOff,X,MousePointer2,Video,TriangleAlert,FileText} from 'lucide-react'
 import {ContextReview,type SourceReview,type Scope} from './screen-context'
 import {direct,replace,type Draft,type Evidence} from '../core/draft'
 import {Live} from '../media/live'
@@ -988,7 +988,7 @@ export function QuickBar(){
         <button type="button" className="novaFace" aria-label="Finish with Nova" title="I’m done signing" disabled={phase!=='signing'} onClick={finish}>
           <Nova state={talking?'signing':processing?'thinking':'waiting'}/>
         </button>
-        <strong>Nova</strong>
+        <strong>Nova</strong><GripHorizontal className="novaGrip" aria-hidden="true"/>
         <button type="button" className="quickFinish" disabled={phase!=='signing'} title={action} aria-label={action} onClick={finish}><Check/></button>
         {cross}
       </div>
@@ -1019,6 +1019,7 @@ export function QuickBar(){
     {expanded?<><div className="quickHead">
       {nova?<Nova state={phase==='done'?'done':'review'}/>:dive?<MousePointer2/>:phase==='error'?<TriangleAlert/>:<FileText/>}
       <strong>{nova?'Nova':dive?'Flow Dive':phase==='review'?'Your translation':'SignFlow'}</strong>
+      {nova&&<GripHorizontal className="novaGrip" aria-hidden="true"/>}
       {cross}
     </div>
       {receipt.length>0&&<div role="status" className="diveReceipt">

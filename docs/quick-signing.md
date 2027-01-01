@@ -2,6 +2,8 @@
 
 For commands, select **[Flow Dive](flow-dive.md)** or click Nova, the floating butterfly. The camera preview sits above Nova with × and ✓ beside the butterfly. A pause ends a Nova command automatically. The ordinary dictation shortcut never interprets a new take as an action.
 
+**Practice in Quick tour.** On the **Try the Flowbar** step, click **Practice reply** and double-tap **Caps Lock** or use your chosen shortcut. Wait for **Sign now**, sign, then choose ✓. SignFlow stays visible and inserts the live translation in the practice field. Your main draft is unchanged.
+
 **Try it in SignFlow.** Click **Dictation → Your draft**. Place the caret or select text, then double-tap **Caps Lock** or choose **Start Flowbar**. The main window stays open. Wait for **Sign now**, sign, then repeat the shortcut or choose ✓. The translation goes into the original draft selection. **Esc** cancels and **Undo** reverses an insertion. This uses the same live signing session as other apps. It leaves the clipboard alone and skips screen context. The camera button checks framing locally. Close the preview before you start the Flowbar.
 
 **Sign in another app.** Launch **SignFlow** from Start, then switch to the other app. Double-tap **Caps Lock** or press **Ctrl+Shift+Space**. With live signing enabled and permitted, the camera starts even if there’s no active text box. For literal signing, put the caret in a field or select text before finishing. For [screen context](windows-context.md), choose the source and check the intended destination. Review the result before insertion.

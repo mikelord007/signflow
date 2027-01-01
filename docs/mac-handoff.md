@@ -1,5 +1,14 @@
 # Mac handoff • Windows desktop refinements
 
+## Windows Quick tour and draggable Nova panel
+
+- Windows now shows the welcome, **Meet Nova** (when available), **Try a sign**, **Try the Flowbar** and **You’re ready**. The three invitation, spelling and revision lessons and the final tools list are gone from this tour. The last screen shows the configured shortcut and **Open editor**. **Use in editor** is beside the camera translation. The Windows tour hides the “Add a missing thought” action. Other review features remain available.
+- `packages/ui/tour-art.tsx` reuses the original signer and Nova. The Windows loops show a wave followed by “Hello!” and an illustrative request followed by Nova opening Calculator. They use SVG and CSS, support pause and reduced motion, and do not access the camera or run computer actions. The greeting stays static on Mac. Keep the provider disclosures when shortening copy.
+- `camera.tsx` and `windows.css` put the Windows tour’s live status in a contrasting banner above the video. The banner and video meet edge to edge with square inner corners and no gap, including during startup. Only the outer corners are rounded. The camera consent step remains in place.
+- `windows-draft.tsx` shares the Flowbar field binding with the editable tour reply in `tour.tsx`. `workspace.tsx` suspends the main editor listener during the tour. Only one field owns a session. Use the native floating bar, keep the window visible, replace the original selection once, restore the caret and leave the main draft and clipboard alone. Escape cancels the take. Offline practice offers a sample. Check these paths with the Mac shortcut and input permissions before porting.
+- Windows Nova’s rectangular live and review headers use a native drag region with a grip. All buttons are excluded. `apps/desktop/main.cjs` tracks user moves per session and holds the top left steady on resize, clamped to the destination display. The idle mascot and standard signing bar are unchanged. Test display changes, growth near edges and click-through controls with a native Mac panel.
+- Coverage is in `tests/tour-ui.mjs`, `tests/desktop-design.mjs`, `tests/desktop-bar.test.mjs` and `tests/quick-bar.mjs`. The shortcut and window movement tests use simulated platform events.
+
 ## My Signs training, testing and deletion on Windows
 
 - In `packages/ui/my-signs.tsx` and `my-signs.css`, the Windows page gives each step a short title. A high-contrast live instruction sits immediately above the camera. It changes from loading to **Ready. Make your sign.**, recording, retry or the latest result. The old overlay badge and caption below the video are gone. Keep the camera image and hand markers aligned when fitting wide cameras.

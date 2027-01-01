@@ -30,7 +30,10 @@ async function fixture(scale=1){
    window.edits=[]
    window.fetch=async(url,opt)=>{
      if(url==='app://signflow/api/local/status')return Response.json({remaining:null,expires:Date.now()+60000})
-     if(url==='app://signflow/api/session')return Response.json({secret:'fixture',lease:'lease',ice:[]})
+     if(url==='app://signflow/api/session'){
+       if(window.waitForSession)await new Promise(resolve=>window.releaseSession=resolve)
+       return Response.json({secret:'fixture',lease:'lease',ice:[]})
+     }
      if(url==='https://api.sign-speak.com/v1/realtime/calls')return new Response('mock-answer',{status:201,headers:{Location:url+'/test'}})
      if(opt.method==='DELETE'||url==='app://signflow/api/session/release')return new Response(null,{status:204})
      throw Error('Unexpected request')
@@ -107,6 +110,16 @@ async function photo(p,file){
 }
 async function fit(p){
  assert(await p.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open],.tourBody,.editor,.cameraActions,.quickDetail,.winDraft,.winDive,.winTabs,.winSettings [role=tabpanel]:not([hidden])')].every(el=>el.scrollWidth<=el.clientWidth+1)),'Overflow at '+p.viewportSize().width)
+}
+async function checkCameraJoin(p){
+ const join=await p.locator('.tourCue').evaluate(cue=>{
+   const video=cue.nextElementSibling.querySelector('video')
+   const a=cue.getBoundingClientRect(),b=video.getBoundingClientRect()
+   const top=getComputedStyle(cue),bottom=getComputedStyle(video)
+   return [b.top-a.bottom,b.left-a.left,b.right-a.right,top.borderBottomLeftRadius,top.borderBottomRightRadius,
+     bottom.borderTopLeftRadius,bottom.borderTopRightRadius]
+ })
+ assert.deepEqual(join,[0,0,0,'0px','0px','0px','0px'],'The status and video must share one straight edge')
 }
 try{
  const p=await fixture()
@@ -332,6 +345,58 @@ try{
    assert.equal(await draft.inputValue(),'Hello Ada, let’s meet. Tomorrow? Thursday works.')
    await bar.close()
  }
+ if(!before){
+   // Run the real tour and Flowbar views together. Keep the underlying draft intact.
+   const original=await draft.inputValue()
+   await click(p,'Quick tour')
+   await p.emulateMedia({reducedMotion:'no-preference'})
+   await click(p,'Pause animation')
+   assert.equal(await p.locator('.waveHand').evaluate(el=>getComputedStyle(el).animationPlayState),'paused')
+   await click(p,'Play animation')
+   await click(p,'Let’s start')
+   await p.locator('.novaFlight').waitFor()
+   await p.emulateMedia({reducedMotion:'reduce'})
+   await click(p,'Continue')
+   await p.evaluate(()=>window.waitForSession=true)
+   await click(p,'Start signing')
+   const cue=p.locator('.tourCue')
+   await cue.filter({hasText:'Starting live signing'}).waitFor()
+   await checkCameraJoin(p)
+   await photo(p,'tour-starting')
+   await p.evaluate(()=>window.releaseSession())
+   await p.locator('.tourCue[data-ready=true]').waitFor()
+   await checkCameraJoin(p)
+   await photo(p,'tour-camera')
+   await click(p,'Finish')
+   await p.evaluate(()=>peer.emit('slr.transcript.done','Hello there!'))
+   await p.locator('.tourResult').waitFor()
+   assert.equal(await p.getByRole('dialog').getByText('Add a missing thought').count(),0)
+   await click(p,'Continue')
+   const reply=p.getByLabel('Practice reply')
+   await reply.click()
+   assert(await p.evaluate(()=>draftFocused&&draftEvent({id:20,phase:'start'})))
+   const practice=await fixture()
+   await practice.exposeFunction('deliver',text=>p.evaluate(text=>draftEvent({id:20,phase:'insert',text}),text))
+   await practice.setViewportSize({width:164,height:170})
+   await practice.goto(origin+'?bar&draft')
+   await practice.locator('.quickLive').waitFor()
+   assert(await reply.isVisible())
+   await practice.evaluate(()=>window.repeat())
+   await practice.evaluate(()=>peer.emit('slr.transcript.done','This is my practice reply.'))
+   await practice.waitForFunction(()=>window.finished)
+   await p.evaluate(()=>draftEvent({id:20,phase:'end'}))
+   await practice.close()
+   assert.equal(await reply.inputValue(),'This is my practice reply.')
+   await photo(p,'tour-practice')
+   await click(p,'Continue')
+   await photo(p,'tour-ready')
+   assert.equal(await p.locator('.tourExtras,.tour .exampleReply').count(),0)
+   await click(p,'Open editor')
+   assert.equal(await draft.inputValue(),original)
+   await draft.focus()
+   assert(await p.evaluate(()=>draftFocused&&draftEvent({id:21,phase:'start'})))
+   assert(await p.evaluate(()=>draftEvent({id:21,phase:'end'})))
+ }
  await draft.fill('A long editable draft. '.repeat(250))
  for(const [width,height] of [[348,440],[464,748],[1024,760]]){
    await p.setViewportSize({width,height});await fit(p)
@@ -344,6 +409,25 @@ try{
  assert((await draft.inputValue()).includes('second one'))
  await p.close()
  for(const scale of [1,1.25,1.5,2]){
+   if(!before){
+     const tour=await fixture(scale)
+     await tour.setViewportSize(scale===1?{width:348,height:440}:{width:464,height:694})
+     await tour.goto(origin)
+     await click(tour,'Let’s start')
+     await click(tour,'Continue')
+     await tour.evaluate(()=>window.waitForSession=true)
+     await click(tour,'Start signing')
+     await click(tour,'Continue')
+     await tour.locator('.tourCue').filter({hasText:'Starting live signing'}).waitFor()
+     await checkCameraJoin(tour)
+     await tour.evaluate(()=>window.releaseSession())
+     await tour.locator('.tourCue[data-ready=true]').waitFor()
+     await checkCameraJoin(tour)
+     await fit(tour)
+     if(scale===2)await photo(tour,'tour-camera-2x')
+     await click(tour,'Cancel')
+     await tour.close()
+   }
    const bar=await fixture(scale)
    await bar.setViewportSize({width:164,height:170})
    await bar.goto(origin+'?bar&mac='+(scale===2?'yes':''))

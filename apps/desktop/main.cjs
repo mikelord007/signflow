@@ -500,6 +500,7 @@ async function clearOfNova(item,target,signal){
   const area=item.area
   const x=at.x>area.x+area.width/2?area.x+18:area.x+area.width-b.width-18
   if(item.anchor)item.anchor={x:x+b.width/2,y:item.anchor.y}
+  if(item.placement)item.placement.x=x
   win.setBounds({...b,x})
   await require('node:timers/promises').setTimeout(140,undefined,{signal})
 }
@@ -735,6 +736,12 @@ function surfaceBounds(item,width,height){
   if(!b||!item.anchor)return b
   const {area,anchor}=item
   const clamp=(v,left,right)=>Math.max(left,Math.min(right,Math.round(v)))
+  if(item.placement){
+    // Keep the dragged title bar steady as captions and camera preview resize.
+    b.x=clamp(item.placement.x,area.x,area.x+area.width-b.width)
+    b.y=clamp(item.placement.y,area.y,area.y+area.height-b.height)
+    return b
+  }
   b.x=clamp(anchor.x-b.width/2,area.x,area.x+area.width-b.width)
   b.y=clamp(anchor.y+47-b.height,area.y,area.y+area.height-b.height)
   return b
@@ -774,6 +781,18 @@ function openBar(target,dive,typed=false,draft) {
     item.anchor=mascot?.anchor?.()||screen.getCursorScreenPoint()
     item.area=screen.getDisplayNearestPoint(item.anchor).workArea
     win.setBounds(surfaceBounds(item,164,76))
+    // Only native user moves emit will-move. Ignore our own setBounds calls.
+    let dragging=false
+    win.on('will-move',()=>{dragging=true})
+    win.on('moved',()=>{
+      if(!dragging||bar!==item||win.isDestroyed())return
+      dragging=false
+      const bounds=win.getBounds()
+      item.area=screen.getDisplayMatching(bounds).workArea
+      item.placement={x:bounds.x,y:bounds.y}
+      const fitted=surfaceBounds(item,bounds.width,bounds.height)
+      if(fitted&&(bounds.x!==fitted.x||bounds.y!==fitted.y))win.setBounds(fitted)
+    })
   }
   if(!draft&&!dive&&autoSign()&&context.active()){
     mascot?.hide()

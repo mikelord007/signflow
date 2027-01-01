@@ -210,6 +210,7 @@ export function CameraPanel({flowbar,done,hasText,onCode,busy,setBusy,onText,rep
     void take.start(localLive?'app://signflow':API_ORIGIN,credential,camera)
   }
   const desktop=!!window.platform&&!tour
+  const tourCue=tour==='camera'&&window.platform?.name==='Windows'&&busy
   return <div className="capture" hidden={hide} data-active={busy||checking}>
     {localLive&&!busy&&locked&&remaining!==undefined&&<p role="status">
       {remaining===-1?<>Couldn’t check live signing. <button className="link"
@@ -247,10 +248,13 @@ export function CameraPanel({flowbar,done,hasText,onCode,busy,setBusy,onText,rep
       </svg>
       <span>Keep your face, hands and upper body in view.</span>
     </div>}
+    {tourCue&&<div className="tourCue" role="status" aria-atomic="true" data-ready={status.startsWith('Signing')}>
+      {status.startsWith('Signing')?<Hand/>:<Video/>}{status}
+    </div>}
     {stream&&<div className="frame" hidden={concealed}><video autoPlay muted playsInline ref={video} style={{transform:mirror?'scaleX(-1)':'none'}}/></div>}
     <div className="cameraState">
     {desktop?<SignStatus status={status} busy={busy} checking={checking} stream={!!stream} live={enabled}
-      blocked={!!blocked} locked={locked} unavailable={locked&&remaining!==undefined} done={done} hasText={hasText}/>:status!=='Camera off'&&<p role="status">{status}</p>}
+      blocked={!!blocked} locked={locked} unavailable={locked&&remaining!==undefined} done={done} hasText={hasText}/>:!tourCue&&status!=='Camera off'&&<p role="status">{status}</p>}
     {checking&&<p>{cue||'Keep your face, hands and upper body in view.'}</p>}
     {!desktop&&interim&&!stable&&<p className="latest">Provisional · {interim.slice(-180)}</p>}
     {busy&&canContinue&&<p>You can start another line while this one finishes.</p>}
