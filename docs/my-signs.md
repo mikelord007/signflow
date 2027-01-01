@@ -97,3 +97,7 @@ node tests/my-signs-tracker.mjs   # packaged tracker loads with the network bloc
 All traces are drawn from formulas in `tests/my-signs-traces.mjs`. Thresholds
 were set on those traces only. Tracking and matching on a real camera and
 real signers have not been measured.
+
+## When a saved sign replaces the translation
+
+A take that consists of the saved sign (at least as many matched gestures as unmatched ones) produces the saved text, in dictation and in Flow Dive, even when Sign-Speak returned a sentence: the translator invents unrelated text for gestures that are not ASL. Inside a longer signed sentence the translation stays and the sign is offered beside it. Live signing also retries a gesture without its first or last part, because the hands travel to the sign and on to the keyboard. On Windows, My Signs is a page beside Dictation and Flow Dive in the main window.

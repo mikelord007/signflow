@@ -292,9 +292,23 @@ try{
   assert.deepEqual(await page.evaluate(()=>window.calls.insert),['Manuj.'])
   await page.context().close()
 
-  // A conflicting transcript is kept. The sign is an optional correction.
+  // The take was the saved sign alone, and the translator invented a
+  // sentence for it: the saved text is the result, inserted once.
   page=await bar()
-  await feed(page,gesture(signs.circle,23,false))
+  await feed(page,gesture(signs.circle,26,false))
+  await finish(page)
+  await page.evaluate(()=>{window.camera.hooks.preview(null);window.camera.hooks.final('Bifocals are eyeglasses.','item-1')})
+  await page.waitForFunction(()=>window.calls.close===1)
+  assert.deepEqual(await page.evaluate(()=>window.calls.insert),['Manuj'])
+  await page.context().close()
+
+  // Inside a longer signed sentence the transcript is kept. The sign is an
+  // optional correction.
+  page=await bar()
+  await feed(page,unrelated(5))
+  await feed(page,gesture(signs.circle,23))
+  await feed(page,unrelated(6))
+  await feed(page,unrelated(7),false)
   await finish(page)
   await page.evaluate(()=>{window.camera.hooks.preview(null);window.camera.hooks.final('My name is man.','item-1')})
   await page.getByText('Your saved sign:').waitFor()
@@ -365,8 +379,11 @@ try{
   await page.evaluate(()=>window.camera.hooks.final('','item-1'))
   await page.waitForFunction(()=>window.calls.plans.length===1)
   await page.getByText('Planned: Manuj').waitFor()
-  // The translation wins a conflict. The sign stays visible beside it.
+  // Inside a longer signed request the translation stays. The sign is
+  // shown beside it.
   await page.evaluate(()=>window.camera.hooks.delta('Open Notepad','item-2'))
+  await feed(page,unrelated(8))
+  await feed(page,unrelated(9))
   await feed(page,gesture(signs.circle,32))
   await page.evaluate(()=>window.camera.hooks.final('Open Notepad','item-2'))
   await page.waitForFunction(()=>window.calls.plans.length===2)
@@ -381,13 +398,18 @@ try{
   await feed(page,unrelated(5))
   await page.evaluate(()=>window.camera.hooks.final('','item-4'))
   await page.waitForTimeout(300)
-  assert.deepEqual(await page.evaluate(()=>window.calls.plans),['Manuj','Open Notepad','Manuj'])
+  // The sign alone with an invented sentence: the saved text is the request.
+  await page.evaluate(()=>window.camera.hooks.delta('Bifocals are eyeglasses.','item-5'))
+  await feed(page,gesture(signs.circle,34))
+  await page.evaluate(()=>window.camera.hooks.final('Bifocals are eyeglasses.','item-5'))
+  await page.waitForFunction(()=>window.calls.plans.length===4)
+  assert.deepEqual(await page.evaluate(()=>window.calls.plans),['Manuj','Open Notepad','Manuj','Manuj'])
   // Cancel, then a late sign and a late final: nothing is planned.
   await feed(page,gesture(signs.circle,34))
   await page.keyboard.press('Escape')
   await page.evaluate(()=>window.camera.hooks.final('','item-5'))
   await page.waitForTimeout(2200)
-  assert.deepEqual(await page.evaluate(()=>[window.calls.plans.length,window.calls.stops]),[3,1])
+  assert.deepEqual(await page.evaluate(()=>[window.calls.plans.length,window.calls.stops]),[4,1])
   await page.context().close()
   console.log('Flow Dive · saved sign as the request (command and live session), conflict keeps the translation, agreement once, empty turn, cancel and stale results passed.')
 

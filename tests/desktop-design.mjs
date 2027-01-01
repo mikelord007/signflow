@@ -129,7 +129,7 @@ try{
    for(const [width,height] of [[1426,870],[1920,1080],[900,650],[464,748],[348,440]]){
      await p.setViewportSize({width,height})
      await fit(p)
-     assert.deepEqual(await p.locator('.panelHeader .tabs button').allTextContents(),['Dictation','Flow Dive'])
+     assert.deepEqual(await p.locator('.panelHeader .tabs button').allTextContents(),['Dictation','Flow Dive','My Signs'])
      const editor=await p.locator('.draftPaper').boundingBox()
      assert.equal(await p.locator('.winTools').count(),0)
      assert(editor.width>=width*.9)

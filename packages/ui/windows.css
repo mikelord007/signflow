@@ -78,7 +78,7 @@
 @media(min-width:900px){
   .sfDesktop .panel.windows {--gutter:clamp(22px,2.2vw,44px)}
   .sfDesktop .windows .panelHeader {
-    display:grid;grid-template-columns:1fr clamp(300px,30vw,420px) 1fr;align-items:center;padding-block:0
+    display:grid;grid-template-columns:1fr clamp(364px,37vw,540px) 1fr;align-items:center;padding-block:0
   }
   .windows .panelHeader .tourButton span {display:inline}
   .sfDesktop .windows .panelHeader .tabs {order:0}
