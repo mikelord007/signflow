@@ -194,6 +194,9 @@ try{
   await page.getByRole('heading',{name:'Sign saved'}).waitFor()
   await page.getByRole('button',{name:'Done'}).click()
   await page.getByRole('heading',{name:'Saved signs · 2'}).waitFor()
+  await page.setViewportSize({width:1000,height:720})
+  await page.screenshot({path:'.work/my-signs-list.png'})
+  await page.setViewportSize({width:480,height:800})
 
   // Add an example, edit text, then retrain and delete.
   await page.getByRole('group',{name:'Actions for Manuj'}).getByRole('button',{name:'Add example'}).click()

@@ -37,6 +37,40 @@
 .quickSign{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .quickSign b{overflow-wrap:anywhere}
 
-/* My Signs as a page of the Windows app, beside Dictation and Flow Dive. */
-dialog.mySignsPage{position:static;display:block;width:auto;max-width:760px;max-height:none;margin:18px auto;padding:4px 20px 28px;border:0;background:none;color:inherit;box-shadow:none;overflow:visible}
+/* Saved signs: text on the left, one plain action and quiet icons on the right. */
+.mySigns .signTools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0}
+.mySigns .signTools .autoChoice{margin:0 0 0 auto;display:flex;align-items:center;gap:8px;font-size:.9rem}
+.mySigns .signCount{margin:6px 0 0;font-size:.8rem;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.mySigns .signCount span{margin-left:2px;padding:1px 8px;border-radius:999px;background:var(--soft);color:var(--ink);letter-spacing:0}
+.mySigns .signList{margin:0;display:flex;flex-direction:column;gap:8px}
+.mySigns .signList li{margin:0;padding:12px 14px 12px 18px;background:white;border:1px solid var(--line);border-radius:14px}
+.signItem{display:flex;align-items:center;gap:12px}
+.signItem>div:first-child{flex:1;min-width:0}
+.signItem small{display:block;margin-top:2px}
+.signActions{display:flex;align-items:center;gap:2px;flex:none}
+.signActions>button:first-child{min-height:34px;padding:4px 12px;margin-right:6px;font-size:.88rem;display:inline-flex;align-items:center;gap:6px}
+.signActions>button:first-child svg{width:15px;height:15px}
+.signActions .icon{width:34px;height:34px;min-height:0;padding:0;border:0;background:none;border-radius:8px;color:var(--muted);display:inline-grid;place-items:center}
+.signActions .icon svg{width:17px;height:17px}
+.signActions .icon:hover:not(:disabled){background:var(--soft);color:var(--ink)}
+.signActions .signDelete .icon:hover:not(:disabled){background:#fde8ea;color:#b3212f}
+.signIntro{color:var(--muted)}
+
+/* My Signs as a page of the Windows app, laid out like the Flow Dive page. */
+dialog.mySignsPage{
+  position:static;display:flex;flex-direction:column;gap:16px;width:100%;max-width:720px;max-height:none;
+  margin:0 auto;padding:24px var(--gutter);border:0;background:none;color:inherit;box-shadow:none;overflow:visible;overflow-wrap:anywhere
+}
+dialog.mySignsPage>.sectionTitle{margin:0}
 dialog.mySignsPage>.sectionTitle>button{display:none}
+dialog.mySignsPage h2{margin:0;font:680 1.35rem/1.2 Inter,sans-serif;letter-spacing:-.03em}
+dialog.mySignsPage :is(p,h3,.row,.signPrivacy,.signStep){margin:0}
+dialog.mySignsPage .signEmpty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:36px 18px;background:white;border:1px solid var(--line);border-radius:14px}
+dialog.mySignsPage .signEmpty .primary{margin-top:6px}
+dialog.mySignsPage .signForm{display:flex;flex-direction:column;gap:10px}
+dialog.mySignsPage .signForm label{margin:0}
+dialog.mySignsPage .signPrivacy{padding:12px 18px;background:white;border:1px solid var(--line);border-radius:14px}
+dialog.mySignsPage .signPrivacy p{margin-top:8px}
+dialog.mySignsPage .signView{margin:0 auto;width:100%;max-width:400px}
+.mySigns .signItem .signText{margin:0}
+.mySigns .signItem small{margin-top:1px}
