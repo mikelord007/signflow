@@ -1,5 +1,11 @@
 # Mac handoff • Windows desktop refinements
 
+## My Signs on compact Windows screens
+
+- `my-signs.tsx` uses the Windows Settings switch in a dedicated full-width row below **Add a sign** and **Test my signs**. It still sends the same enable request and preserves saved signs. Both actions share the available width equally.
+- At 510 CSS pixels and below, `my-signs.css` places the example count beside the phrase and the actions underneath. Wider windows keep the actions beside each sign. **How it works** in the heading opens the privacy and recognition notes.
+- These changes apply to the Windows page only. Mac keeps its existing sheet. Test long phrases, switch persistence and help dismissal when porting.
+
 ## Floating Flowbar in the Windows draft and unified Nova requests
 
 This supersedes the editor layout below. Windows now has **Dictation**, **Flow Dive** and the independently added **My Signs** tab. The Mac UI and native insertion path are unchanged.

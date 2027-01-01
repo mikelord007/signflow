@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
-import {Hand,Plus,X,Video,Check,Pencil,Trash2,RefreshCw,FlaskConical,TriangleAlert} from 'lucide-react'
+import {Info,Hand,Plus,X,Video,Check,Pencil,Trash2,RefreshCw,FlaskConical,TriangleAlert} from 'lucide-react'
 import {IconButton} from './brand'
+import {WindowsSwitch} from './windows-workspace'
 import {cameraConstraints} from '../media/camera-choice'
 import {issueText,type Issue,type RawFrame,type Template} from '../core/my-signs/template.ts'
 import {prepare,recognize,verify,type Recognition} from '../core/my-signs/match.ts'
@@ -80,6 +81,7 @@ type View={name:'list'}|{name:'meaning',text:string}|{name:'first',text:string,i
 
 export function MySigns({app,close,page=false}:{app:Platform,close:()=>void,page?:boolean}){
   const sheet=useRef<HTMLDialogElement>(null)
+  const help=useRef<HTMLDialogElement>(null)
   const [state,setState]=useState<SignsState>()
   const [view,show]=useState<View>({name:'list'})
   const [note,notify]=useState('')
@@ -207,8 +209,10 @@ export function MySigns({app,close,page=false}:{app:Platform,close:()=>void,page
     <div className="signTools">
       <button className="primary" disabled={state.locked} onClick={()=>go({name:'meaning',text:''})}><Plus/>Add a sign</button>
       <button onClick={()=>go({name:'test'})}><FlaskConical/>Test my signs</button>
+      {page?<WindowsSwitch label="Use my signs during live signing" value={state.enabled} disabled={busy||state.locked}
+        save={async value=>{await send({op:'enable',value})}}/>:
       <label className="autoChoice"><input type="checkbox" checked={state.enabled} disabled={busy||state.locked}
-        onChange={e=>void send({op:'enable',value:e.target.checked})}/>Use my signs during live signing</label>
+        onChange={e=>void send({op:'enable',value:e.target.checked})}/>Use my signs during live signing</label>}
     </div>
     {note&&<p role="status" className="notice">{note}</p>}
     <h3 ref={heading} tabIndex={-1} className="signCount" aria-label={'Saved signs · '+signs.length}>Saved signs<span>{signs.length}</span></h3>
@@ -247,16 +251,26 @@ export function MySigns({app,close,page=false}:{app:Platform,close:()=>void,page
     </li>)}</ul>
     {!!state.skipped&&<p className="notice">{state.skipped===1?'One saved sign':state.skipped+' saved signs'} couldn’t be read and {state.skipped===1?'was':'were'} left out.</p>}
   </>
-  return <dialog ref={sheet} className={page?'mySigns mySignsPage':'settingsSheet mySigns'} aria-labelledby="mySignsTitle" onClose={close}
+  const explanation=<>
+    <p>Your signs are matched on this computer by hand shape and movement. The examples are stored only in your Windows profile as hand positions. No video is saved, and adding or testing a sign sends nothing anywhere.</p>
+    <p>Live signing still sends your camera video to Sign-Speak for ASL translation, including while you make a personal sign. SignFlow then offers your saved text for you to accept.</p>
+    <p>My Signs does not learn ASL grammar, facial expressions or signs that have no movement.</p>
+  </>
+  return <dialog ref={sheet} className={page?'mySigns mySignsPage':'settingsSheet mySigns'} aria-labelledby="mySignsTitle" onClose={e=>{if(e.target===sheet.current)close()}}
     onCancel={e=>{if(view.name!=='list'){e.preventDefault();go({name:'list'})}}}>
     <div className="sectionTitle"><h2 id="mySignsTitle"><Hand/>My Signs</h2>
-      <IconButton label="Close My Signs" onClick={()=>sheet.current?.close()}><X/></IconButton></div>
-    {page&&view.name==='list'&&<p className="signIntro">Teach SignFlow your own signs for names, phrases and words you use every day. They work in dictation and in Flow Dive.</p>}
+      {page?view.name==='list'&&<button className="link signHelp" onClick={()=>help.current?.showModal()}><Info/>How it works</button>:
+        <IconButton label="Close My Signs" onClick={()=>sheet.current?.close()}><X/></IconButton>}</div>
     {body}
-    {view.name==='list'&&state&&<details className="signPrivacy"><summary>How My Signs works</summary>
-      <p>Your signs are matched on this computer by hand shape and movement. The examples are stored only in your Windows profile as hand positions. No video is saved, and adding or testing a sign sends nothing anywhere.</p>
-      <p>Live signing still sends your camera video to Sign-Speak for ASL translation, including while you make a personal sign. SignFlow then offers your saved text for you to accept.</p>
-      <p>My Signs does not learn ASL grammar, facial expressions or signs that have no movement.</p>
+    {page?<dialog className="settingsSheet signGuide" ref={help} aria-labelledby="signHelpTitle">
+      <div className="sectionTitle"><h2 id="signHelpTitle">How My Signs works</h2>
+        <IconButton label="Close help" onClick={()=>help.current?.close()}><X/></IconButton></div>
+      <p>Use personal signs for names, words and phrases in Dictation and Flow Dive.</p>
+      <p>Adding or testing signs works offline. Only hand positions are saved in your Windows profile. SignFlow matches hand shape and movement.</p>
+      <p>During live signing, Sign-Speak still receives video for translation. A matching sign can supply the words for your draft or Nova request.</p>
+      <p>My Signs doesn’t learn facial expressions, grammar or signs without movement.</p>
+    </dialog>:view.name==='list'&&state&&<details className="signPrivacy"><summary>How My Signs works</summary>
+      {explanation}
     </details>}
   </dialog>
 }

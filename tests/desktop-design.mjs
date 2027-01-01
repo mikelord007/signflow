@@ -26,7 +26,7 @@ async function fixture(scale=1){
    const flag=(v=true)=>async value=>v=value??v
    const defaults={dive:'Ctrl+Alt+Space',recover:'Alt+Shift+Z',confirm:'Ctrl+Alt+Enter'}
    const bindings={...defaults}
-   let scope={scope:'off'},shortcut='Double Caps Lock'
+   let scope={scope:'off'},shortcut='Double Caps Lock',enabled=true
    window.edits=[]
    window.fetch=async(url,opt)=>{
      if(url==='app://signflow/api/local/status')return Response.json({remaining:null,expires:Date.now()+60000})
@@ -75,7 +75,11 @@ async function fixture(scale=1){
        destination:async()=>draft?'Your draft':'',onRepeat:cb=>{window.repeat=cb;return ()=>{}},
        pending:async()=>true,insert:value=>window.deliver(value),close(){window.finished=true},editor(){}}
    }else window.platform={name,localLive:live,version:'fixture',liveSetup:async()=>live?'shared':'practice',
-     mySigns:async()=>({signs:[]}),
+     mySigns:async request=>{
+       if(request.op==='enable')enabled=request.value
+       return {enabled,skipped:0,locked:false,signs:['a beautiful scenery','I’d like to reschedule our appointment'].map((text,id)=>
+         ({id:String(id),text,examples:[{},{}]}))}
+     },
      draftFocus:async value=>{window.draftFocused=value},
      onDraft:cb=>{window.draftEvent=cb;return ()=>{delete window.draftEvent}},
      startDraft:async()=>draftFocused&&draftEvent({id:1,phase:'start'}),
@@ -152,12 +156,41 @@ try{
    await p.getByText(/Show me where the Bluetooth settings/).waitFor()
    await photo(p,'examples')
    await p.keyboard.press('Escape')
+   await click(p,'My Signs')
+   const personal=p.getByRole('checkbox',{name:'Use my signs during live signing'})
+   await personal.waitFor()
+   for(const width of [348,464,511,942]){
+     await p.setViewportSize({width,height:748})
+     await fit(p)
+     const tools=await p.locator('.signTools').boundingBox()
+     const row=await p.locator('.signTools .winSwitch').boundingBox()
+     const toggle=await personal.boundingBox()
+     assert.equal(row.width,tools.width)
+     assert(Math.abs(row.y+row.height/2-toggle.y-toggle.height/2)<1)
+     const phrase=await p.locator('.signText').last().boundingBox()
+     const actions=await p.locator('.signActions').last().boundingBox()
+     if(width<=464)assert(actions.y>=phrase.y+phrase.height)
+     if(width===464)await photo(p,'my-signs')
+   }
+   await p.setViewportSize({width:348,height:440})
+   await personal.uncheck()
+   await click(p,'How it works')
+   await p.getByRole('heading',{name:'How My Signs works'}).waitFor()
+   await fit(p)
+   await click(p,'Close help')
+   assert(await personal.isVisible())
+   await click(p,'Dictation')
+   await click(p,'My Signs')
+   await personal.waitFor()
+   assert(!await personal.isChecked())
+   await personal.check()
    await click(p,'Dictation')
    assert.equal(await button(p,'Dictation').getAttribute('aria-pressed'),'true')
    assert.equal(await draft.inputValue(),'Keep my draft.')
    await draft.fill('')
    await p.setViewportSize({width:1426,height:870})
    await photo(p,'maximized')
+   await p.setViewportSize({width:464,height:748})
  }
  await click(p,'Settings & privacy')
  await photo(p,'settings')

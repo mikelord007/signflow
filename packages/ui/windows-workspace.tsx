@@ -44,11 +44,11 @@ export function WindowsReport({children}:{children:ReactNode}){
   </div>
 }
 
-type SwitchProps={label:string,value?:boolean,save:(value:boolean)=>Promise<void>}
-export function WindowsSwitch({label,value,save}:SwitchProps){
+type SwitchProps={label:string,value?:boolean,disabled?:boolean,save:(value:boolean)=>Promise<void>}
+export function WindowsSwitch({label,value,disabled,save}:SwitchProps){
   const [busy,setBusy]=useState(false)
   return <label className="winSwitch">{label}
-    <input type="checkbox" checked={!!value} disabled={busy||value===undefined} onChange={async e=>{
+    <input type="checkbox" checked={!!value} disabled={disabled||busy||value===undefined} onChange={async e=>{
       setBusy(true)
       try{await save(e.target.checked)}finally{setBusy(false)}
     }}/>
