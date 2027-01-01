@@ -46,10 +46,18 @@ export function WritingTools({text,sources,scope,disabled,change,applyPreference
   const windows=window.platform?.name==='Windows'
   const fields=
     <fieldset disabled={disabled}>
+    {windows&&scope==='SignFlow'&&<form className="row" onSubmit={e=>{
+      e.preventDefault()
+      const value=String(new FormData(e.currentTarget).get('term')||'').trim()
+      if(value){save(key,[...words,value]);e.currentTarget.reset()}
+    }}>
+      <input aria-label="New spelling" name="term" maxLength={45} placeholder="Name or word" required/>
+      <button>Save spelling</button>
+    </form>}
     <strong>Spelling suggestions</strong>
     {!windows&&<small>Suggestions come from text you share and words you save. You choose which changes to make.</small>}
     {practice&&<label><input type="checkbox" checked={example} onChange={e=>{useExample(e.target.checked);offer('')}}/> Use “Maira” from a sample email. Try typing “Hi Myra”.</label>}
-    {!options.length&&<p>{windows?'Add context or save words to see suggestions.':'No suggestions yet. Share a passage or pin a source to check spellings.'}</p>}
+    {!options.length&&<p>{windows&&scope==='SignFlow'?'Saved words appear here when you can use them in your draft.':windows?'Add context or save words to see suggestions.':'No suggestions yet. Share a passage or pin a source to check spellings.'}</p>}
     {options.map(({term,source,before,offset})=><div className="wordChoice" key={term}>
       <small>{source}</small>
       {before&&<p>Keep “{before}” or use “{term}”?</p>}

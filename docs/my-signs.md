@@ -6,7 +6,7 @@ It works when the ASL translation comes back empty.
 
 ## Using it
 
-1. Open SignFlow and choose the hand button, **My Signs**, in the header.
+1. Open SignFlow and select the **My Signs** tab on Windows.
 2. Choose **Add a sign** and enter the text the sign should type.
 3. Choose **Record the sign**. Make the sign once, then hold still.
 4. Make the same sign again. SignFlow saves it only if the new take matches
@@ -15,7 +15,7 @@ It works when the ASL translation comes back empty.
    It types nothing and sends nothing.
 
 Each saved sign has **Test**, **Add example**, **Edit text**, **Retrain** and
-**Delete**. **Use my signs during live signing** turns the feature off without
+**Delete**. The **Use my signs during live signing** switch below the buttons turns the feature off without
 deleting anything.
 
 During dictation (double Caps Lock) and Flow Dive, a saved sign is used like

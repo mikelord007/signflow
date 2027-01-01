@@ -216,8 +216,8 @@ export function Tour({close,shortcut,acceptDraft}:{close:()=>void,shortcut:strin
         {page==='permissions'&&permissions&&<MacAccess permissions={permissions}/>}
         {(page==='camera'||page==='phone')&&<LiveLesson phone={page==='phone'} result={result} accept={s=>{setResult(s);check(true)}}/>}
         {(page==='context'||page==='review'||page==='spelling'||page==='form'||page==='pins'||page==='preferences')&&<Lesson kind={page} onComplete={complete}/>}
-        {page==='context'&&<p className="tourTip">{window.platform?'In the editor, open Resolve references and paste the invitation. Check the excerpt before sharing.':'You choose which messages SignFlow can use.'}</p>}
-        {page==='spelling'&&<p className="tourTip">Save a spelling for this site or app in Spellings & preferences.</p>}
+        {page==='context'&&<p className="tourTip">{window.platform?.name==='Windows'?'For other apps, choose a source in Settings → Privacy → Screen context.':window.platform?'In the editor, open Resolve references and paste the invitation. Check the excerpt before sharing.':'You choose which messages SignFlow can use.'}</p>}
+        {page==='spelling'&&<p className="tourTip">{window.platform?.name==='Windows'?'Manage saved spellings in Settings → Writing.':'Save a spelling for this site or app in Spellings & preferences.'}</p>}
         {page==='review'&&<p className="tourTip">You can also edit or re-sign just one sentence.</p>}
         {page==='shortcut'&&<InsertExample shortcut={shortcut} done={done} complete={complete}/>}
         {page==='gap'&&<GapLesson complete={complete}/>}
