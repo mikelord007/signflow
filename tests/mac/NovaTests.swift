@@ -1,4 +1,4 @@
-// No live services, screen capture, arbitrary desktop apps or real user data.
+// No live services, saved images, arbitrary desktop apps or real user data.
 // AX_TRACE restricts the child to this disposable Cocoa fixture's own PID.
 import AppKit
 import ApplicationServices
@@ -85,7 +85,9 @@ private func requireNova(_ ok: Bool, _ message: String = "check failed", line: I
         try pointer.run()
         defer { if pointer.isRunning { pointer.terminate() } }
         settle()
-        requireNova(pointer.isRunning && app.isActive && window.isKeyWindow)
+        requireNova(pointer.isRunning,"Pointer exited")
+        requireNova(app.isActive,"Pointer took activation")
+        requireNova(window.isKeyWindow,"Pointer took key window")
         keepAlive.fileHandleForWriting.write(Data("ripple\n".utf8))
         // No screen data leaves the disposable runner. Discard the local
         // reply directly to /dev/null rather than persisting an image.
@@ -127,15 +129,16 @@ private func requireNova(_ ok: Bool, _ message: String = "check failed", line: I
         requireNova(fixture.count == 1, "Click count \(fixture.count)")
         window.makeFirstResponder(input)
         settle()
-        let type: JSON = ["kind":"type","value":"Hello"]
+        let type: JSON = ["kind":"type","value":"Héllo 👋"]
         let blocked = try invoke(["kind":"key","value":"cmd+q"])
         requireNova(blocked == nil)
         guard let typing = try invoke(type)?["stamp"] as? String else { novaFailure("Typing not available") }
         let replacement = try invoke(["kind":"type","value":"Other"],typing)
         requireNova(replacement == nil)
         guard try invoke(type,typing)?["ok"] as? Bool == true else { novaFailure("Typing refused") }
-        pump { input.stringValue == "Hello" }
-        requireNova(input.stringValue == "Hello", "Typed count \(input.stringValue.utf16.count)")
+        pump { input.currentEditor()?.string == "Héllo 👋" }
+        window.makeFirstResponder(nil)
+        requireNova(input.stringValue == "Héllo 👋", "Typed count \(input.stringValue.utf16.count)")
         window.makeFirstResponder(secret)
         settle()
         let protected = try invoke(type)

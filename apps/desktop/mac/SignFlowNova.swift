@@ -334,6 +334,7 @@ private struct Plan {
     let stamp: String
     let reply: Reply
     let pointer: CGPoint?
+    private(set) var splice: AXUIElement?
 
     init(_ r: Request, _ scene: Scene, _ own: pid_t) throws {
         let value = r.value ?? ""
@@ -352,10 +353,15 @@ private struct Plan {
                     guard ["AXTextField","AXTextArea","AXComboBox"].contains(role),
                           try flag(node,"AXReadOnly") != true else { throw Stop.target }
                     var writable = DarwinBoolean(false)
-                    let acceptsText = ["AXSelectedText","AXValue"].contains { attribute in
+                    func settable(_ attribute: String) -> Bool {
                         AXUIElementIsAttributeSettable(node,attribute as CFString,&writable) == .success && writable.boolValue
                     }
-                    guard acceptsText || app == "Spotlight" else { throw Stop.target }
+                    if settable("AXSelectedText") {
+                        if kind == "type" { splice = node }
+                    } else {
+                        guard settable("AXValue") || app == "Spotlight" else { throw Stop.target }
+                    }
+                    identity.append(splice == nil ? "key" : "splice")
                 }
                 if let box = try? bounds(node) { point = CGPoint(x:box.midX,y:box.midY) }
                 chosen = node
@@ -426,7 +432,18 @@ private func perform(_ request: Request, _ own: pid_t) throws -> Reply {
     #if !AX_TRACE
     guard getppid() == own else { throw Stop.target }
     #endif
-    for event in plan.events { event.post(tap:.cghidEventTap) }
+    if let field = plan.splice, let value = request.value {
+        // Splice once, preserving selection and non-ASCII text. Never fall
+        // through to events when an AX write may already have succeeded.
+        guard AXUIElementSetAttributeValue(field,"AXSelectedText" as CFString,value as CFString) == .success
+        else { return ["uncertain":true] }
+    } else {
+        guard CGPreflightPostEventAccess() else { throw Stop.input }
+        for event in plan.events {
+            if request.kind == "type" { event.postToPid(scene.owner) }
+            else { event.post(tap:.cghidEventTap) }
+        }
+    }
     return ["ok":true]
 }
 
@@ -491,7 +508,7 @@ private func perform(_ request: Request, _ own: pid_t) throws -> Reply {
 @MainActor private func pointerLoop(_ owner: pid_t) {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
-    app.finishLaunching()
+    // finishLaunching would activate this auxiliary process and steal keyboard focus.
     let frame = NSRect(x:0,y:0,width:68,height:68)
     let panel = NSPanel(contentRect:frame,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     panel.title = "SignFlow Nova Pointer"

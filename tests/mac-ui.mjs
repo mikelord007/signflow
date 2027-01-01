@@ -36,7 +36,7 @@ try{
     }
     const name=location.search.includes('windows')?'Windows':'macOS'
     if(location.hash==='#mascot'){
-      window.mascot={ready:async()=>({state:'idle',text:'',side:'left'}),onUpdate:()=>()=>{}}
+      window.mascot={ready:async()=>({state:'idle',text:'',side:'left'}),onUpdate:()=>()=>{},close:()=>calls.push('close')}
       return
     }
     if(['#bar','#compact'].includes(location.hash)){
@@ -242,8 +242,16 @@ try{
   assert.deepEqual(await calls(),[])
   // Render both preload contracts in one engine at identical screen sizes.
   // Exclude OS chrome, the permissions tour, and platform-specific shortcuts.
-  for(const [name,hash,width,height,selector] of [
+  for(const [name,hash,width,height,selector,setup] of [
     ['editor','',464,780,'.openDive'],
+    ['wide','',1426,870,'.openDive'],
+    ['references','',900,750,'.openDive',()=>page.getByRole('tab',{name:'References'}).click()],
+    ['spelling','',900,750,'.openDive',()=>page.getByRole('tab',{name:'Spelling'}).click()],
+    ['form','',900,750,'.openDive',()=>click('Support form')],
+    ...['Flow Dive','Display & sound'].map(label=>['settings-'+label.split(' ')[0],'',760,720,'.openDive',async()=>{
+      await click('Settings & privacy')
+      await tab(label).click()
+    }]),
     ['compact','#compact',166,46,'.quickBar'],
     ['command bar','#bar',400,300,'.diveReview textarea'],
     ['mascot','#mascot',56,56,'.mascotOrb']
@@ -257,6 +265,7 @@ try{
       if(!hash){
         await page.locator('.quickHint kbd').filter({hasText:'Caps Lock'}).waitFor()
         await button('Start signing').waitFor()
+        if(setup)await setup()
       }
       await page.evaluate(async()=>{
         await document.fonts.ready
@@ -279,7 +288,8 @@ try{
       if(a.length!==b.length)throw Error('Screenshot dimensions changed')
       let changed=0,peak=0
       for(let i=0;i<a.length;i+=4){
-        const d=Math.max(...[0,1,2,3].map(n=>Math.abs(a[i+n]-b[i+n])))
+        const d=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),
+          Math.abs(a[i+2]-b[i+2]),Math.abs(a[i+3]-b[i+3]))
         if(d)changed++
         peak=Math.max(d,peak)
       }
@@ -288,6 +298,8 @@ try{
     assert(changed<=100&&peak<=16,name+' differed by '+changed+' pixels, largest channel delta '+peak)
     console.log('Windows and Mac '+name+': '+changed+' differing pixels, largest delta '+peak)
   }
+  await click('Close Nova')
+  assert.deepEqual(await calls(),['close'])
   assert.deepEqual(errors,[])
   console.log('macOS renderer permissions, onboarding, shortcut settings, context, editor and Flow Dive passed with a mocked bridge.')
 }finally{await browser.close()}

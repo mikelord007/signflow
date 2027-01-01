@@ -499,6 +499,7 @@ async function runComputer(item,task){
     if(mac&&data.op==='prepare'&&Number.isInteger(data.x))await clearOfNova(item,data,quit)
     try{
       const reply=await nova.native(data.op==='apply'&&novaPointer?{...data,ripple:true}:data,quit)
+      if(reply.uncertain)throw Object.assign(Error(),{notice:'macOS couldn’t verify this input. Check the result before trying again.'})
       if(mac&&data.op==='apply'&&reply.ok&&['click','right_click','double_click'].includes(data.kind))
         novaPointer?.stdin.write('ripple\n')
       return reply
