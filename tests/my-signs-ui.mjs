@@ -21,10 +21,10 @@ async function bundle(){
     writeFileSync(entry,`
       import {createRoot} from 'react-dom/client'
       import {QuickBar} from '../../packages/ui/quick-bar'
-      import {MySigns} from '../../packages/ui/my-signs'
+      import {Workspace} from '../../packages/ui/workspace'
       const root=createRoot(document.querySelector('#root'))
       if(window.quickBar){document.documentElement.classList.add('barWindow');root.render(<QuickBar/>)}
-      else{document.body.classList.add('sfDesktop');root.render(<MySigns app={window.platform} close={()=>{window.closedSheet=true}}/>)}
+      else{document.body.classList.add('sfDesktop');root.render(<Workspace/>)}
     `)
     const mock={name:'simulated-sources',setup(b){
       b.onResolve({filter:/\/media\/live$/},()=>({path:'camera',namespace:'fixture'}))
@@ -60,7 +60,9 @@ function sources(){
     const canvas=document.createElement('canvas')
     canvas.width=160;canvas.height=120
     canvas.getContext('2d').fillRect(0,0,160,120)
-    return canvas.captureStream(5)
+    const stream=canvas.captureStream(5)
+    window.cameraTrack=stream.getVideoTracks()[0]
+    return stream
   }}})
 }
 function barBridge({dive,handsFree,live,label='Notes field'}){
@@ -118,7 +120,8 @@ async function open(setup,options){
   await context.route('**/*',route=>{
     const url=route.request().url()
     if(url==='https://signflow.invalid/')return route.fulfill({contentType:'text/html',
-      body:'<!doctype html><html lang="en"><title>SignFlow</title><style>'+style.replaceAll('./inter.woff2','data:,')+'</style><div id="root"></div><script src="/app.js"></script>'})
+      body:'<!doctype html><html lang="en"><title>SignFlow</title><style>'+style+'</style><div id="root"></div><script src="/app.js"></script>'})
+    if(url==='https://signflow.invalid/inter.woff2')return route.fulfill({path:'dist/desktop/inter.woff2'})
     if(url==='https://signflow.invalid/app.js')return route.fulfill({contentType:'text/javascript',body:script})
     if(url.startsWith('data:')||url.startsWith('blob:'))return route.continue()
     unexpected.push(url);return route.abort()
@@ -129,10 +132,30 @@ async function open(setup,options){
   if(setup)await page.addInitScript(setup,options)
   else await page.addInitScript(()=>{
     window.capturing=[]
-    window.platform={name:'Windows',mySigns:request=>window.signsRequest(request),setCapturing:active=>window.capturing.push(active)}
+    localStorage.setItem('signflow:tour:1','done')
+    window.platform={name:'Windows',diveStart:async()=>true,mySigns:request=>window.signsRequest(request),setCapturing:active=>window.capturing.push(active)}
   })
   await page.goto('https://signflow.invalid/')
+  if(!setup)await page.getByRole('button',{name:'My Signs',exact:true}).click()
   return page
+}
+async function photo(page,name){
+  if(process.env.SF_SCREENSHOTS)await page.screenshot({path:join(process.env.SF_SCREENSHOTS,'signs-'+name+'.png')})
+}
+async function checkCamera(page,name){
+  await page.locator('.signCamera[data-stage=waiting]').waitFor()
+  const original=page.viewportSize()
+  for(const [width,height] of [[348,440],[464,694],[940,720]]){
+    await page.setViewportSize({width,height})
+    const cue=await page.locator('.signCue').boundingBox()
+    const preview=await page.locator('.signView').boundingBox()
+    const controls=await page.locator('.signCamera .row').boundingBox()
+    assert.ok(cue.y>=0&&cue.y+cue.height<=preview.y+1,name+' instruction should precede the preview')
+    assert.ok(controls.y+controls.height<=height,name+' controls outside '+width+'×'+height+' at '+(controls.y+controls.height))
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    await photo(page,name+'-'+width)
+  }
+  await page.setViewportSize(original)
 }
 const feed=(page,frames)=>page.evaluate(list=>window.feed(list),frames)
 
@@ -143,27 +166,34 @@ try{
   await page.getByText('Add your own signs for names, phrases, and words you use every day.').waitFor()
   assert.equal(await page.evaluate(()=>window.tracking.cameras),0,'camera opened before any action')
   await page.getByRole('button',{name:'Add a sign'}).click()
+  assert.ok(await page.getByLabel('Text to type').evaluate(el=>document.activeElement===el))
+  await photo(page,'meaning')
   await page.getByRole('button',{name:'Record the sign'}).click()
   await page.getByRole('alert').filter({hasText:'Enter the text this sign should type.'}).waitFor()
   assert.equal(await page.evaluate(()=>window.tracking.cameras),0)
   await page.getByLabel('Text to type').fill('Manuj')
   await page.keyboard.press('Enter')
-  await page.getByRole('heading',{name:'Record your sign for “Manuj”'}).waitFor()
+  await page.getByRole('heading',{name:'Record “Manuj”'}).waitFor()
   await page.getByText('Loading hand tracking…').waitFor()
   assert.deepEqual(await page.evaluate(()=>[window.tracking.cameras,window.tracking.starts,window.capturing.at(-1)]),[1,1,true])
   // A still hand and a twitch are not a sign.
   await feed(page,hands(rest(3000)))
   await page.getByText('Ready. Make your sign.').waitFor()
+  await checkCamera(page,'ready')
   await feed(page,hands(rest(400)).concat(hands(perform(signs.circle,{seed:1}))))
   await page.getByText('Recording your sign…').waitFor()
+  await photo(page,'recording')
   await feed(page,hands(rest(1600)))
-  await page.getByRole('heading',{name:'Make the same sign again for “Manuj”'}).waitFor()
+  await page.getByRole('heading',{name:'Confirm “Manuj”'}).waitFor()
+  await checkCamera(page,'verify')
   // Verification fails on a different movement and explains why.
   await feed(page,gesture(signs.zigzag,2))
   await page.getByRole('alert').filter({hasText:'The two takes didn’t match.'}).waitFor()
+  await photo(page,'retry')
   assert.equal((await saved.request({op:'list'})).signs.length,0,'an unverified sign was saved')
   await feed(page,gesture(signs.circle,3))
   await page.getByRole('heading',{name:'Sign saved'}).waitFor()
+  await photo(page,'saved')
   assert.equal(await page.locator('.signText').textContent(),'Manuj')
   assert.deepEqual(await page.evaluate(()=>[window.tracking.starts,window.tracking.stops,window.capturing.at(-1)]),[1,1,false],'camera stayed on after saving')
   // Immediate test: match, uncertainty about unrelated movement, and no typing.
@@ -171,8 +201,9 @@ try{
   await feed(page,hands(rest(300)))
   await feed(page,gesture(signs.circle,4))
   await page.getByText('Matched “Manuj”.').waitFor()
+  await checkCamera(page,'matched')
   await feed(page,unrelated(1))
-  await page.locator('.signResults li[data-latest]').filter({hasText:'No saved sign matched. Nothing would be typed.'}).waitFor()
+  await page.locator('.signCue').filter({hasText:'No saved sign matched. Nothing would be typed.'}).waitFor()
   await page.getByRole('button',{name:'Done testing'}).click()
   await page.getByRole('heading',{name:'Saved signs · 1'}).waitFor()
   await page.getByText('2 examples').waitFor()
@@ -198,11 +229,18 @@ try{
   await page.screenshot({path:'.work/my-signs-list.png'})
   await page.setViewportSize({width:480,height:800})
 
+  // A different saved sign is recognized, without claiming the target passed.
+  await page.getByRole('group',{name:'Actions for Manuj'}).getByRole('button',{name:'Test',exact:true}).click()
+  await feed(page,hands(rest(300)))
+  await feed(page,gesture(signs.swipe,7))
+  await page.locator('.signCue[data-tone=retry]').filter({hasText:'Matched “PostgreSQL” instead.'}).waitFor()
+  await page.getByRole('button',{name:'Done testing'}).click()
   // Add an example, edit text, then retrain and delete.
   await page.getByRole('group',{name:'Actions for Manuj'}).getByRole('button',{name:'Add example'}).click()
   await feed(page,hands(rest(300)))
   await feed(page,gesture(signs.swipe,7))
   await page.getByRole('alert').filter({hasText:'That looked like your sign for “PostgreSQL”.'}).waitFor()
+  await checkCamera(page,'example')
   await feed(page,gesture(signs.circle,7))
   await page.getByText('Added an example for “Manuj”.').waitFor()
   await page.getByText('3 examples').waitFor()
@@ -210,44 +248,70 @@ try{
   await page.getByLabel('Text for this sign').fill('postgresql')
   await page.keyboard.press('Enter')
   await page.getByText('You already have a sign for “postgresql”.').waitFor()
+  await photo(page,'rename')
   await page.getByLabel('Text for this sign').fill('Manuj K')
   await page.keyboard.press('Enter')
   await page.getByRole('group',{name:'Actions for Manuj K'}).waitFor()
   assert.equal((await saved.request({op:'list'})).signs[0].examples.length,3,'editing text discarded examples')
   await page.getByRole('group',{name:'Actions for PostgreSQL'}).getByRole('button',{name:'Retrain'}).click()
   await feed(page,hands(rest(300)))
+  await page.getByText('Retrain · Step 1 of 2').waitFor()
+  await checkCamera(page,'retrain')
   await feed(page,gesture(signs.drop,8))
+  await page.getByText('Retrain · Step 2 of 2').waitFor()
   await feed(page,gesture(signs.drop,9))
   await page.getByRole('heading',{name:'Sign saved'}).waitFor()
   await page.getByRole('button',{name:'Done'}).click()
   await page.getByRole('button',{name:'Test my signs'}).click()
   await feed(page,hands(rest(300)))
   await feed(page,gesture(signs.swipe,10))
-  await page.locator('.signResults li[data-latest]').filter({hasText:'No saved sign matched'}).waitFor()
+  await page.locator('.signCue').filter({hasText:'No saved sign matched'}).waitFor()
   await feed(page,gesture(signs.drop,10))
-  await page.locator('.signResults li[data-latest]').filter({hasText:'Matched “PostgreSQL”.'}).waitFor()
+  await page.locator('.signCue').filter({hasText:'Matched “PostgreSQL”.'}).waitFor()
   // Escape leaves a step without closing My Signs, and releases the camera.
   await page.keyboard.press('Escape')
   await page.getByRole('heading',{name:'Saved signs · 2'}).waitFor()
   assert.deepEqual(await page.evaluate(()=>[window.tracking.starts-window.tracking.stops,window.capturing.at(-1)]),[0,false])
+  await page.getByRole('group',{name:'Actions for PostgreSQL'}).getByRole('button',{name:'Delete'}).click()
+  await photo(page,'delete')
+  assert.ok(await page.getByRole('button',{name:'Keep'}).evaluate(el=>document.activeElement===el))
+  await page.keyboard.press('Escape')
+  assert.equal((await saved.request({op:'list'})).signs.length,2)
   await page.getByRole('group',{name:'Actions for PostgreSQL'}).getByRole('button',{name:'Delete'}).click()
   await page.getByRole('button',{name:'Delete sign'}).click()
   await page.getByText('Deleted “PostgreSQL”.').waitFor()
   await page.getByRole('button',{name:'Test my signs'}).click()
   await feed(page,hands(rest(300)))
   await feed(page,gesture(signs.drop,11))
-  await page.locator('.signResults li[data-latest]').filter({hasText:'No saved sign matched'}).waitFor()
+  await page.locator('.signCue').filter({hasText:'No saved sign matched'}).waitFor()
   await page.getByRole('button',{name:'Done testing'}).click()
   // Camera and tracking failures are explained.
   await page.evaluate(()=>{window.denyCamera=true})
   await page.getByRole('button',{name:'Test my signs'}).click()
   await page.getByText('SignFlow couldn’t use your camera.').waitFor()
-  await page.getByRole('button',{name:'Done testing'}).click()
+  await photo(page,'camera-error')
   await page.evaluate(()=>{window.denyCamera=false})
-  await page.getByRole('button',{name:'Test my signs'}).click()
+  await page.getByRole('button',{name:'Retry camera'}).click()
   await feed(page,hands(rest(300)))
   await page.evaluate(()=>window.failTracking())
   await page.getByText('Hand tracking couldn’t start on this computer.').waitFor()
+  assert.deepEqual(await page.evaluate(()=>[window.tracking.starts-window.tracking.stops,window.capturing.at(-1)]),[0,false])
+  assert.equal(await page.evaluate(()=>window.cameraTrack.readyState),'ended')
+  await page.getByRole('button',{name:'Retry camera'}).click()
+  await feed(page,hands(rest(300)))
+  await page.getByText('Ready. Make a sign.').waitFor()
+  await page.evaluate(()=>window.cameraTrack.dispatchEvent(new Event('ended')))
+  await page.getByRole('alert').filter({hasText:'The camera stopped.'}).waitFor()
+  await page.getByRole('button',{name:'Done testing'}).click()
+  await page.getByRole('button',{name:'Add a sign'}).click()
+  await page.getByLabel('Text to type').fill('W'.repeat(200))
+  await page.keyboard.press('Enter')
+  await page.getByText('Loading hand tracking…').waitFor()
+  await feed(page,hands(rest(300)))
+  await checkCamera(page,'long-text')
+  await page.getByRole('button',{name:'Cancel'}).click()
+  await page.getByRole('heading',{name:'Saved signs · 1'}).waitFor()
+  assert.equal(await page.evaluate(()=>window.cameraTrack.readyState),'ended')
   await page.context().close()
 
   // ── Restart: a new storage instance and a new window, still offline ──
@@ -415,6 +479,30 @@ try{
   assert.deepEqual(await page.evaluate(()=>[window.calls.plans.length,window.calls.stops]),[4,1])
   await page.context().close()
   console.log('Flow Dive · saved sign as the request (command and live session), conflict keeps the translation, agreement once, empty turn, cancel and stale results passed.')
+
+  // Dismiss inline actions on the last row, then delete it and verify the empty state.
+  page=await open()
+  await page.setViewportSize({width:348,height:440})
+  const actions=page.getByRole('group',{name:'Actions for Manuj'})
+  await actions.getByRole('button',{name:'Edit text'}).click()
+  await page.getByLabel('Text for this sign').fill('')
+  await page.keyboard.press('Enter')
+  await page.getByRole('alert').waitFor()
+  await page.keyboard.press('Escape')
+  await actions.waitFor()
+  assert.equal(await page.getByRole('alert').count(),0)
+  assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('aria-label')),'Edit text')
+  const remove=actions.getByRole('button',{name:'Delete'})
+  await remove.click()
+  await page.getByRole('button',{name:'Keep'}).click()
+  await remove.waitFor()
+  assert.ok(await remove.evaluate(el=>el===document.activeElement))
+  await remove.click()
+  await page.getByRole('button',{name:'Delete sign'}).click()
+  await page.getByText('Deleted “Manuj”.').waitFor()
+  await page.getByRole('button',{name:'Add a sign'}).waitFor()
+  assert.equal((await saved.request({op:'list'})).signs.length,0)
+  await page.context().close()
 
   assert.deepEqual(unexpected,[],'unexpected network or page errors')
   console.log('My Signs made no network request in any mode.')

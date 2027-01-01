@@ -1,5 +1,12 @@
 # Mac handoff • Windows desktop refinements
 
+## My Signs training, testing and deletion on Windows
+
+- In `packages/ui/my-signs.tsx` and `my-signs.css`, the Windows page gives each step a short title. A high-contrast live instruction sits immediately above the camera. It changes from loading to **Ready. Make your sign.**, recording, retry or the latest result. The old overlay badge and caption below the video are gone. Keep the camera image and hand markers aligned when fitting wide cameras.
+- Adding a sign takes three steps (text, record, confirm). Retraining starts at one of two and keeps the original until both takes match. A mismatch lets the user try again or start over in the same camera session. Adding an example shows recognition errors in the same place. Testing shows the latest result first and up to three earlier results below. A different saved sign is flagged when testing one specific sign.
+- Camera and tracking failures release the stream and offer **Retry camera** in place. Escape cancels the active step, edit or deletion while leaving My Signs open. Text validation appears beside the field. Deletion names the sign and example count, focuses **Keep** and marks **Delete sign** in red. Dismissing an inline action restores keyboard focus.
+- Port the interaction to the Mac sheet separately. No changes to recognition thresholds, sign storage, live translation or the Mac layout. `tests/my-signs-ui.mjs` exercises the Windows workspace offline with simulated gestures at 348 × 440, 464 × 694 and 940 × 720. Check an actual camera and keyboard on Mac.
+
 ## My Signs on compact Windows screens
 
 - `my-signs.tsx` uses the Windows Settings switch in a dedicated full-width row below **Add a sign** and **Test my signs**. It still sends the same enable request and preserves saved signs. Both actions share the available width equally.
