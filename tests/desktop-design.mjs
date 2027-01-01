@@ -73,6 +73,10 @@ async function fixture(scale=1){
        sounds:async()=>false,resize:async(w,h)=>{window.size=[w,h]},preview:async()=>true,onCancel:listen,onDestination:listen,
        destination:async()=>'',onRepeat:listen,pending:async()=>true,close(){},editor(){}}
    }else window.platform={name,localLive:live,version:'fixture',liveSetup:async()=>live?'shared':'practice',
+     mySigns:async()=>({signs:[]}),
+     draftFocus:async value=>{window.draftFocused=value},
+     onDraft:cb=>{window.draftEvent=cb;return ()=>{delete window.draftEvent}},
+     startDraft:async()=>draftFocused&&draftEvent({id:1,phase:'start'}),
      recordShortcut:callback=>{window.record=callback;return ()=>{delete window.record}},
      novaFollowUps:async value=>value===undefined?true:value,
      actionKeys:async()=>({...bindings}),setActionKey:async(id,value)=>{
@@ -96,7 +100,7 @@ async function photo(p,file){
  await p.screenshot({path:out+'/'+file+'.png',animations:'disabled'})
 }
 async function fit(p){
- assert(await p.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open],.tourBody,.editor,.cameraActions,.quickDetail,.winTools,.winTabs,.winSettings [role=tabpanel]:not([hidden])')].every(el=>el.scrollWidth<=el.clientWidth+1)),'Overflow at '+p.viewportSize().width)
+ assert(await p.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open],.tourBody,.editor,.cameraActions,.quickDetail,.winDraft,.winDive,.winTabs,.winSettings [role=tabpanel]:not([hidden])')].every(el=>el.scrollWidth<=el.clientWidth+1)),'Overflow at '+p.viewportSize().width)
 }
 try{
  const p=await fixture()
@@ -117,7 +121,8 @@ try{
  await p.keyboard.press('Escape')
  await p.locator('dialog[open]').waitFor({state:'detached'})
  await p.reload()
- await button(p,'Start signing').waitFor()
+ const start=before?button(p,'Start signing'):p.getByRole('button',{name:/^Start Flowbar/})
+ await start.waitFor()
  assert.equal(await p.locator('dialog[open]').count(),0)
  await photo(p,'editor')
  if(!before){
@@ -125,35 +130,31 @@ try{
      await p.setViewportSize({width,height})
      await fit(p)
      assert.deepEqual(await p.locator('.panelHeader .tabs button').allTextContents(),['Dictation','Flow Dive'])
-     const editor=await p.locator('.editor').boundingBox()
-     const tools=await p.locator('.winTools').boundingBox()
-     assert.equal((await p.locator('#workspace').boundingBox()).width,width)
-     if(width>=900){
-       assert(tools.x>=editor.x+editor.width-1)
-       assert(await p.evaluate(()=>document.documentElement.scrollHeight<=innerHeight))
-       if(width>=1426)assert((await p.getByLabel('Your draft',{exact:true}).boundingBox()).height>240)
-     }else assert(tools.y>=editor.y+editor.height-1)
+     const editor=await p.locator('.draftPaper').boundingBox()
+     assert.equal(await p.locator('.winTools').count(),0)
+     assert(editor.width>=width*.9)
+     if(width>=900)assert(await p.evaluate(()=>document.documentElement.scrollHeight<=innerHeight))
+     if(width>=1426)assert((await p.getByLabel('Your draft',{exact:true}).boundingBox()).height>240)
    }
-   await p.setViewportSize({width:1426,height:870})
-   const passage=p.getByRole('textbox',{name:'Context',exact:true})
+   await p.setViewportSize({width:464,height:748})
    const draft=p.getByLabel('Your draft',{exact:true})
    await draft.fill('Keep my draft.')
-   await passage.fill('Ada')
-   await p.getByRole('tab',{name:'Spelling'}).click()
-   assert(!await passage.isVisible())
-   await p.getByRole('tab',{name:'Context'}).click()
-   assert.equal(await passage.inputValue(),'Ada')
    await click(p,'Flow Dive')
-   assert(!await passage.isVisible())
+   assert(!await draft.isVisible())
    assert.equal(await button(p,'Flow Dive').getAttribute('aria-pressed'),'true')
-   assert.equal(await button(p,'Connect OpenAI').count(),0)
-   await p.getByText(/SignFlow also shares your active display/).waitFor()
+   for(const label of ['Connect OpenAI','Command','Search'])assert.equal(await button(p,label).count(),0)
+   await p.getByRole('button',{name:/^Sign a request/}).waitFor()
+   await p.getByText(/Screen tasks also share your active display/).waitFor()
+   await photo(p,'flow-dive')
+   await click(p,'Examples')
+   await p.getByText(/Show me where the Bluetooth settings/).waitFor()
+   await photo(p,'examples')
+   await p.keyboard.press('Escape')
    await click(p,'Dictation')
-   assert.equal(await passage.inputValue(),'Ada')
    assert.equal(await button(p,'Dictation').getAttribute('aria-pressed'),'true')
    assert.equal(await draft.inputValue(),'Keep my draft.')
    await draft.fill('')
-   await passage.fill('')
+   await p.setViewportSize({width:1426,height:870})
    await photo(p,'maximized')
  }
  await click(p,'Settings & privacy')
@@ -236,37 +237,38 @@ try{
  await p.getByText(/Allow camera access|Preview unavailable/).waitFor()
  await photo(p,'denied')
  await p.evaluate(()=>window.deny=false)
- await click(p,'Start signing')
- await click(p,'Continue')
- await button(p,'Finish').waitFor()
- await p.waitForFunction(()=>window.peer?.channel?.onmessage)
- await p.evaluate(()=>peer.emit('slr.transcript.delta','I can’t do Tuesday.'))
- if(!before)assert.equal(await p.evaluate(()=>window.device),'camera-a')
- await photo(p,'signing')
- await p.waitForTimeout(700) // Recognition must sustain the earlier reading.
+ const draft=p.getByLabel('Your draft',{exact:true})
  if(!before){
+   await click(p,'Preview camera')
+   await p.locator('.frame video').waitFor()
+   assert.equal(await p.evaluate(()=>window.device),'camera-a')
    await click(p,'Flow Dive')
    await p.getByText('Close the preview or finish your take before opening Flow Dive.').waitFor()
-   assert(!await p.locator('.winDive').isVisible())
-   await click(p,'Hide preview')
-   assert.equal(await p.locator('.frame').isVisible(),false)
-   assert(await p.evaluate(()=>stream.active))
-   await click(p,'Show preview')
- }
- await click(p,'Finish')
- assert(!await p.evaluate(()=>stream.active))
- await p.evaluate(()=>peer.emit('slr.transcript.done','I can do Tuesday.'))
- await p.getByRole('button',{name:before?'Use earlier':/^Earlier/}).first().waitFor()
- await photo(p,'review')
- await p.getByRole('button',{name:before?'Use earlier':/^Earlier/}).first().click()
- await click(p,'Apply readings')
- const draft=p.getByLabel('Your draft',{exact:true})
- assert.match(await draft.inputValue(),/can’t/)
- if(!before){
-   await p.setViewportSize({width:1426,height:870})
-   await click(p,'How this worked')
-   await click(p,'Close report')
-   assert.equal(await p.locator('.editor>details').count(),0)
+   await click(p,'Close preview')
+   await draft.fill('Hello Maya, let’s meet.')
+   await draft.evaluate(el=>el.setSelectionRange(6,10))
+   await start.click()
+   await click(p,'Continue')
+   await p.getByText(/Flowbar open/).waitFor()
+   assert(!await draft.isEditable())
+   assert.equal(await p.evaluate(()=>draftEvent({id:0,phase:'insert',text:'Wrong'})),false)
+   assert(await p.evaluate(()=>draftEvent({id:1,phase:'insert',text:'Ada'})))
+   assert(!await p.evaluate(()=>draftEvent({id:1,phase:'insert',text:'Duplicate'})))
+   await p.evaluate(()=>draftEvent({id:1,phase:'end'}))
+   assert.equal(await draft.inputValue(),'Hello Ada, let’s meet.')
+   assert.equal(await draft.evaluate(el=>el.selectionStart),9)
+   await click(p,'Undo')
+   assert.equal(await draft.inputValue(),'Hello Maya, let’s meet.')
+   await click(p,'Redo')
+   await draft.focus()
+   await draft.press('End')
+   await p.evaluate(()=>draftEvent({id:2,phase:'start'}))
+   await p.evaluate(()=>draftEvent({id:2,phase:'end'}))
+   assert.equal(await draft.inputValue(),'Hello Ada, let’s meet.')
+   await p.evaluate(()=>draftEvent({id:3,phase:'start'}))
+   await p.evaluate(()=>draftEvent({id:3,phase:'insert',text:'Tomorrow?'}))
+   await p.evaluate(()=>draftEvent({id:3,phase:'end'}))
+   assert.equal(await draft.inputValue(),'Hello Ada, let’s meet. Tomorrow?')
  }
  await draft.fill('A long editable draft. '.repeat(250))
  for(const [width,height] of [[348,440],[464,748],[1024,760]]){

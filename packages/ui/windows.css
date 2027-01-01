@@ -20,85 +20,86 @@
 }
 .windows .winTabs button:focus-visible {outline-offset:-2px}
 .windows [role=tabpanel][hidden] {display:none}
-.windows .winTools {
-  border-top:1px solid var(--line); background:#fff; min-width:0;
-  padding:20px var(--gutter); overflow-wrap:anywhere;
+/* Dictation and Nova share a single action area. The actual Flowbar stays in its own window. */
+.sfDesktop .windows .panelHeader {padding-block:14px 0;background:white;border-bottom:1px solid var(--line)}
+.sfDesktop .windows .panelHeader .tabs {border:0}
+.sfDesktop .windows .panelHeader .icon {border:0;color:var(--muted)}
+.windows .panelHeader .tourButton {min-width:34px}
+.windows .panelHeader .tourButton span {display:none}
+.windows .winDraft {
+  padding:var(--gutter);flex:1;display:flex;flex-direction:column;gap:16px;
+  min-width:0;overflow-wrap:anywhere
 }
-.windows .winTools h2,.windows .winReport h2 {
-  font:650 1.05rem/1.4 Inter,sans-serif; letter-spacing:-.025em; margin:0 0 14px;
+.windows .draftPaper {
+  flex:1;display:flex;flex-direction:column;background:white;
+  border:1px solid #c8cce2;overflow:hidden;border-radius:var(--sf-radius)
 }
-.windows .winTools h3,.windows .writing h3 {
-  display:flex; align-items:center; gap:9px; font-size:.94rem; font-weight:620;
-  margin:0 0 10px; line-height:1.4;
+.windows .draftPaper:focus-within {border-color:#716ad4;box-shadow:0 0 0 3px #7774ed16}
+.windows .draftRow {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:9px 12px 9px 18px;font-size:var(--sf-small);color:var(--muted)
 }
-.windows .winTools h3 svg,.windows .writing h3 svg {color:var(--sf-iris)}
-.windows .winTools [role=tabpanel] {padding:22px 0 0}
-.windows .winTools .screenOptions {gap:8px}
-.windows .winTools .screenOptions :is(h3,p,small,label) {margin:0}
-.windows .winTools .screenOptions label {font-size:var(--sf-small);color:var(--muted)}
-.windows .winTools .screenOptions select {color:var(--ink);background:var(--sf-paper);margin:5px 0 0}
-.windows .winTools .screenOptions+.winPassage {border-top:1px solid var(--line);margin-top:20px;padding-top:20px}
-.windows .winTools :is(button,textarea,input) {min-width:0;max-width:100%}
-.windows .winTools :is(.row,form) {flex-wrap:wrap;gap:6px}
-.windows .winTools .row button {white-space:normal;padding:7px 10px}
-.windows .winTools textarea {width:100%;display:block;padding:11px;border:1px solid #888da5;border-radius:10px;resize:vertical}
-.windows .winTools .winPassage textarea {min-height:108px;margin-bottom:8px}
-.windows .winTools textarea::placeholder {color:#626680}
-.windows .editor>.actions {flex-wrap:wrap}
-.windows .editor>.actions .winReport {margin-right:auto}
-.windows .winReport button.link {padding:0 3px;min-height:36px}
-@media(max-width:439px){
-  .windows .editor>.actions .winReport {flex-basis:100%}
+.windows .draftRow:first-child {border-bottom:1px solid #ebeef7}
+.windows .draftRow h2 {font:660 1rem/1.35 Inter,sans-serif;letter-spacing:-.02em;color:var(--ink);margin:0}
+.windows .draftRow>div {display:flex}
+.windows .draftRow button.link:disabled {background:transparent;color:#797d99}
+.sfDesktop .windows .draftPaper textarea {
+  resize:none;display:block;width:100%;flex:1;min-height:100px;padding:16px 18px;
+  background:white;color:var(--ink);border:0;border-radius:0;outline:none;box-shadow:none;
+  font:400 1rem/1.65 Inter,sans-serif
 }
-.windows .winReport button svg {width:16px}
-.windows .winReport dialog {
-  width:min(460px,94vw);padding:20px;background:white;color:var(--ink);border:0;border-radius:16px
+.windows .draftPaper textarea::placeholder {color:#686e8b}
+.windows .winDraft .capture {padding:0;background:none}
+.windows .winDraft .frame {max-width:min(100%,40vh);margin:0 auto}
+.windows .winDraft .frame video {width:100%;max-height:30vh;display:block}
+.windows .winDraft p {margin:0 auto 8px;text-align:center;color:var(--muted)}
+.windows .winDraft .cameraConsent {padding:15px;background:white;border:1px solid var(--line);border-radius:14px}
+.windows .winDraft .cameraConsent p {text-align:left;margin:6px 0 12px}
+.windows .winDock,.windows .draftActive {
+  background:var(--sf-night);border-radius:15px;padding:13px;display:flex;align-items:center;
+  justify-content:center;color:white;gap:9px
 }
-.windows .winReport h2 {margin:0}
-.windows .winReport dialog::backdrop {background:#15163477}
-.windows .winReport dt {color:var(--muted)}
-/* A desktop-wide work surface, with independently sized capture and writing areas. */
+.sfDesktop .windows .winDock button {
+  color:white;border:1px solid #ffffff42;background:#ffffff12;min-height:46px;padding:8px 12px
+}
+.sfDesktop .windows .winDock button.primary {
+  color:#202344;background:#a7f2d3;border-color:transparent;flex:1;
+  font-size:.94rem;font-weight:680;flex-wrap:wrap;gap:7px
+}
+.sfDesktop .windows .winDock button:hover:not(:disabled) {background:white;color:var(--sf-night)}
+.sfDesktop .windows .winDock button:disabled {background:#444578;color:white}
+.sfDesktop .windows .winDock button:focus-visible {outline-color:var(--sf-peach)}
+.windows .winDock kbd {font:560 .75rem Inter,sans-serif;border:1px solid #24245640;border-radius:6px;padding:3px 6px}
+.windows .draftActive {min-height:58px}
+.windows .winSettings :is(.screenOptions,.writing) :is(input,textarea,select,button) {max-width:100%;min-width:0}
+.windows .winSettings :is(.screenOptions,.writing) .row {flex-wrap:wrap;gap:6px}
+.windows .winSettings .writing fieldset {display:grid;gap:10px}
+.windows .winSettings .writing h3 {display:flex;align-items:center;gap:8px}
 @media(min-width:900px){
   .sfDesktop .panel.windows {--gutter:clamp(22px,2.2vw,44px)}
   .sfDesktop .windows .panelHeader {
-    display:grid;grid-template-columns:1fr clamp(300px,30vw,420px) 1fr;align-items:center;
-    padding-block:0; background:white; border-bottom:1px solid var(--line)
+    display:grid;grid-template-columns:1fr clamp(300px,30vw,420px) 1fr;align-items:center;padding-block:0
   }
-  .sfDesktop .windows .panelHeader .tabs {order:0;border:0}
+  .windows .panelHeader .tourButton span {display:inline}
+  .sfDesktop .windows .panelHeader .tabs {order:0}
   .sfDesktop .windows .panelHeader .tabs button {min-height:64px;font-size:.9rem}
   .windows .panelHeader>.row {justify-self:end}
-  .sfDesktop .panel.windows .winEditorPage>.columns {
-    display:grid;flex:1;grid-template-columns:minmax(0,1fr) clamp(340px,30vw,480px);
-  }
-  .windows .winTools {border:0;border-left:1px solid var(--line);padding:26px clamp(20px,1.8vw,32px)}
-  .sfDesktop .windows .winEditorPage>.columns>.editor {padding-block:24px;gap:16px}
-  .windows .winEditorPage>.columns>.editor>.editbox {
-    flex:1;display:flex;flex-direction:column;gap:8px;padding:20px;
-  }
-  .windows .editbox>:is(textarea,.preview) {flex:1;resize:none;line-height:1.65}
-  .windows .editor .quickHint {min-height:24px}
-  .windows .editor .quickHint>span:first-of-type {flex:initial}
-  .windows .editor>.actions {margin:0;justify-content:flex-end}
-  .windows .editor>.actions .primary {flex:0 1 auto;min-width:155px;padding-inline:24px}
-  .sfDesktop .windows .editor .localCamera:not(:has(.frame:not([hidden]),.cameraConsent,.cameraOptions,.latest)) .cameraState {
-    display:flex;align-items:center;flex-wrap:wrap;gap:10px 18px
-  }
-  .windows .editor .cameraState>.sfStatus {flex:1 1 224px}
-  .sfDesktop .windows .editor .localCamera:not(:has(.frame:not([hidden]),.cameraConsent,.cameraOptions,.latest)) .cameraActions {
-    margin-top:0;flex:1 1 350px
-  }
-  .sfDesktop .windows .editor .capture {padding:20px}
-  .sfDesktop .windows .editor .cameraActions button {padding-inline:13px}
+  .windows .winDraft {padding-block:24px}
+  .windows .draftRow {padding:14px 22px}
+  .sfDesktop .windows .draftPaper textarea {padding:24px;font-size:1.1rem}
+  .windows .winDraft .capture {width:min(100%,520px);align-self:center}
 }
-@media(min-width:900px) and (max-width:1099px){
-  .sfDesktop .windows .editor .localCamera:has(.frame:not([hidden])) {display:block}
-  .sfDesktop .windows .editor .localCamera .frame {margin-bottom:12px}
+@media(max-width:420px){
+  .sfDesktop .panel.windows {--gutter:14px}
+  .windows .winDock {padding:9px}
+  .sfDesktop .windows .winDock button.primary {padding:6px;font-size:.875rem}
+  .windows .winDock button.primary svg {display:none}
+  .windows .draftRow {padding:6px 9px 6px 14px}
+  .windows .winDraft {gap:10px}
+  .windows .panelHeader>.row {gap:3px}
 }
-@media(min-width:900px) and (max-height:680px){
-  .sfDesktop .windows .winEditorPage>.columns>.editor {padding-block:16px;gap:12px}
-}
-@media(max-width:374px){
-  .windows .winTools .winTabs button {font-size:.75rem;padding-inline:2px}
+@media(forced-colors:active){
+  .windows .draftPaper:focus-within {outline:2px solid Highlight}
 }
 /* Separate navigation from the active settings, including on small windows. */
 .sfDesktop .windows .winSettings {
@@ -162,18 +163,37 @@
 /* Switching to Flow Dive preserves the draft without leaving its controls in the tab order. */
 .windows .winEditorPage:not([hidden]) {display:contents}
 .windows .winDive {
-  width:100%;max-width:720px;margin:0 auto;padding:24px var(--gutter);
-  display:flex;flex-direction:column;gap:16px;overflow-wrap:anywhere
+  width:min(100%,600px);margin:auto;padding:22px var(--gutter);flex:1;
+  display:flex;flex-direction:column;gap:12px;overflow-wrap:anywhere;text-align:center
 }
-.windows .winDive h2 {margin:0;font:680 1.35rem/1.2 Inter,sans-serif;letter-spacing:-.03em}
-.windows .winDive :is(.diveIntro,.diveChoices,.diveExamples,.diveTask p) {margin:0}
-.windows .winDive .diveChoices button {min-height:42px}
-.windows .winDive .diveExamples {padding:16px 18px;background:white;border:1px solid var(--line);border-radius:14px}
-.windows .winDive .diveExamples h3 {font-size:var(--sf-label);margin:0 0 8px}
-.windows .winDive .diveExamples p {margin:5px 0 0}
-.windows .winDive>p {margin:0}
-.windows .winDive .diveTask select {font:inherit}
-
+.windows .novaHero {display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1}
+.windows .novaPortrait {
+  width:96px;height:96px;display:grid;place-items:center;position:relative;border-radius:50%;
+  background:#fff;box-shadow:0 0 0 12px #ebeaff,0 0 0 26px #efefff;margin:28px auto 34px
+}
+.windows .novaPortrait .pip {width:77px;height:77px}
+.windows .novaPortrait:before,.windows .novaPortrait:after {
+  content:'✦';position:absolute;left:-28px;top:1px;color:#756fd5;font-size:21px
+}
+.windows .novaPortrait:after {left:111px;top:68px;font-size:15px;color:#ea875a}
+.windows .novaHero h2 {margin:0;font:720 1.7rem/1.25 Inter,sans-serif;letter-spacing:-.035em}
+.windows .novaHero p {max-width:330px;margin:6px 0 12px;color:var(--muted);font-size:.9rem}
+.windows .winDive .novaSamples {align-self:center;background:none;color:var(--sf-iris);min-height:38px}
+.windows .winDive>small {
+  display:flex;align-items:flex-start;gap:9px;text-align:left;border-top:1px solid var(--line);
+  padding-top:13px;font-size:.77rem;line-height:1.55;color:var(--muted)
+}
+.windows .winDive>small svg {flex-shrink:0}
+.windows .novaRequests {text-align:left}
+.windows .novaRequests li {margin-block:12px;line-height:1.5}
+.windows .novaRequests ul {padding-left:18px}
+.windows .novaRequests li::marker {color:var(--sf-iris)}
+@media(max-height:560px){
+  .windows .novaPortrait {margin:12px auto 18px;box-shadow:0 0 0 8px #ebeaff;width:58px;height:58px}
+  .windows .novaPortrait .pip {width:48px;height:48px}
+  .windows .novaPortrait:after {left:70px;top:40px}
+  .windows .winDive {padding-block:10px;gap:6px}
+}
 .windows .winSettings .winShortcut .winKeyRow {padding:0;min-height:36px}
 .windows .winShortcut h3 {margin-bottom:6px}
 .windows .winShortcut+p {margin:0 0 4px}

@@ -1,5 +1,5 @@
 import {useEffect,useId,useRef,useState,type ReactNode} from 'react'
-import {Video,Keyboard,MousePointer2,SlidersHorizontal,ShieldCheck,Info,X} from 'lucide-react'
+import {Video,Keyboard,MousePointer2,SlidersHorizontal,ShieldCheck,WholeWord,Info,X} from 'lucide-react'
 import {IconButton} from './brand'
 import {formatShortcut,recoveryShortcut,signingShortcut,type ActionKeys} from './platform'
 
@@ -129,9 +129,9 @@ function NovaConnection(){
 type Sections={
   change:()=>void, current:string, save?:(keys:string)=>Promise<boolean>,
   actions?:ActionKeys, saveAction:SaveAction,
-  camera:ReactNode,automatic:ReactNode,mascot:ReactNode,display:ReactNode,privacy:ReactNode
+  camera:ReactNode,automatic:ReactNode,mascot:ReactNode,display:ReactNode,privacy:ReactNode,writing:ReactNode
 }
-export function WindowsSettings({change,current,save,actions,saveAction,camera,automatic,mascot,display,privacy}:Sections){
+export function WindowsSettings({change,current,save,actions,saveAction,camera,automatic,mascot,display,privacy,writing}:Sections){
   const [editing,edit]=useState<'signing'|keyof ActionKeys>()
   const editor=(id:NonNullable<typeof editing>)=>({
     editing:editing===id,edit:(open:boolean)=>{if(open)change();edit(open?id:undefined)}
@@ -157,6 +157,7 @@ export function WindowsSettings({change,current,save,actions,saveAction,camera,a
     {label:'Display & sound',icon:<SlidersHorizontal/>,content:<>
       <h3>Flowbar</h3>{display}
     </>},
+    {label:'Writing',icon:<WholeWord/>,content:writing},
     {label:'Privacy',icon:<ShieldCheck/>,content:privacy}
   ]}/>
 }

@@ -282,6 +282,7 @@ export function QuickBar(){
   const visible=capturing&&preview
   const hint=capturing&&hiddenNote
   const nova=!!dive&&bar.name!=='macOS'
+  const [draftTarget,setDraftTarget]=useState(false)
   const plainPaste=!contextual&&!dive&&bar.name!=='macOS'
   const height=(visible?170:hint?86:44)+(nova?32:0)
   const panel=session.current&&nova
@@ -338,14 +339,14 @@ export function QuickBar(){
   // shortcut. A failed attempt needs a fresh keypress, never a timed retry.
   const hasText=!!text.trim()
   useEffect(()=>{
-    if(dive||phase!=='review'||reviewLock.current||recovery.checking||closed.current)return
+    if(draftTarget||dive||phase!=='review'||reviewLock.current||recovery.checking||closed.current)return
     let active=true
     setHotkey('loading')
     void bar.pending(hasText&&!blocked).catch(()=>false).then(ok=>{
       if(active&&!closed.current)setHotkey(ok?'ready':'unavailable')
     })
     return ()=>{active=false}
-  },[phase,recovery,hasText,details,blocked])
+  },[phase,recovery,hasText,details,blocked,draftTarget])
 
   // Never time out the only copy of a translation. After explicit Copy,
   // an ordinary no-field prompt can hide and retain its recovery shortcut.
@@ -636,7 +637,8 @@ export function QuickBar(){
     commit.current='failed'
     setRecovery({checking:false})
     setTarget('')
-    setMessage(plainPaste?'Paste may have failed. Check the field first to avoid inserting twice.':
+    setMessage(draftTarget?'Check your draft before copying the translation.':
+      plainPaste?'Paste may have failed. Check the field first to avoid inserting twice.':
       'SignFlow couldn’t verify the insertion. Check the field first to avoid inserting twice.')
     setText(value)
     setPhase('review')
@@ -849,13 +851,14 @@ export function QuickBar(){
     })
     window.addEventListener('keydown',key)
     document.addEventListener('visibilitychange',hide)
-    void bar.ready().then(({actionKeys,autoStart,dismissSeconds=5,preview='always',autoFrame=true,dive,handsFree:auto,followUps:listen,live:talk,typed:keyboard,scope:setting})=>{
+    void bar.ready().then(({draft,actionKeys,autoStart,dismissSeconds=5,preview='always',autoFrame=true,dive,handsFree:auto,followUps:listen,live:talk,typed:keyboard,scope:setting})=>{
       scope.current=dive?'off':setting||'off'
       mode.current=dive
       handsFree.current=!!auto&&dive==='command'&&!keyboard
       followUps.current=!!listen&&handsFree.current
       session.current=!!talk&&followUps.current
       if(closed.current)return
+      if(draft)setDraftTarget(true)
       if(actionKeys)setKeys(actionKeys)
       void bar.mySigns?.().then(list=>{if(!closed.current&&Array.isArray(list))loadSigns(list)}).catch(()=>{})
       // Standby windows can wait offscreen for hours. Open only on activation.
@@ -960,7 +963,7 @@ export function QuickBar(){
     finally{setCopying(false)}
   }
   const diveTitle=dive&&({command:'Flow Dive',google:'Google',maps:'Maps',youtube:'YouTube',gmail:'Gmail'})[dive]
-  const action=contextual?'Finish and review with context':dive?'Finish signing a Flow Dive command':'Finish and insert into the active text box'
+  const action=draftTarget?'Finish and insert into your draft':contextual?'Finish and review with context':dive?'Finish signing a Flow Dive command':'Finish and insert into the active text box'
   const waiting=phase==='starting'||phase==='opening'
   const processing=phase==='finishing'||phase==='inserting'
   const status=phase==='signing'?'Sign now':phase==='finishing'?(planning?'Thinking…':'Translating…'):
@@ -1122,6 +1125,7 @@ export function QuickBar(){
         {!blocked&&<p className="quickTarget" role="status">
           {target&&!recovery.checking&&<>{plainPaste?'Destination':'Selected field'} · {target}<br/></>}
           {recovery.checking?(plainPaste?'Pasting…':'Checking the selected text box…'):!hasText?'Enter text to insert.':
+            draftTarget?(target?'Review before inserting.':'Copy the translation to keep it.'):
             contextual&&target?'Check the recipient before inserting.':hotkey==='unavailable'?recoverKeys+' is unavailable. Choose Copy text and paste it yourself.':
             hotkey==='loading'?'Preparing shortcut…':<>
               {!target&&commit.current!=='failed'&&(plainPaste?'No active window for paste. ':'SignFlow couldn’t confirm a text box. ')}

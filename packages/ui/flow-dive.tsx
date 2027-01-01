@@ -1,11 +1,12 @@
 import {Nova} from './pip'
 import {useEffect,useRef,useState} from 'react'
-import {ArrowUpRight,Check,Search,Video,X} from 'lucide-react'
+import {ArrowUpRight,Check,Search,Video,X,Lightbulb,ShieldCheck} from 'lucide-react'
 import {IconButton} from './brand'
 import {formatShortcut,type DiveMode,type Platform} from './platform'
 
 export function FlowDive({app,pending,settingsOpen,close}:{app:Platform,pending:string,settingsOpen:boolean,close:()=>void}){
   const sheet=useRef<HTMLDialogElement>(null)
+  const examples=useRef<HTMLDialogElement>(null)
   const [mode,select]=useState<DiveMode>('command')
   const [shortcut,key]=useState('')
   const [available,setAvailable]=useState<boolean>()
@@ -38,6 +39,39 @@ export function FlowDive({app,pending,settingsOpen,close}:{app:Platform,pending:
     }catch{warn('Couldn’t open Flow Dive. Try again.')}
     finally{busy(false)}
   }
+  if(windows)return <section className="winDive" aria-labelledby="diveTitle">
+    <div className="novaHero">
+      <div className="novaPortrait"><Nova/></div>
+      <h2 id="diveTitle">Ask Nova</h2>
+      <p>Open apps, find information or get help with what’s on your screen.</p>
+    </div>
+    {blocked?<p role="status">{blocked}</p>:<>
+      <div className="winDock">
+        <button className="primary" disabled={working||!automatic} onClick={start}>
+          <Video/>{working?'Starting…':'Sign a request'}
+          {shortcut&&available!==false&&<kbd>{shortcut}</kbd>}
+        </button>
+      </div>
+      {available===false&&<p role="status">Shortcut unavailable. Choose another in Settings → Shortcuts.</p>}
+      {error&&<p role="alert">{error}</p>}
+    </>}
+    <button className="novaSamples" onClick={()=>examples.current?.showModal()}><Lightbulb/>Examples</button>
+    <dialog className="settingsSheet novaRequests" ref={examples} aria-labelledby="sampleTitle">
+      <div className="sectionTitle"><h2 id="sampleTitle">Try signing</h2>
+        <IconButton label="Close examples" onClick={()=>examples.current?.close()}><X/></IconButton></div>
+      <ul>
+        <li>“Show me where the Bluetooth settings are in the Settings app.”</li>
+        <li>“Search YouTube for cooking videos.”</li>
+        <li>“Open Notepad, then type Hello.”</li>
+        <li>“Go to Chrome, open Gmail.”</li>
+        <li>“Circle the Close button in this window.”</li>
+        <li>“Draw what an engine looks like.”</li>
+      </ul>
+      <p>Sign, then pause. Press <kbd>Esc</kbd> to cancel.</p>
+    </dialog>
+    <small><ShieldCheck/>Sign-Speak receives video. Requests and recent destinations may go to OpenAI via Cloudflare.
+      Screen tasks also share your active display. Nova asks before sending, deleting or buying.</small>
+  </section>
   const command=mode==='command'
   const content=<>
     <div className="sectionTitle"><h2 id="diveTitle"><Nova/>Flow Dive</h2>
@@ -48,7 +82,7 @@ export function FlowDive({app,pending,settingsOpen,close}:{app:Platform,pending:
       <button aria-pressed={!command} disabled={working} onClick={()=>select('google')}><Search/>Search</button>
     </div>
     <div className="diveTask">
-      {command?<p>{windows?'Nova works automatically and asks before actions like sending a message, deleting files or buying something.':'Apps and sites can open right away. Check proposed actions before running them.'}</p>:
+      {command?<p>Apps and sites can open right away. Check proposed actions before running them.</p>:
         <>
           <label>Search in<select disabled={working} value={mode} onChange={e=>select(e.target.value as DiveMode)}>
             <option value="google">Google</option><option value="youtube">YouTube</option>
@@ -62,24 +96,21 @@ export function FlowDive({app,pending,settingsOpen,close}:{app:Platform,pending:
         {error&&<p role="alert">{error}</p>}
       </>}
       {command&&shortcut&&<p className="diveKey">
-        {windows&&available===false?<>Shortcut <kbd>{shortcut}</kbd> is unavailable. Choose another in Settings → Shortcuts.</>:
-          <>{windows?'Nova shortcut':'Start or finish with'} <kbd>{shortcut}</kbd></>}
+        Start or finish with <kbd>{shortcut}</kbd>
       </p>}
     </div>
     {command&&<div className="diveExamples">
       <h3>Try signing</h3>
-      {windows&&<p>“Open Notepad, then type Hello.”</p>}
       <p>“Go to Chrome, open Gmail.”</p>
       <p>“Circle the Close button in this window.”</p>
       <p>“Draw what an engine looks like.”</p>
     </div>}
-    {app.name==='Windows'?<p>Click Nova or use the shortcut. Sign, then pause to start. Press <kbd>Esc</kbd> to cancel.</p>:<details>
+    <details>
       <summary>Using Nova and the Flowbar</summary>
       <p>Click Nova to start a command or finish signing. Drag Nova to move or right-click to hide.</p>
       <p>On the Flowbar, choose <Check aria-label="the check mark"/> to finish or press <kbd>Esc</kbd> to cancel.</p>
-    </details>}
-    <small>Sign-Speak receives video. Basic requests may go to OpenAI through Cloudflare. {windows?'For screen tasks, SignFlow also shares your active display through the same service.':'Your screen stays private.'}</small>
+    </details>
+    <small>Sign-Speak receives video. Basic requests may go to OpenAI through Cloudflare. Your screen stays private.</small>
   </>
-  return windows?<section className="diveSheet winDive" aria-labelledby="diveTitle">{content}</section>:
-    <dialog ref={sheet} className="settingsSheet diveSheet" aria-labelledby="diveTitle" onClose={close}>{content}</dialog>
+  return <dialog ref={sheet} className="settingsSheet diveSheet" aria-labelledby="diveTitle" onClose={close}>{content}</dialog>
 }
