@@ -107,3 +107,10 @@ While Nova works, the Windows pointer is drawn as a small rounded iris arrow wit
 ## Why a step was refused
 
 The helper now writes the reason a step was not performed to the local activity record: `target changed`, `a key or mouse button is held`, `another window came forward`, or `the mouse was moved`.
+
+## Sketches, the early finish check and restarting during development
+
+- A sketch is drawn straight onto the screen through the transparent overlay: light lines with a dark edge and no card behind them, with a small caption pill. The `talk` step returns `draw` with the subject when the user wants a picture in any wording, so "draw" does not have to be the first word.
+- When a click or key brings up a different window, the finish check starts on that screenshot at the same time as the model's own look. A finished task then does not wait another two seconds for it. It costs one extra request only on those steps.
+- Measured on 1 Jan 2027: no reasoning step, a smaller or more compressed screenshot, OpenAI's priority tier and a smaller model did not shorten a planning call by more than about ten percent (3.2 to 3.6 s for the first call, 1.6 to 2 s for later ones), and the smaller model clicked blindly. Fewer calls is the only lever that worked.
+- "SignFlow stopped unexpectedly" comes from the local launcher when the app process exits with a non-zero code. Force-closing `SignFlow.exe` during development triggers it. End the launcher and its local session first, then the app.

@@ -3,20 +3,24 @@ html.inkWindow,.inkWindow body,.inkWindow #root {
 }
 .ink {position:fixed;inset:0;display:grid;place-items:center;user-select:none}
 .ink svg {display:block;fill:none;stroke-linejoin:round;stroke-linecap:round}
+/* A sketch is drawn straight onto the screen, with no card behind it:
+   light lines with a dark edge stay readable over any window. */
 .inkPaper {
-  display:flex;flex-direction:column;margin:0;padding:clamp(8px,2vmin,20px);
-  width:min(720px,92vw,112vh);max-height:92vh;border-radius:var(--sf-radius,16px);
-  background:var(--sf-paper,#f6f7fc);color:var(--sf-night,#242456);
-  box-shadow:0 12px 36px #14143940;
+  display:flex;flex-direction:column;align-items:center;margin:0;
+  width:min(860px,92vw,128vh);max-height:92vh;background:none;
 }
-.inkPaper>svg {width:100%;max-height:65vh;min-height:0;color:var(--sf-iris,#4944bd)}
-.inkStroke {stroke:currentColor;stroke-width:4.6}
+.inkPaper>svg {
+  width:100%;max-height:74vh;min-height:0;color:#fff;overflow:visible;
+  filter:drop-shadow(0 0 1px #10102e) drop-shadow(0 0 1px #10102e) drop-shadow(0 2px 5px #10102e99);
+}
+.inkStroke {stroke:currentColor;stroke-width:3.4}
+.inkStroke:nth-of-type(3n+2) {stroke:#8fd0ff}
 .inkPaper figcaption {
-  display:flex;align-items:center;gap:9px;margin-top:6px;padding-top:10px;
-  border-top:1px solid var(--sf-rule,#d8dbea);font-weight:640;font-size:1.0625rem;
+  display:flex;align-items:center;gap:8px;margin-top:10px;padding:6px 12px;border-radius:999px;
+  background:#1b1b45e6;color:#fff;font-weight:620;font-size:.9375rem;
   line-height:1.3;overflow-wrap:anywhere;min-height:0;overflow:hidden;
 }
-.inkPaper figcaption svg {color:var(--sf-iris,#4944bd)}
+.inkPaper figcaption svg {color:#8fd0ff}
 .inkUnderlay {stroke:#fff;stroke-width:8px}
 .inkMark {stroke:#d52d43;stroke-width:4px}
 .inkLabel {
@@ -28,7 +32,7 @@ html.inkWindow,.inkWindow body,.inkWindow #root {
 .inkLabel svg {color:var(--sf-peach,#ffad86)}
 .inkLabel span {display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 @media (prefers-reduced-motion:no-preference) {
-  .inkPaper {animation:inkAppear .18s var(--sf-ease,ease-out)}
+  .inkPaper figcaption {animation:inkAppear .18s var(--sf-ease,ease-out)}
   .inkStroke,.inkMark,.inkUnderlay {animation:inkTrace linear both;stroke-dasharray:1}
   .inkMark,.inkUnderlay {animation-duration:.38s;animation-timing-function:var(--sf-ease,ease-out)}
 }

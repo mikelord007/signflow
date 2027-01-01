@@ -588,6 +588,7 @@ async function divePlan(item,text){
   const context=item.dive==='command'?previousDive:undefined
   const current=()=>!task.signal.aborted&&bar===item&&!item.canceled&&!quitting&&item.win.isVisible()
   mascot?.say('Thinking…','working','thinking')
+  let sketch
   try{
     if(nova&&item.dive==='command'){
       // Greetings, small talk and general questions get a direct answer
@@ -603,16 +604,18 @@ async function divePlan(item,text){
           item.reply=said.reply
           return {message:said.reply}
         }
-        ack=said?.reply
+        // Nova decided the user wants a picture, in whatever words.
+        if(said?.kind==='draw'&&said.reply)sketch='draw '+said.reply
+        else ack=said?.reply
       }
       recall(item,'User',text)
-      const computer=await planComputer(item,text,task.signal)
+      const computer=sketch?undefined:await planComputer(item,text,task.signal)
       if(!current())return null
       if(computer)return ack?{...computer,ack}:computer
     }
-    const value=await interpret(text,item.dive,context,task.signal)
+    const value=await interpret(sketch||text,item.dive,context,task.signal)
     if(!current())return null
-    const action=plan(value,item.dive,text)
+    const action=plan(value,item.dive,sketch||text)
     if(!action)return null
     if(action.message){
       if(nova&&/catalog|can.t (?:open|click|interact)|not supported/i.test(action.message))action.message='Nova screen control isn’t available for this task.'

@@ -209,7 +209,7 @@ async function follow(task,text,signal,request=fetch,pause){
 async function talk(text,chat,signal,request=fetch,pause){
   if(!plain(text,384))return
   const result=await shared({op:'talk',goal:text,history:chat.slice(-10)},signal,request,pause)
-  if(!['reply','task'].includes(result?.kind)||typeof result.reply!=='string')return
+  if(!['reply','task','draw'].includes(result?.kind)||typeof result.reply!=='string')return
   return {kind:result.kind,reply:result.reply.replace(/\s+/g,' ').trim().slice(0,600)}
 }
 // The model tends to stop one page short (the category, not the setting)
@@ -230,7 +230,14 @@ async function review(task,result,signal,run=native,request=fetch){
   // One look at the final screen answers both questions: is the exact
   // thing really open, and where is the item the user asked to be shown.
   let verdict,frame
-  try{
+  const early=task.early
+  task.early=null
+  if(early){
+    verdict=await early.verdict
+    signal.throwIfAborted()
+    if(verdict)frame=early.frame
+  }
+  if(!verdict)try{
     frame=await run({op:'look'},signal)
     verdict=await shared({op:'verify',goal:task.goal,history:task.history.slice(-12),answer:result.done.slice(0,1200),image:frame.image},signal,request)
   }catch{signal.throwIfAborted();return false}
@@ -449,6 +456,7 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
       else if(step.kind==='type'&&/^(?:StartMenuExperienceHost|SearchHost|SearchApp)$/i.test(target.app||''))settle=1100
       continuingBatch=task.queue.length>0
       task.history.push(describe(step,target))
+      task.lastKind=step.kind
     }else{
       // Windows refused because the control under the pointer or the focus
       // changed after the check. Never repeat a step the user approved.
@@ -491,9 +499,19 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
       const display=[frame.left,frame.top,frame.width,frame.height].join(',')
       if(task.display&&task.display!==display)fail('The active display changed. Start again on that display.')
       task.display=display
+      // A click or key that brought up a different window is often the last
+      // step. Start the finish check on this screenshot now, beside the
+      // model's own look, so a finished task does not wait for it afterwards.
+      task.early=null
+      if(model===suggest&&task.acted>0&&task.lastKind&&task.lastKind!=='type'&&task.seen&&task.seen!==frame.window&&(task.reviews||0)<2){
+        const early={frame,verdict:shared({op:'verify',goal:task.goal,history:task.history.slice(-12),answer:'No report yet.',image:frame.image},signal,fetch).catch(()=>undefined)}
+        task.early=early
+      }
+      task.seen=frame.window
       const next=await model(task,frame,signal)
       active()
       if(next.done)return next
+      task.early=null
       task.queue=next.steps
     }
     const step=task.queue.shift()
