@@ -399,7 +399,7 @@ export function Workspace(){
           if(document.querySelector('.capture[data-active=true], .phoneWriter.isActive'))return warn('Close the preview or finish your take before opening My Signs.')
           warn('');setDive(false);setMySigns(true)
         }}><Hand/>My Signs</button>}
-        <button aria-pressed={!inlineDive&&!signsPage&&form} onClick={()=>showEditor(true)}><ClipboardList/>Support form</button></div>
+        {!windows&&<button aria-pressed={!inlineDive&&!signsPage&&form} onClick={()=>showEditor(true)}><ClipboardList/>Support form</button>}</div>
   const editor=form?<FormSession key={String(live)+reset} app={app} live={live&&!pendingRestart}/>:
     <Session key={String(compare)+live+reset} {...{app,compare,shortcut,take}} live={live&&!pendingRestart}/>
   return <div id="workspace" className={'workspace '+(app?'panel '+app.name.toLowerCase():'demo')}>

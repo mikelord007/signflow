@@ -68,6 +68,7 @@ node scripts/desktop-origin.mjs "$app/signing-origin.txt"
 node scripts/desktop-service.mjs "$service/service.mjs"
 node --check "$service/service.mjs"
 cp dist/desktop/{index.html,icon.ico,app.js,framing.js,style.css,inter.woff2,licenses.txt,hands.js,vision_wasm_internal.js,vision_wasm_internal.wasm,hand_landmarker.task} "$app/"
+node scripts/windows-exe-icon.mjs "$stage"
 cp apps/desktop/{guard.cjs,context-source.cjs,screen-context.cjs,context-resolver.cjs,context-protocol.mjs,dive.cjs,nova.cjs,mascot.cjs,ink.cjs,shortcuts.cjs,local-proxy.cjs,service-client.cjs,my-signs.cjs,main.cjs,preload.cjs,start.cjs,package.json} "$app/"
 
 # Embed UI Automation COM types just as /link does with Windows tlbimp output.

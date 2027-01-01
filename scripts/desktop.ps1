@@ -165,6 +165,8 @@ foreach ($arch in $architectures) {
     foreach ($asset in 'index.html','icon.ico','app.js','framing.js','style.css','inter.woff2','licenses.txt','hands.js','vision_wasm_internal.js','vision_wasm_internal.wasm','hand_landmarker.task') {
         Copy-Item -LiteralPath "$built\$asset" -Destination $appDir
     }
+    & node "$PSScriptRoot\windows-exe-icon.mjs" $stage
+    if ($LASTEXITCODE) { throw "Could not embed the SignFlow icon for $arch." }
     foreach ($file in 'guard.cjs','context-source.cjs','screen-context.cjs','context-resolver.cjs','context-protocol.mjs','dive.cjs','nova.cjs','mascot.cjs','ink.cjs','shortcuts.cjs','local-proxy.cjs','service-client.cjs','my-signs.cjs','main.cjs','preload.cjs','start.cjs','package.json') {
         Copy-Item -LiteralPath "$src\$file" -Destination $appDir
     }
