@@ -1,4 +1,6 @@
 import type {ScreenBridge,TextBridge,Scope,SourceReview} from './screen-context'
+import type {SavedSign} from '../core/my-signs/match.ts'
+import type {SignsRequest,SignsState} from './my-signs-client'
 export type InkScene={kind:'draw',subject:string,strokes:number[][][]} |
   {kind:'mark'|'click',control:string,style:'circle'|'arrow',rect:{x:number,y:number,width:number,height:number}}
 export type MascotStatus={text:string,state:'idle'|'waiting'|'signing'|'working'|'done'|'error'|'review',
@@ -27,6 +29,7 @@ export function recoveryShortcut(name?:DesktopName){
 }
 export type Platform=ScreenBridge & {
   macPermissions?:MacPermissions,
+  mySigns?:(request:SignsRequest)=>Promise<SignsState|{error:string}>,
   diveStart?:(mode:DiveMode)=>Promise<boolean>,
   diveMascot?:(value?:boolean)=>Promise<boolean>,
   novaFollowUps?:(value?:boolean)=>Promise<boolean>,
@@ -56,6 +59,7 @@ declare global {interface Window {platform?:Platform,quickBar?:QuickBarBridge,ma
 type QuickBarBridge=TextBridge & {
   name?:DesktopName
   source?:()=>Promise<SourceReview>
+  mySigns?:()=>Promise<SavedSign[]>
   onContextBlur?:(cb:()=>void)=>()=>void
   localLive:boolean
   divePhase?:(value:string)=>void

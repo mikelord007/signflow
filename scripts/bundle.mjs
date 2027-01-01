@@ -15,7 +15,7 @@ export const localModules={name:'local-modules',setup(builder){
     else file=createRequire(importer).resolve(path)
     return {path:file,namespace:'local',sideEffects:false}
   })
-  builder.onLoad({filter:/.*/,namespace:'local'},({path})=>({contents:readFileSync(path),loader:extname(path)==='.mjs'?'js':extname(path).slice(1)}))
+  builder.onLoad({filter:/.*/,namespace:'local'},({path})=>({contents:readFileSync(path),loader:['.mjs','.cjs'].includes(extname(path))?'js':extname(path).slice(1)}))
 }}
 export async function bundle(web,origin,windowsDownload=''){
   const output=await build({entryPoints:[web?'apps/web/main.tsx':'packages/ui/client.tsx'],plugins:[localModules],write:false,bundle:true,jsx:'automatic',minify:true,
@@ -27,5 +27,13 @@ export async function framingWorker(){
   const weights=readFileSync('packages/media/pico/facefinder','base64')
   const output=await build({entryPoints:['packages/media/face-worker.ts'],plugins:[localModules],
     write:false,bundle:true,minify:true,target:'chrome116',define:{SIGNFLOW_FACE_MODEL:JSON.stringify(weights)}})
+  return output.outputFiles[0].contents
+}
+
+// Hand tracking for My Signs. A classic worker, so the tracking runtime can
+// load its WebAssembly glue from the application folder.
+export async function handsWorker(){
+  const output=await build({entryPoints:['packages/media/hand-worker.ts'],plugins:[localModules],
+    write:false,bundle:true,minify:true,format:'iife',target:'chrome116',legalComments:'none'})
   return output.outputFiles[0].contents
 }

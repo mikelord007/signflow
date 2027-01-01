@@ -15,6 +15,7 @@ const {liveProfile,launchService}=require('./service-client.cjs')
 let service,setupFailed=false,restartPending=false
 const icon = path.join(__dirname, mac ? 'icon.png' : 'icon.ico')
 const pref = path.join(app.getPath('userData'), 'shortcut.txt')
+const mySigns = require('./my-signs.cjs').createSigns(app.getPath('userData'))
 let panel, tray, capture, shortcuts, quitting = false, inserting = false
 let manualPlacement = false
 const context=require('./screen-context.cjs').createContext({
@@ -862,6 +863,7 @@ function configureBar(){
     if(!barEvent(event)||bar.canceled)throw Error('Unavailable')
     return fn(bar,value)
   })
+  handle('my-signs',()=>mySigns.active())
   ipcMain.handle('signflow:bar-ready',async event=>{
     const item=bar||standby
     if(!barEvent(event,item)||item.mounting)throw Error('Unavailable')
@@ -1164,7 +1166,10 @@ async function insert(text,owner=panel,recovery=false) {
 function configureSession(ses,window,allowVideo=()=>true,serviceAccess=true) {
   const assets = new Map([
     ['/index.html','text/html; charset=utf-8'], ['/app.js','text/javascript; charset=utf-8'],
-    ['/framing.js','text/javascript; charset=utf-8'], ['/style.css','text/css'], ['/inter.woff2','font/woff2'], ['/icon.ico','image/x-icon']
+    ['/framing.js','text/javascript; charset=utf-8'], ['/style.css','text/css'], ['/inter.woff2','font/woff2'], ['/icon.ico','image/x-icon'],
+    // Hand tracking for My Signs. Loaded only when that feature is used.
+    ['/hands.js','text/javascript; charset=utf-8'], ['/vision_wasm_internal.js','text/javascript; charset=utf-8'],
+    ['/vision_wasm_internal.wasm','application/wasm'], ['/hand_landmarker.task','application/octet-stream']
   ])
   ses.protocol.handle('app', request => {
     const url = new URL(request.url)
@@ -1184,7 +1189,9 @@ function configureSession(ses,window,allowVideo=()=>true,serviceAccess=true) {
       return new Response('', {status: 404})
     }
     return new Response(readFileSync(path.join(__dirname, url.pathname.slice(1))), {
-      headers: {'Content-Type': assets.get(url.pathname), 'X-Content-Type-Options':'nosniff'}
+      headers: {'Content-Type': assets.get(url.pathname), 'X-Content-Type-Options':'nosniff',
+        // The hand tracking worker may only load its own local files.
+        ...(url.pathname==='/hands.js'?{'Content-Security-Policy':"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"}:{})}
     })
   })
   ses.on('will-download', e => e.preventDefault())
@@ -1227,6 +1234,7 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
     return mac.permissions(action)
   })
   handle('context',value=>context.configure(value))
+  handle('my-signs',value=>mySigns.request(value))
   handle('pin',value=>context.pin(context.panel,value))
   handle('resolve',input=>{
     if(bar||!panel.isVisible())throw Error('Unavailable')

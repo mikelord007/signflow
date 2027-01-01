@@ -22,7 +22,11 @@ Added later the same day:
 - The helper's `apply` reports why a step was refused on stderr, and `review()` sends the model back (at most twice) when it claims success right after a refused step.
 - Restarting during development: end `SignFlowLauncher.exe` and its local session before `SignFlow.exe`, or the launcher shows "SignFlow stopped unexpectedly".
 
-My Signs (personal signs matched locally with hand tracking) is being built on Windows and is not in this push.
+My Signs (personal signs matched locally with hand tracking) was added after that push; see `docs/my-signs.md`. What matters for Mac:
+
+- `apps/desktop/main.cjs` now requires `apps/desktop/my-signs.cjs` at startup on every platform, and the desktop page needs `hands.js`, `vision_wasm_internal.js`, `vision_wasm_internal.wasm` and `hand_landmarker.task` beside `app.js`. They were added to `scripts/package-mac.mjs` and `scripts/desktop-payload.mjs`, but the Mac package has not been built or run with them.
+- The page CSP gained `'wasm-unsafe-eval'`, and the hand-tracking worker is served with a local-only CSP so the MediaPipe runtime cannot reach the network.
+- The matcher (`packages/core/my-signs/`) and the UI are shared code. Only the quick bar and Flow Dive use saved signs so far; the full editor does not. Thresholds were set on synthetic traces and have not been tried with a real camera on either platform.
 
 Windows only: `Nova.cs` draws the new pointer and the click ripple (`ripple:true` on `apply`), and reports refusal reasons on stderr. The live panel keeps the tentative translation at the bottom (dashed, italic, shimmer, "Reading your signs") and shows at most two earlier lines. `bar-nova-timing` records signing, pause and translation times from the renderer. Limits are 24 turns and 40 actions.
 
