@@ -46,12 +46,12 @@ try{
   await page.goto('https://example.invalid/')
   await page.bringToFront()
 
-  async function attempt(field,{select,before,blocked=false,address=false,production=false}={}){
-    if(!address)await field.click()
+  async function attempt(field,{select,before,blocked=false,address=false,production=false,paste=false,skipClick=false}={}){
+    if(!address&&!skipClick)await field.click()
     if(select)await field.evaluate((e,range)=>e.setSelectionRange(...range),select)
     await delay(400)
     if(!address)assert(await field.evaluate(e=>e===document.activeElement))
-    const child=spawn(production?helper:trace,[String(process.pid),'--context'],{
+    const child=spawn(production?helper:trace,[String(process.pid),paste?'--paste':'--context'],{
       env:{...process.env,SIGNFLOW_FIXTURE_PID:String(pid)},timeout:9000,stdio:['pipe','pipe','pipe']})
     let diagnostic=''
     child.stderr.on('data',chunk=>{if(diagnostic.length<4096)diagnostic+=chunk})
@@ -105,7 +105,9 @@ try{
   for(const selector of ['[type=password]','[readonly]','[aria-label="Recipient"]','[aria-label="Verification code"]']){
     const {code,value,offered}=await attempt(page.locator(selector),{blocked:true,production:true})
     assert(!offered&&code!==0&&!value,'Protected field offered or modified')
-    console.log('PASS Chrome refused',selector)
+    const paste=await attempt(page.locator(selector),{blocked:true,production:true,paste:true})
+    assert(!paste.offered&&paste.code!==0&&!paste.value,'Protected paste offered or modified')
+    console.log('PASS Chrome refused AX and paste',selector)
   }
   if(writable.length){
     const field=page.locator(writable[0])
@@ -130,14 +132,16 @@ try{
     window.submitKeys=0
     document.addEventListener('keydown',e=>{if(e.key==='Enter')window.submitKeys++})
   })
-  const stale=await attempt(simple,{production:true,before:async()=>{
-    await other.bringToFront()
-    await other.locator('input').click()
-    await delay(350)
-  }})
-  assert(stale.offered&&stale.code!==0&&stale.value==='')
-  assert.equal(await other.locator('input').inputValue(),'')
-  await page.bringToFront()
+  for(const paste of [false,true]){
+    const stale=await attempt(simple,{production:true,paste,before:async()=>{
+      await other.bringToFront()
+      await other.locator('input').click()
+      await delay(350)
+    }})
+    assert(stale.offered&&stale.code!==0&&stale.value==='')
+    assert.equal(await other.locator('input').inputValue(),'')
+    await page.bringToFront()
+  }
   const fresh=await attempt(simple,{production:true})
   assert.equal(fresh.code,0)
   assert.equal(fresh.value,'Hello Mac')
@@ -218,6 +222,36 @@ try{
       console.log('UNSUPPORTED Chrome ProseMirror refused without editing',id)
     }
   }
+  // A Linux bridge simulation cannot establish whether the foreground
+  // Chrome process actually receives Command+V. Exercise a real rich editor.
+  const permitted=spawnSync('xcrun',['swift','-e','import ApplicationServices; import Darwin; exit(CGPreflightPostEventAccess() ? 0 : 2)'],
+    {timeout:30000,stdio:'inherit'})
+  assert.ifError(permitted.error)
+  assert([0,2].includes(permitted.status))
+  if(permitted.status===0){
+    await page.evaluate(()=>{
+      window.pasteEvents=0
+      document.addEventListener('paste',()=>window.pasteEvents++)
+    })
+    const rich=page.locator('#textbox')
+    await rich.click()
+    await page.keyboard.press('Meta+ArrowRight')
+    const result=await attempt(rich,{paste:true,production:true,address:false,skipClick:true})
+    assert.equal(result.code,0,'Expected a real Command+V in ProseMirror')
+    const observed=await page.evaluate(()=>probeEditor())
+    assert.equal(observed.model,'Hello MacHello Mac')
+    assert.equal(observed.dom,observed.model)
+    assert.equal(observed.changes,2)
+    assert.equal(observed.submits,0)
+    assert.equal(await page.evaluate(()=>window.pasteEvents),1)
+    assert.equal(await page.evaluate(()=>window.submitKeys),0)
+    console.log('PASS native Command+V into nonempty ProseMirror once, no submission')
+    await simple.fill('keep suffix')
+    const splice=await attempt(simple,{paste:true,production:true,select:[0,1]})
+    assert.equal(splice.code,0)
+    assert.equal(splice.value,'Hello Maceep suffix')
+    console.log('PASS native Command+V preserves the suffix during a growing splice')
+  }else console.log('SKIP native Command+V. Event posting permission unavailable.')
   // The browser may consume Meta+L or leave it in the page. Send a test
   // edit only when the native helper identifies Chrome's actual address bar.
   const url=page.url()

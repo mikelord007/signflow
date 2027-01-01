@@ -22,6 +22,9 @@ jobs:
           persist-credentials: false
       - name: Test Cocoa editing and context
         run: bash tests/mac/ax-test.sh
+      - name: Compile native Nova with the shared Accessibility guards
+        if: ${{ !cancelled() }}
+        run: xcrun swiftc -parse-as-library -D AX_TRACE -D AX_LIBRARY apps/desktop/mac/{SignFlowAX,SignFlowNova}.swift -o "$RUNNER_TEMP/TraceNova"
       - name: Test locating and pressing a reviewed native control
         if: ${{ !cancelled() }}
         env:

@@ -6,6 +6,18 @@ import AppKit
         precondition(ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"] == "github-hosted")
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
+        // Standalone AppKit fixtures have no default Edit menu. Route the
+        // normal Command+V equivalent to the real first responder.
+        let menu = NSMenu()
+        let applicationMenu = NSMenuItem()
+        menu.addItem(applicationMenu)
+        applicationMenu.submenu = NSMenu(title: "Example")
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        let editMenu = NSMenuItem()
+        menu.addItem(editMenu)
+        editMenu.submenu = edit
+        app.mainMenu = menu
         app.finishLaunching()
         let window = NSWindow(contentRect:NSRect(x:210,y:210,width:520,height:200),
                               styleMask:[.titled,.closable],backing:.buffered,defer:false)

@@ -1,0 +1,514 @@
+// One foreground observation or one locally revalidated input per child.
+// No arbitrary key codes, app launches, files, clipboard, or model-selected display.
+import AppKit
+import ApplicationServices
+import CryptoKit
+import ScreenCaptureKit
+import CoreImage
+
+private struct Request: Decodable {
+    let op: String
+    let kind, value, stamp, window: String?
+    let x, y, toX, toY: Int?
+}
+
+private typealias Reply = [String:Any]
+private func digest(_ fields: [String]) throws -> String {
+    Data(SHA256.hash(data:try JSONEncoder().encode(fields))).base64EncodedString()
+}
+private func output(_ reply: Reply) throws {
+    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject:reply))
+}
+private enum Stop: String, Error {
+    case target = "target changed"
+    case moved = "the mouse was moved"
+    case occupied = "a key or mouse button is held"
+    case unavailable = "screen capture unavailable"
+    case input = "unsupported input"
+}
+
+// ScreenCaptureKit uses display points for selection, pixels for stream output.
+// Exclude the owner and pointer panels even on systems where sharingType alone
+// no longer suppresses them. Take only one complete frame. Never write it to disk.
+private final class Snapshot: NSObject, SCStreamOutput {
+    private let ready = DispatchSemaphore(value:0)
+    private var image: Data?
+    private let queue = DispatchQueue(label:"SignFlow.Snapshot")
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
+                of type: SCStreamOutputType) {
+        guard image == nil, type == .screen, sampleBuffer.isValid,
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer,createIfNecessary:false)
+                  as? [[SCStreamFrameInfo:Any]],
+              let status = attachments.first?[.status] as? Int,
+              status == SCFrameStatus.complete.rawValue,
+              let buffer = sampleBuffer.imageBuffer else { return }
+        let context = CIContext(options:[.useSoftwareRenderer:true])
+        let picture = CIImage(cvPixelBuffer:buffer)
+        let quality = CIImageRepresentationOption(rawValue:kCGImageDestinationLossyCompressionQuality as String)
+        guard let space = CGColorSpace(name:CGColorSpace.sRGB) else { return }
+        for fraction in [0.82,0.60,0.40] {
+            if let bytes = context.jpegRepresentation(of:picture,colorSpace:space,options:[quality:fraction]),
+               bytes.count <= 900000 {
+                image = bytes
+                break
+            }
+        }
+        ready.signal()
+    }
+    func take(_ display: CGDirectDisplayID, owner: pid_t, width: Int, height: Int) throws -> Data {
+        guard CGPreflightScreenCaptureAccess() else { throw Stop.unavailable }
+        let available = DispatchSemaphore(value:0)
+        var shared: SCShareableContent?
+        SCShareableContent.getExcludingDesktopWindows(false,onScreenWindowsOnly:true) { result,_ in
+            shared = result
+            available.signal()
+        }
+        guard available.wait(timeout:.now()+2) == .success, let contents = shared,
+              let source = contents.displays.first(where:{$0.displayID == display}) else { throw Stop.unavailable }
+        let omitted = contents.windows.filter { window in
+            guard let app = window.owningApplication else { return false }
+            return app.processID == owner || app.bundleIdentifier == "org.signflow.desktop" ||
+                app.applicationName == "SignFlowNova" || window.title == "SignFlow Nova Pointer"
+        }
+        let filter = SCContentFilter(display:source,excludingWindows:omitted)
+        let config = SCStreamConfiguration()
+        config.width = width
+        config.height = height
+        config.showsCursor = false
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        let stream = SCStream(filter:filter,configuration:config,delegate:nil)
+        try stream.addStreamOutput(self,type:.screen,sampleHandlerQueue:queue)
+        stream.startCapture { [weak self] error in
+            if error != nil { self?.ready.signal() }
+        }
+        defer { stream.stopCapture(completionHandler:nil) }
+        guard ready.wait(timeout:.now()+2) == .success, let data = image else { throw Stop.unavailable }
+        return data
+    }
+}
+
+private func shellName(_ id: pid_t) throws -> String {
+    guard let app = NSRunningApplication(processIdentifier:id), id > 0,
+          id != getpid(), app.bundleIdentifier != "org.signflow.desktop" else { throw Stop.target }
+    switch app.bundleIdentifier {
+    case "com.apple.Spotlight": return "Spotlight"
+    case "com.apple.dock": return "Dock"
+    case "com.apple.systempreferences": return "System Settings"
+    case "com.apple.Terminal","com.googlecode.iterm2","com.apple.ScriptEditor2",
+         "com.apple.Automator","dev.warp.Warp-Stable","com.mitchellh.ghostty": throw Stop.target
+    default: return String((app.localizedName ?? "Application").prefix(64))
+    }
+}
+
+private struct Scene {
+    let app: AXUIElement
+    let display: CGDirectDisplayID
+    let rect: CGRect
+    let owner: pid_t
+    let key: String
+    let front: String
+    let focus: AXUIElement?
+
+    init(_ own: pid_t) throws {
+        CFRunLoopRunInMode(.defaultMode,0.001,false)
+        guard let application = NSWorkspace.shared.frontmostApplication,
+              application.processIdentifier != own else { throw Stop.target }
+        let id = application.processIdentifier
+        #if AX_TRACE
+        guard id == getppid() else { throw Stop.target }
+        #endif
+        let active = AXUIElementCreateApplication(id)
+        guard try flag(active,"AXFrontmost") == true else { throw Stop.target }
+        owner = id
+        app = active
+        let name = try shellName(id)
+        let window = try attribute(active,"AXFocusedWindow")
+        var position = CGEvent(source:nil)?.location ?? .zero
+        var token = "desktop", title = ""
+        if let raw = window {
+            guard CFGetTypeID(raw) == AXUIElementGetTypeID() else { throw Stop.target }
+            let w = raw as! AXUIElement
+            guard try pid(w) == id else { throw Stop.target }
+            let box = try bounds(w)
+            position = CGPoint(x:box.midX,y:box.midY)
+            title = try string(w,"AXTitle",appKitHint:true) ?? ""
+            guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly],kCGNullWindowID) as? [Reply],
+                  let current = rows.first(where:{ row in
+                      guard row[kCGWindowOwnerPID as String] as? pid_t == id,
+                            let v = row[kCGWindowBounds as String] as? [String:CGFloat],
+                            let x = v["X"], let y = v["Y"], let width = v["Width"], let height = v["Height"]
+                      else { return false }
+                      return CGRect(x:x,y:y,width:width,height:height).integral == box.integral
+                  }), let number = current[kCGWindowNumber as String] as? Int else { throw Stop.target }
+            token = String(number)
+        } else if name != "Finder" && application.bundleIdentifier != "com.apple.finder" {
+            throw Stop.target
+        }
+        if let raw = try attribute(active,"AXFocusedUIElement") {
+            guard CFGetTypeID(raw) == AXUIElementGetTypeID() else { throw Stop.target }
+            let e = raw as! AXUIElement
+            guard try pid(e) == id else { throw Stop.target }
+            _ = try metadata(e,field:false,appKit:true)
+            focus = e
+        } else { focus = nil }
+        var screen: CGDirectDisplayID = 0, count: UInt32 = 0
+        guard CGGetDisplaysWithPoint(position,1,&screen,&count) == .success, count == 1 else { throw Stop.target }
+        display = screen
+        rect = CGDisplayBounds(screen)
+        key = try digest([String(id),String(processStart(id)),token,String(screen),String(describing:rect)])
+        front = try digest([key,title])
+    }
+}
+
+private func at(_ point: CGPoint, scene: Scene, own: pid_t) throws -> AXUIElement {
+    var hit: AXUIElement?
+    guard scene.rect.contains(point),
+          AXUIElementCopyElementAtPosition(axSystem,Float(point.x),Float(point.y),&hit) == .success,
+          let node = hit, try pid(node) != own else { throw Stop.target }
+    #if AX_TRACE
+    guard try pid(node) == getppid() else { throw Stop.target }
+    #endif
+    return node
+}
+private func inspect(_ node: AXUIElement, typing: Bool = false) throws -> String {
+    guard try flag(node,"AXEnabled") != false else { throw Stop.target }
+    let id = try pid(node)
+    _ = try shellName(id)
+    let hints = try metadata(node,field:typing,appKit:true)
+    var state = [String(id),String(try processStart(id)),try JSONEncoder().encode(hints).base64EncodedString()]
+    if let box = try? bounds(node) { state.append(String(describing:box)) }
+    if let win = try? element(node,"AXWindow") {
+        state.append(try string(win,"AXTitle",appKitHint:true) ?? "")
+        state.append(String(describing:try bounds(win)))
+    }
+    if let value = try attribute(node,"AXValue") {
+        if let text = value as? String { state.append(text) }
+        if let number = value as? NSNumber { state.append(number.stringValue) }
+    }
+    if let raw = try attribute(node,"AXSelectedTextRange"), CFGetTypeID(raw) == AXValueGetTypeID() {
+        var selection = CFRange()
+        guard AXValueGetValue(raw as! AXValue,.cfRange,&selection) else { throw Stop.target }
+        state += [String(selection.location),String(selection.length)]
+    }
+    return try digest(state)
+}
+private func control(_ hit: AXUIElement) throws -> AXUIElement {
+    var current = hit
+    for _ in 0..<5 {
+        let role = try string(current,"AXRole")
+        if ["AXButton","AXLink","AXCheckBox","AXMenuButton","AXMenuItem","AXRadioButton","AXPopUpButton"].contains(role) {
+            return current
+        }
+        guard ["AXStaticText","AXImage","AXGroup"].contains(role),
+              let parent = try? element(current,"AXParent"), try pid(parent) == pid(hit) else { break }
+        current = parent
+    }
+    return hit
+}
+
+private let keys: [String:CGKeyCode] = [
+    "a":0,"s":1,"z":6,"x":7,"c":8,"v":9,"t":17,"w":13,"r":15,"f":3,"l":37,"n":45,
+    "enter":36,"tab":48,"space":49,"escape":53,"backspace":51,"delete":117,"f5":96,
+    "up":126,"down":125,"left":123,"right":124,"home":115,"end":119,"page up":116,"page down":121
+]
+private let chords: Set<String> = [
+    "enter","tab","space","escape","up","down","left","right","home","end","page up","page down",
+    "backspace","delete","shift+tab","cmd+space","cmd+tab","cmd+left","cmd+right","cmd+up","cmd+down",
+    "alt+left","alt+right","ctrl+tab","ctrl+shift+tab","cmd+a","cmd+c","cmd+f","cmd+l","cmd+n",
+    "cmd+r","cmd+s","cmd+t","cmd+v","cmd+w","cmd+x","cmd+z"
+]
+private func keyEvents(_ value: String, text: Bool) throws -> [CGEvent] {
+    func pair(_ code: CGKeyCode, _ flags: CGEventFlags, _ units: [UniChar]) throws -> [CGEvent] {
+        guard let down = CGEvent(keyboardEventSource:nil,virtualKey:code,keyDown:true),
+              let up = CGEvent(keyboardEventSource:nil,virtualKey:code,keyDown:false) else { throw Stop.input }
+        down.flags = flags
+        up.flags = flags
+        if !units.isEmpty {
+            down.keyboardSetUnicodeString(stringLength:units.count,unicodeString:units)
+            up.keyboardSetUnicodeString(stringLength:units.count,unicodeString:units)
+        }
+        return [down,up]
+    }
+    if text {
+        guard value.utf16.count <= 1500, !value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+              value.range(of:#"[\p{Cc}\p{Cf}]"#,options:.regularExpression) == nil else { throw Stop.input }
+        return try value.unicodeScalars.flatMap { try pair(0,[],Array(String($0).utf16)) }
+    }
+    let components = value.components(separatedBy:"+")
+    guard chords.contains(value), let name = components.last, let code = keys[name] else { throw Stop.input }
+    var flags: CGEventFlags = []
+    if components.contains("cmd") { flags.insert(.maskCommand) }
+    if components.contains("ctrl") { flags.insert(.maskControl) }
+    if components.contains("alt") { flags.insert(.maskAlternate) }
+    if components.contains("shift") { flags.insert(.maskShift) }
+    return try pair(code,flags,[])
+}
+
+private func idle() throws {
+    guard CGEventSource.flagsState(.combinedSessionState).intersection([.maskShift,.maskCommand,.maskControl,.maskAlternate]).isEmpty,
+          !CGEventSource.buttonState(.combinedSessionState,button:.left),
+          !CGEventSource.buttonState(.combinedSessionState,button:.right) else { throw Stop.occupied }
+}
+private func cursor() throws -> CGPoint {
+    guard let p = CGEvent(source:nil)?.location else { throw Stop.moved }
+    return p
+}
+private func checkCursor(_ last: CGPoint) throws {
+    let here = try cursor()
+    guard hypot(here.x-last.x,here.y-last.y) <= 8 else { throw Stop.moved }
+}
+private func glide(_ destination: CGPoint) throws {
+    let start = try cursor()
+    var last = start
+    let steps = min(22,max(8,Int(hypot(destination.x-start.x,destination.y-start.y)/70)))
+    for index in 1...steps {
+        try idle()
+        try checkCursor(last)
+        let t = 1-pow(1-Double(index)/Double(steps),3)
+        last = CGPoint(x:start.x+(destination.x-start.x)*t,y:start.y+(destination.y-start.y)*t)
+        guard CGWarpMouseCursorPosition(last) == .success else { throw Stop.moved }
+        usleep(13000)
+    }
+    usleep(90000)
+    try checkCursor(last)
+}
+private func pointerEvents(_ kind: String, _ point: CGPoint, _ to: CGPoint?, _ value: String) throws -> [CGEvent] {
+    let right = kind == "right_click"
+    func event(_ type: CGEventType, _ at: CGPoint, _ count: Int64 = 1) throws -> CGEvent {
+        guard let item = CGEvent(mouseEventSource:nil,mouseType:type,mouseCursorPosition:at,
+                                 mouseButton:right ? .right : .left) else { throw Stop.input }
+        item.setIntegerValueField(.mouseEventClickState,value:count)
+        return item
+    }
+    switch kind {
+    case "move": return try [event(.mouseMoved,point)]
+    case "scroll":
+        guard ["up","down"].contains(value),
+              let wheel = CGEvent(scrollWheelEvent2Source:nil,units:.line,wheelCount:1,
+                                  wheel1:value == "up" ? 4 : -4,wheel2:0,wheel3:0) else { throw Stop.input }
+        wheel.location = point
+        return [wheel]
+    case "drag":
+        guard let destination = to else { throw Stop.target }
+        var events = try [event(.leftMouseDown,point)]
+        for n in 1...12 {
+            let t = CGFloat(n)/12
+            let p = CGPoint(x:point.x+(destination.x-point.x)*t,y:point.y+(destination.y-point.y)*t)
+            events.append(try event(.leftMouseDragged,p))
+        }
+        events.append(try event(.leftMouseUp,destination))
+        return events
+    case "click","double_click","right_click":
+        var clicks = try [event(right ? .rightMouseDown : .leftMouseDown,point),
+                          event(right ? .rightMouseUp : .leftMouseUp,point)]
+        if kind == "double_click" { clicks += try [event(.leftMouseDown,point,2),event(.leftMouseUp,point,2)] }
+        return clicks
+    default: throw Stop.input
+    }
+}
+
+private struct Plan {
+    let events: [CGEvent]
+    let stamp: String
+    let reply: Reply
+    let pointer: CGPoint?
+
+    init(_ r: Request, _ scene: Scene, _ own: pid_t) throws {
+        let value = r.value ?? ""
+        guard let kind = r.kind else { throw Stop.input }
+        var identity = [scene.front,kind,value]
+        var point = CGPoint(x:scene.rect.midX,y:scene.rect.midY)
+        var chosen: AXUIElement?
+        var app = try shellName(scene.owner)
+        if ["key","type"].contains(kind) {
+            pointer = nil
+            events = try keyEvents(value,text:kind == "type")
+            if kind != "key" || !["cmd+tab","cmd+space"].contains(value) {
+                guard let node = scene.focus, try flag(node,"AXFocused") == true else { throw Stop.target }
+                let role = try string(node,"AXRole")
+                if kind == "type" {
+                    guard ["AXTextField","AXTextArea","AXComboBox"].contains(role),
+                          try flag(node,"AXReadOnly") != true else { throw Stop.target }
+                }
+                identity.append(try inspect(node,typing:true))
+                if let box = try? bounds(node) { point = CGPoint(x:box.midX,y:box.midY) }
+                chosen = node
+            }
+        } else {
+            guard let x = r.x, let y = r.y else { throw Stop.target }
+            point = CGPoint(x:x,y:y)
+            pointer = point
+            let hit = try at(point,scene:scene,own:own)
+            chosen = try control(hit)
+            app = try shellName(pid(hit))
+            identity += [String(x),String(y),try inspect(hit)]
+            var to: CGPoint?
+            if kind == "drag" {
+                guard let x2 = r.toX, let y2 = r.toY else { throw Stop.target }
+                let drop = CGPoint(x:x2,y:y2)
+                let dest = try at(drop,scene:scene,own:own)
+                identity += [String(x2),String(y2),try inspect(dest),try inspect(control(dest))]
+                to = drop
+            }
+            events = try pointerEvents(kind,point,to,value)
+        }
+        var role = "", name = ""
+        if let e = chosen {
+            identity.append(try inspect(e))
+            let raw = try string(e,"AXRole") ?? ""
+            let roles = ["AXButton":"Button","AXLink":"Hyperlink","AXTextField":"Edit","AXTextArea":"Document",
+                         "AXComboBox":"ComboBox","AXCheckBox":"CheckBox","AXMenuItem":"MenuItem"]
+            role = "ControlType." + (roles[raw] ?? String(raw.dropFirst(2)))
+            name = try string(e,"AXTitle",appKitHint:true) ?? ""
+            if name.isEmpty { name = try string(e,"AXDescription",appKitHint:true) ?? "" }
+        }
+        stamp = try digest(identity)
+        reply = ["stamp":stamp,"window":scene.key,"x":Int(point.x),"y":Int(point.y),"app":app,
+                 "roleName":role,"control":name.utf16.count <= 100 ? name : "","navigation":false]
+    }
+}
+
+private func perform(_ request: Request, _ own: pid_t) throws -> Reply {
+    guard AXIsProcessTrusted() else { throw Stop.target }
+    try prepareAX()
+    let scene = try Scene(own)
+    if let key = request.window, key != scene.key {
+        if request.op == "prepare" { return ["windowChanged":true] }
+        throw Stop.target
+    }
+    if request.op == "look" {
+        let rect = scene.rect
+        let factor = min(1,1440/max(rect.width,rect.height))
+        let w = Int(rect.width*factor), h = Int(rect.height*factor)
+        let bytes = try Snapshot().take(scene.display,owner:own,width:w,height:h)
+        guard try Scene(own).front == scene.front else { throw Stop.target }
+        return ["window":scene.key,"left":Int(rect.minX),"top":Int(rect.minY),"width":Int(rect.width),
+                "height":Int(rect.height),"w":w,"h":h,"image":bytes.base64EncodedString()]
+    }
+    let plan = try Plan(request,scene,own)
+    if request.op == "prepare" { return plan.reply }
+    guard request.op == "apply", plan.stamp == request.stamp else { throw Stop.target }
+    try idle()
+    if let point = plan.pointer {
+        try glide(point)
+        let after = try Scene(own)
+        guard try Plan(request,after,own).stamp == plan.stamp else { throw Stop.target }
+        try checkCursor(point)
+    }
+    try idle()
+    guard try flag(scene.app,"AXFrontmost") == true else { throw Stop.target }
+    #if !AX_TRACE
+    guard getppid() == own else { throw Stop.target }
+    #endif
+    for event in plan.events { event.post(tap:.cghidEventTap) }
+    return ["ok":true]
+}
+
+@main @MainActor struct SignFlowNova {
+    static func main() {
+        do {
+            let args = CommandLine.arguments
+            guard args.count == 3, let owner = pid_t(args[2]), owner > 1, owner == getppid() else { throw Stop.target }
+            if args[1] == "--nova-pointer" { pointerLoop(owner); return }
+            guard args[1] == "--nova", let line = readLine(), line.utf8.count < 32000,
+                  let data = Data(base64Encoded:line) else { throw Stop.input }
+            #if AX_TRACE
+            try output(perform(JSONDecoder().decode(Request.self,from:data),1))
+            #else
+            try output(perform(JSONDecoder().decode(Request.self,from:data),owner))
+            #endif
+        } catch {
+            let reason = (error as? Stop) ?? Stop.target
+            FileHandle.standardError.write(Data(reason.rawValue.utf8))
+            exit(1)
+        }
+    }
+}
+
+// A nonactivating, click-through panel follows the real cursor. Where
+// WindowServer denies cursor hiding, leave the user's pointer in place and
+// draw only its halo. No global cursor scheme changes persist after exit.
+@MainActor private final class PointerView: NSView {
+    var arrow = false
+    var phase: CGFloat = 0
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.clear.setFill()
+        bounds.fill(using:.copy)
+        let iris = NSColor(red:0.36,green:0.33,blue:0.88,alpha:1)
+        if phase > 0 || !arrow {
+            let radius: CGFloat = phase > 0 ? 5 + 26*phase : 12
+            let ring = NSBezierPath(ovalIn:bounds.insetBy(dx:34-radius,dy:34-radius))
+            NSColor.white.withAlphaComponent(0.7*(1-phase)).setStroke()
+            ring.lineWidth = 5
+            ring.stroke()
+            iris.withAlphaComponent(1-phase).setStroke()
+            ring.lineWidth = 2.5
+            ring.stroke()
+        }
+        if arrow {
+            let icon = NSBezierPath()
+            icon.move(to:NSPoint(x:34,y:34))
+            icon.line(to:NSPoint(x:34,y:12))
+            icon.line(to:NSPoint(x:40,y:18))
+            icon.line(to:NSPoint(x:50,y:18))
+            icon.close()
+            icon.lineJoinStyle = .round
+            icon.lineWidth = 3.6
+            NSColor.white.setStroke()
+            icon.stroke()
+            iris.setFill()
+            icon.fill()
+        }
+    }
+}
+
+@MainActor private func pointerLoop(_ owner: pid_t) {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.prohibited)
+    app.finishLaunching()
+    let frame = NSRect(x:0,y:0,width:68,height:68)
+    let panel = NSPanel(contentRect:frame,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+    panel.title = "SignFlow Nova Pointer"
+    panel.ignoresMouseEvents = true
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = false
+    panel.hidesOnDeactivate = false
+    panel.sharingType = .none
+    panel.level = .screenSaver
+    panel.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle]
+    let content = PointerView(frame:frame)
+    panel.contentView = content
+    var source = pollfd(fd:STDIN_FILENO,events:Int16(POLLIN),revents:0)
+    var pulse: TimeInterval = 0
+    func move() {
+        let p = NSEvent.mouseLocation
+        panel.setFrameOrigin(NSPoint(x:p.x-34,y:p.y-34))
+    }
+    move()
+    panel.orderFrontRegardless()
+    content.arrow = CGDisplayHideCursor(CGMainDisplayID()) == .success
+    defer {
+        if content.arrow { CGDisplayShowCursor(CGMainDisplayID()) }
+        panel.orderOut(nil)
+    }
+    while getppid() == owner {
+        if poll(&source,1,0) > 0 {
+            var bytes = [UInt8](repeating:0,count:64)
+            guard read(STDIN_FILENO,&bytes,64) > 0 else { break }
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                pulse = ProcessInfo.processInfo.systemUptime
+            }
+        }
+        autoreleasepool {
+            move()
+            let phase = (ProcessInfo.processInfo.systemUptime-pulse)/0.25
+            content.phase = phase < 1 ? phase : 0
+            content.needsDisplay = true
+            app.updateWindows()
+            if let event = app.nextEvent(matching:.any,until:Date().addingTimeInterval(0.012),inMode:.default,dequeue:true) {
+                app.sendEvent(event)
+            }
+        }
+    }
+}

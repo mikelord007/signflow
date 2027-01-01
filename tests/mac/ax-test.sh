@@ -8,6 +8,9 @@ export MACOSX_DEPLOYMENT_TARGET=13.0
 xcrun swiftc -parse-as-library -D AX_TEST apps/desktop/mac/SignFlowAX.swift tests/mac/AXTests.swift -o "$work/AXTests"
 "$work/AXTests"
 
+xcrun swiftc -parse-as-library -D AX_LIBRARY apps/desktop/mac/SignFlowAX.swift tests/mac/PasteTests.swift -o "$work/PasteTests"
+"$work/PasteTests"
+
 # Exercise the production entry point without opening an external window.
 if [[ -x dist/mac/SignFlowAX ]]; then
   node <<'NODE'
@@ -26,6 +29,7 @@ assert.ok([0,2].includes(permission))
 assert.equal(probe(['0', '--context']), permission || 1)
 if (permission === 2) {
   assert.equal(probe([String(process.pid)]), 2)
+  assert.equal(probe([String(process.pid), '--paste']), 2)
   assert.equal(probe([String(process.pid), 'selection', '-', '0,0,1,1', 'auto', '-']), 2)
   console.log('PASS denied AX access returns no destination or source')
 }
