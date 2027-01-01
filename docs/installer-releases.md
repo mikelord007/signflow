@@ -1,24 +1,30 @@
 # Publish desktop downloads
 
-Publish a GitHub release or prerelease in `mikelord007/signflow`. Upload the installers **and their SHA-256 files** to the draft before publishing. The release is public distribution approval for these binaries even though the repository is private. A branch push, a tag alone or a private Actions build does not publish files.
+1. Update the version in `package.json`, `package-lock.json` and `apps/desktop/package.json` together. Merge the desktop changes you want to ship into the commit you plan to tag.
+2. In [GitHub Releases](https://github.com/mikelord007/signflow/releases/new), choose that commit and a matching tag such as `v0.8.0`. Add your release notes and leave the file area empty.
+3. Publish the release or prerelease. Check [Build and publish installers](https://github.com/mikelord007/signflow/actions/workflows/on-release.yml) for progress.
 
-For example, a `v0.8.0` release can include the following pairs.
+The workflow builds the tagged code on Windows and both Mac architectures. After all selected builds pass verification, GitHub attaches each installer and its matching `.sha256` file. The website publisher reads those exact attachments back, checks the digests, uploads the files to Vercel Blob and verifies the public copies before switching the links. Visitors keep the previous downloads while the new builds run.
 
-| Target | Installer | Checksum |
-| --- | --- | --- |
-| Windows | `SignFlow-0.8.0-Setup.exe` or `SignFlow-0.8.0-x64-Setup.exe` | Append `.sha256` to the exact filename |
-| Apple silicon | `SignFlow-0.8.0-mac-arm64.zip` | `SignFlow-0.8.0-mac-arm64.zip.sha256` |
-| Intel Mac | `SignFlow-0.8.0-mac-x64.zip` | `SignFlow-0.8.0-mac-x64.zip.sha256` |
+**Publishing a release or prerelease approves public distribution**, even though the repository is private. A branch push, a tag alone and private test builds leave public downloads unchanged. Start **Build and publish installers → Run workflow** to build and verify the selected ref privately without attaching or publishing anything.
 
-Use the installer and checksum inside each Actions artifact. Each checksum file contains the SHA-256 digest, two spaces and the installer filename. A tag can include a suffix like `v0.8.0-windows-ab12def`. Existing Windows previews can also link to `https://github.com/mikelord007/signflow/raw/<40-character-commit>/<installer>` in release notes with the checksum beside the installer in Git LFS. Owner utilities, unrelated ZIPs and source archives stay private.
+## Which builds ship?
+
+| Example tag | Packages |
+| --- | --- |
+| `v0.8.0` or `v0.8.0-rc.1` | Windows setup and both Mac ZIPs |
+| `v0.8.0-windows` or `v0.8.0-windows-ab12def` | Windows setup only |
+| `v0.8.0-mac` or `v0.8.0-macos` | Apple silicon and Intel ZIPs only |
+
+Each platform advances by numeric version and then publication time. Other platforms keep their previous downloads. The workflow only attaches the selected packages and checksums. Owner utilities, evidence archives and logs stay private.
 
 ## Verification and recovery
 
-1. Check **Actions → Update public installer links**. The job verifies the files, uploads them to Vercel Blob and reads them back before switching the links. Each platform advances by numeric version and then publication time. A platform omitted from a release keeps its current download.
-2. Check [Windows](https://signflow-ashen.vercel.app/api/download?platform=windows), [Apple silicon](https://signflow-ashen.vercel.app/api/download?platform=mac-arm64) and [Intel Mac](https://signflow-ashen.vercel.app/api/download?platform=mac-x64). Append `&checksum=1` for each checksum.
-3. To retry after fixing missing assets, run **Actions → Publish SignFlow installers → Run workflow** on `main` with the published tag. To replace an already published build, publish a new tag. Replaying an older release cannot roll back a newer version.
-
-When creating a release from another GitHub Actions workflow with the default `GITHUB_TOKEN`, GitHub suppresses the release event. Call `mikelord007/signflow/.github/workflows/publish-installers.yml@main` via workflow dispatch on `main` with the published tag, or dispatch it from the Actions page. The same applies to older tags that predate the publication workflow.
+- Check [Windows](https://signflow-ashen.vercel.app/api/download?platform=windows), [Apple silicon](https://signflow-ashen.vercel.app/api/download?platform=mac-arm64) and [Intel Mac](https://signflow-ashen.vercel.app/api/download?platform=mac-x64). Append `&checksum=1` for each checksum.
+- For a transient build or attachment failure, re-run the original release workflow. Completed pairs stay in place. If the upload stopped after a binary, the retry uses GitHub’s digest for the existing file to recover its checksum. A mismatched tag or a broken build needs a corrected release.
+- To retry **only** the website update, use **Publish SignFlow installers → Run workflow** on `main` with the published tag. Replaying an older release cannot roll back a newer version.
+- GitHub suppresses release events created by another workflow using its default `GITHUB_TOKEN`. Publish from GitHub Releases to trigger the builds. Automatic attachment also requires a mutable release and a commit containing the release workflow.
+- For compatibility, releases published with installers already attached or with legacy commit-pinned Windows LFS links use those packages as supplied. Include a matching `.sha256` for every installer in that case.
 
 ## Hosting
 

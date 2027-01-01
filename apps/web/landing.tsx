@@ -5,8 +5,7 @@ import {WavingSigner,WelcomeArt} from '../../packages/ui/tour-art'
 import {Portrait} from './portrait'
 import {DownloadButton} from './downloads'
 
-// Supply the public film URL when the captioned demo is available.
-const videoUrl=''
+const videoUrl='https://youtu.be/LcKXrm-02Iw'
 
 function How(){
   return <section className="howBlock" id="how" tabIndex={-1}>
@@ -118,7 +117,7 @@ export function Landing({openDownloads,standalone}:{openDownloads:()=>void,stand
           <p>Turn American Sign Language into editable English, or ask Nova to open apps and show you where to click.</p>
           <div className="cta">
             {standalone?<a className="button primary" href="/try">Open practice inbox</a>:<DownloadButton open={openDownloads}/>}
-            {videoUrl&&!standalone&&<a className="button secondary" href={videoUrl}><Play/>Watch demo</a>}
+            {!standalone&&<a className="button secondary" href={videoUrl} target="_blank" rel="noopener noreferrer"><Play/>Watch demo</a>}
           </div>
         </div>
         <Portrait/>

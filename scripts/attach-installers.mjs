@@ -26,7 +26,7 @@ export function targets(version,desktopVersion,release){
 
 export function verify(targets,root){
   return targets.map(({name,platform})=>{
-    if(identify(name)?.platform!==platform)throw Error('Invalid package '+name)
+    if(!platform||identify(name)?.platform!==platform)throw Error('Invalid package '+name)
     const path=join(root,'release-'+platform,name)
     const hash=checkedDigest(name,readFileSync(path+'.sha256','utf8'))
     const data=readFileSync(path)
