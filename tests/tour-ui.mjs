@@ -385,6 +385,8 @@ try{
   await field.evaluate(el=>el.setSelectionRange(6,10))
   const event=(phase,id,value)=>p.evaluate(([phase,id,text])=>draftHandler({phase,id,text}),[phase,id,value])
   assert(await event('start',10))
+  // The event acknowledges receipt before React commits the locked controls.
+  await tour.getByRole('button',{name:'Skip step',disabled:true}).waitFor({timeout:1000})
   assert(await button('Skip step').isDisabled())
   assert(!await field.isEditable())
   assert(await event('end',10))
@@ -507,6 +509,7 @@ try{
   assert.equal(await model.inputValue(),'iris.5.gaze')
   await tour.getByText('Last session used Glance.').waitFor()
   await model.selectOption('iris.5.glance')
+  await modelStatus.waitFor({state:'hidden'})
   assert.equal(await modelStatus.textContent(),'')
   await model.selectOption('iris.5.view')
   assert.equal(await p.evaluate(()=>window.platform.signingModel()),'iris.5.view')
