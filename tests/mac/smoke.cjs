@@ -223,6 +223,7 @@ app.whenReady().then(async()=>{
   assert.equal(await editor('platform.preview()'),true)
   assert.equal(await editor('platform.signingModel()'),'iris.5.view')
   assert.equal(await editor('platform.dismissSeconds()'),5)
+  assert(await editor("document.querySelector('.tour[aria-describedby=macPreview] #macPreview')?.innerText.includes('work in progress')"))
   await capture(panel,'first')
   const prefs=panel.webContents.getLastWebPreferences()
   assert(prefs.sandbox&&prefs.contextIsolation&&!prefs.nodeIntegration)

@@ -95,6 +95,9 @@
 .sfDesktop .tour :is(.tourTop,.tourFoot){padding:16px 24px}
 .sfDesktop .tourBody{padding:6px 24px 20px}
 .sfDesktop .tour .sfHello{display:block;width:100%;height:auto}
+.sfDesktop .tour .macPreview{margin:0 0 10px;padding:10px 14px;border-radius:12px;background:#edeeff;color:#32335e;font-size:.875rem;line-height:1.45;text-wrap:pretty}
+.sfDesktop .macPreview strong{color:var(--sf-iris);margin-right:4px}
+.sfDesktop .tour .macPreview+.sfHello{max-height:clamp(90px,calc(100dvh - 562px),180px);background:#242456;border-radius:16px}
 .sfDesktop .tour h2{font:720 1.85rem/1.15 Inter,sans-serif;letter-spacing:-.035em;margin:20px 0 8px}
 .sfDesktop .tour .tourIntro{font-size:.94rem;color:var(--muted);margin-bottom:16px}
 .sfDesktop .sfWelcome{display:grid;gap:12px}

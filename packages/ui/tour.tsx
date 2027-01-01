@@ -166,6 +166,7 @@ export function Tour({close,shortcut,acceptDraft}:{close:()=>void,shortcut:strin
   const index=steps.findIndex(s=>s===page)
   const extra=index<0
   const welcome=page==='welcome',finish=page==='finish'
+  const macPreview=welcome&&window.platform?.name==='macOS'
   const [title,intro]=copy[page]
   function go(to:Page){check(false);tell('');show(to)}
   function exit(){
@@ -187,13 +188,16 @@ export function Tour({close,shortcut,acceptDraft}:{close:()=>void,shortcut:strin
     if(el)el.scrollTop=0
   },[page])
   const complete=()=>check(true)
-  return <dialog ref={dialog} className="tour" aria-labelledby="tourTitle" onCancel={e=>{e.preventDefault();exit()}}>
+  return <dialog ref={dialog} className="tour" aria-labelledby="tourTitle" aria-describedby={macPreview?'macPreview':undefined} onCancel={e=>{e.preventDefault();exit()}}>
     <div className="tourTop">
       <Brand/>
       <button className="link tourExit" onClick={exit}>{finish?'Close':'Skip tour'}<X/></button>
     </div>
     <div className="tourBody">
       <div key={page} className={'tourStep '+page}>
+        {macPreview&&<p id="macPreview" className="macPreview">
+          <strong>Mac preview</strong> We’ve tested SignFlow extensively on Windows. The Mac app is still a work in progress, so you may encounter bugs.
+        </p>}
         {welcome?window.platform?<WelcomeArt/>:<Greeting/>:finish?<div className="finishMark"><Check/></div>:!extra&&
           <div className="tourProgress">
             <div aria-hidden="true">{steps.slice(1,-1).map((s,i)=><i className={i<index?'lit':''} key={s}/>)}</div>

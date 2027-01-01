@@ -102,8 +102,14 @@ try{
   await fit()
   await page.locator('.sfDesktop').waitFor({state:'attached'})
   await dialog.getByText('Sign in ASL.',{exact:true}).waitFor()
+  const preview=dialog.locator('#macPreview')
+  assert.match(await preview.innerText(),/tested SignFlow extensively on Windows.*work in progress.*bugs/s)
+  assert.equal(await dialog.getAttribute('aria-describedby'),'macPreview')
+  assert(await preview.evaluate(el=>el.getBoundingClientRect().bottom<=el.closest('.tourBody').getBoundingClientRect().bottom))
   await click('Let’s start')
   await dialog.getByText('Meet Nova').waitFor()
+  assert.equal(await preview.count(),0)
+  assert.equal(await dialog.getAttribute('aria-describedby'),null)
   await dialog.getByText('Control + Option + Space').waitFor()
   await desktopOnly()
   await fit()
@@ -282,6 +288,7 @@ try{
     ['mascot','#mascot',56,56,'.mascotOrb']
   ]){
     await page.setViewportSize({width,height})
+    const welcomeText=[]
     const render=async os=>{
       await page.goto(origin+'/?'+os+hash)
       await page.locator(selector).waitFor({state:'attached'})
@@ -291,6 +298,18 @@ try{
         await page.locator('.quickHint kbd').filter({hasText:'Caps Lock'}).waitFor()
         await button('Start signing').waitFor()
         if(setup)await setup()
+        if(name==='welcome'){
+          await button('Skip tour').waitFor()
+          await button('Let’s start').waitFor()
+          assert.equal(await preview.count(),os==='mac'?1:0)
+          if(os==='windows')assert.doesNotMatch(await dialog.innerText(),/Mac preview|work in progress/)
+          welcomeText.push(await dialog.evaluate(el=>{
+            const shared=el.cloneNode(true)
+            shared.querySelector('#macPreview')?.remove()
+            return shared.textContent.replace(/\s+/g,' ').trim()
+          }))
+          await fit()
+        }
       }
       await page.evaluate(async()=>{
         await document.fonts.ready
@@ -301,6 +320,14 @@ try{
     }
     const windows=await render('windows')
     const mac=await render('mac')
+    if(name==='welcome'){
+      // The Mac preview notice is intentional. Keep the actual screenshots
+      // and check that both variants still offer the same tour controls.
+      assert.equal(welcomeText.length,2)
+      assert.equal(welcomeText[0],welcomeText[1])
+      assert(!windows.equals(mac))
+      continue
+    }
     // Chromium can round a handful of edge pixels differently after reload.
     // Bound both the number of pixels and the largest channel difference.
     const {changed,peak}=await page.evaluate(async encoded=>{
