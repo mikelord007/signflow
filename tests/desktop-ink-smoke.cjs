@@ -198,10 +198,20 @@ app.whenReady().then(async()=>{
   await capture(bar,typed?'typed-proposal':'signed-proposal')
   stage='review Confirm'
   assert.equal(await run("document.querySelector('.quickPrimary')?.textContent"),'Confirm')
+  // The review is mounted before the ResizeObserver commits its native
+  // bounds. Only the expanded typed window can accept the confirmation.
+  await until(async()=>bar.getBounds().width>200&&await run("!!document.querySelector('.quickPrimary:enabled')"))
   confirmed=true
-  await run("document.querySelector('.quickPrimary').click()")
   stage='native revalidation after review'
-  await until(async()=>verified&&await phase()===(typed?'done':'signing'))
+  await run("document.querySelector('.quickPrimary').click()")
+  await until(async()=>{
+    const current=await phase()
+    if(current==='error')throw Error('Confirmation failed: '+await run('document.body.innerText'))
+    return verified&&current===(typed?'done':'signing')
+  }).catch(async error=>{
+    throw Error(error.message+'; invoked='+invoked+' clicked='+existsSync(clicked)+' verified='+verified+
+      ' phase='+await phase()+' width='+bar.getBounds().width)
+  })
   assert(invoked&&overlay.isDestroyed()&&!bar.isFocused())
   assert.equal(proposals,1)
   assert.equal(external,0)

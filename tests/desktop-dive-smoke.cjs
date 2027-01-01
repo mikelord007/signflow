@@ -162,6 +162,9 @@ app.whenReady().then(async()=>{
   assert(process.platform==='win32'&&process.env.GITHUB_ACTIONS==='true'&&process.env.RUNNER_ENVIRONMENT==='github-hosted')
   const capture=require(path.join(process.env.GITHUB_WORKSPACE,'tests/windows-fixture.cjs'))
   assert(app.commandLine.hasSwitch('use-fake-device-for-media-stream')&&profile.toLowerCase()===process.cwd().toLowerCase())
+  // Exercise the one-shot catalog fallback and its completed receipt.
+  // desktop-ink-smoke covers the default live panel and Nova confirmation.
+  writeFileSync(path.join(profile,'nova-follow-ups.txt'),'no')
   require('./nova.cjs').available=async()=>false
   dive.interpret=async text=>{
     assert.equal(text,phrase)
