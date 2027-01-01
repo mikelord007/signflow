@@ -1,13 +1,27 @@
 // Replaces start.cjs only on a disposable Windows test stage. Exercise the
 // packaged renderer, preload, WebRTC data channel, IPC, parser and launcher.
 'use strict'
-const {app,BrowserWindow,session}=require('electron')
+const {app,session}=require('electron')
 const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const {writeFileSync}=require('node:fs')
 const path=require('node:path')
 const assert=require('node:assert/strict')
+// This test covers command isolation with an unavailable paste target.
+// Electron's isFocused() can be true even while another process owns the
+// system foreground. Never dispatch Ctrl+V to an arbitrary runner window.
+// The native editor and tab-return tests exercise the real paste helper.
+let unavailable=0
+const childProcess=require('node:child_process')
+childProcess.spawn=(file,args,...rest)=>{
+  if(file===path.join(__dirname,'SignFlowTarget.exe')&&args.includes('--paste')){
+    unavailable++
+    throw Error('No destination in this fixture')
+  }
+  return spawn(file,args,...rest)
+}
 const {configure,initMascot}=require('./main.cjs')
+childProcess.spawn=spawn
 const dive=require('./dive.cjs')
 const profile=app.getPath('userData')
 const phrase='Go to Chrome, open Gmail.'
@@ -179,12 +193,6 @@ app.whenReady().then(async()=>{
     const ses=session.fromPartition(partition,{cache:false})
     ses.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_,done)=>{external++;done({cancel:true})})
   }
-  // Give ordinary dictation a non-editable foreground window belonging
-  // to this same process. It must offer text for review and launch nothing.
-  const neutral=new BrowserWindow({show:false,width:250,height:200})
-  await neutral.loadURL('about:blank')
-  neutral.show()
-  neutral.focus()
   const standby=[],barSession=session.fromPartition('signflow-bar')
   const mascotSession=session.fromPartition('signflow-mascot',{cache:false})
   let orb
@@ -261,6 +269,7 @@ app.whenReady().then(async()=>{
       stage='mascot reset'
       await waitForMascot(orb,view=>view.state==='idle'&&!view.typed&&!view.status)
     }
+    assert.equal(unavailable,1,'Only ordinary dictation should request a destination')
     assert.equal(launches,scenario==='command'?1:0)
     for(let i=0;i<50&&requests.length<3;i++)await wait(40)
     assert.deepEqual(requests.splice(0),['/api/local/status','/api/session','/api/session/release'])
