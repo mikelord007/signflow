@@ -622,7 +622,7 @@ async function divePlan(item,text){
       // without a screenshot. A request that plainly starts with an action
       // skips this and goes straight to the screen.
       let ack
-      if(await nova.available(task.signal)&&current()&&!item.redirect&&!overlay(text)&&!/^(?:please )?(?:open|close|click|type|go to|launch|start|scroll|press|turn|switch|maximi[sz]e|minimi[sz]e)\b/i.test(text.trim())){
+      if(!item.redirect&&!overlay(text)&&await nova.available(task.signal)&&current()&&!/^(?:please )?(?:open|close|click|type|go to|launch|start|scroll|press|turn|switch|maximi[sz]e|minimi[sz]e)\b/i.test(text.trim())){
         const said=await nova.talk(text,item.chat||[],task.signal).catch(()=>undefined)
         if(!current())return null
         if(said?.kind==='reply'){
@@ -739,10 +739,11 @@ function surfaceBounds(item,width,height){
   b.y=clamp(anchor.y+47-b.height,area.y,area.y+area.height-b.height)
   return b
 }
-function openBar(target,dive,typed=false,draft=false,manual=false) {
+function openBar(target,dive,typed=false,draft) {
   if (bar||quitting||inserting||editorCapturing) return reset()
   const {screen}=require('electron')
-  const area=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+  const area=draft?screen.getDisplayMatching(panel.getBounds()).workArea:
+    screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
   // Only consume an already painted window. A stalled preload must never
   // stall the user's shortcut or outlive an opt-out.
   if(standby&&(!standby.activate||standby.win.isDestroyed()||!autoSign()))discardStandby()
@@ -763,7 +764,7 @@ function openBar(target,dive,typed=false,draft=false,manual=false) {
   const win=item.win
   if(draft){
     item.draft=++draftSequence
-    item.manual=manual
+    item.manual=draft==='button'
     panel.webContents.send('signflow:draft',{id:item.draft,phase:'start'})
   }
   item.dive=dive
@@ -921,7 +922,8 @@ function configureBar(){
     item.ready=true
     if(item.dive&&!mac)mascot?.hide()
     item.win.showInactive()
-    // Keep a visible surface through the handoff. On Windows, hiding the
+    // Draft dictation keeps its editor on screen. For external targets,
+    // keep a visible surface through the handoff. On Windows, hiding the
     // only visible window before creating a transparent one can leave the
     // first frame unpainted until a resize, even with controls in the tree.
     if(!item.draft&&panel.isVisible())panel.hide()
@@ -1127,7 +1129,7 @@ function pickTarget() {
   reset()
   watchEscape()
   if(!mac&&draftFocused&&panel.isFocused()&&panel.isVisible()){
-    return openBar(undefined,undefined,false,true)
+    return openBar(undefined,undefined,false,'shortcut')
   }
   // Hiding our focused editor can expose a different application's field.
   // That field was never the destination of the user's shortcut.
@@ -1314,7 +1316,7 @@ function configure(proxy,profile=liveProfile(app.getPath('userData'),safeStorage
       if(bar)return false
       reset()
       watchEscape()
-      return !!openBar(undefined,undefined,false,true,true)
+      return !!openBar(undefined,undefined,false,'button')
     })
     handle('draft-received',value=>{
       if(bar?.draft&&value?.id===bar.draft)bar.ack?.(value.ok===true)

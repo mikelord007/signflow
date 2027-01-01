@@ -8,18 +8,21 @@ import {formatShortcut,type Platform} from './platform'
 export function useDraft(){
   const [history]=useState(()=>new History())
   const [,refresh]=useState(0)
-  function edit(value:string,step?:'undo'|'redo'){
-    if(step)history[step]()
-    else history.push(direct(value))
+  function edit(value:string){
+    history.push(direct(value))
     refresh(history.revision)
   }
-  return {history,edit}
+  function move(step:'undo'|'redo'){
+    history[step]()
+    refresh(history.revision)
+  }
+  return {history,edit,move}
 }
 type Props={
   app:Platform,live:boolean,shortcut:string,draft:ReturnType<typeof useDraft>,
   take:{current?: (value:string)=>boolean},active:boolean,setActive:(active:boolean)=>void
 }
-export function WindowsDraft({app,live,shortcut,draft:{history,edit},take,active,setActive}:Props){
+export function WindowsDraft({app,live,shortcut,draft:{history,edit,move:jump},take,active,setActive}:Props){
   const field=useRef<HTMLTextAreaElement>(null)
   const range=useRef<{id:number,start:number,end:number,revision:number}>()
   const caret=useRef<number>()
@@ -74,7 +77,7 @@ export function WindowsDraft({app,live,shortcut,draft:{history,edit},take,active
     }catch{}
     notify('Couldn’t open the Flowbar. Close any active session and try again.')
   }
-  function move(step:'undo'|'redo'){edit('',step);notify('')}
+  function move(step:'undo'|'redo'){jump(step);notify('')}
   async function copy(){
     try{await navigator.clipboard.writeText(text);notify('Copied')}
     catch{field.current?.select();notify('Press Ctrl + C to copy.')}

@@ -266,7 +266,7 @@ function Settings({app,current,update,close,pending,saved,draft}:{draft:ReturnTy
         {toggle('Play Flowbar sounds',app.sounds,sounds,setSounds)}
         {duration}
       </>} privacy={<>{app.context&&<ScreenSettings app={app} clear={()=>{}}/>}{privacy}</>}
-      writing={<WritingTools text={draft.history.current.text} sources={[]} scope="SignFlow" disabled={false} change={value=>draft.edit(value)}/>}/>
+      writing={<WritingTools text={draft.history.current.text} sources={[]} scope="SignFlow" disabled={false} change={draft.edit}/>}/>
       {info&&<p className="winNotice" role="status">{info}</p>}
       <small>SignFlow {app.version}</small>
     </dialog>
@@ -938,7 +938,7 @@ function Session({app,compare,live,shortcut,take}:{app?:Platform,compare:boolean
         <IconButton label="Copy draft" disabled={blockedDraft||held||!text||!!choices.length||busy||review.blocked||!!piece} onClick={copyDraft}><Copy/></IconButton></>}
       </div>
       {app&&<>
-          {report.panel(draft,done)}
+        {report.panel(draft,done)}
           {screen}
           <details><summary><BookMarked/>Reading and spelling {used?'· '+context.length+' selected':''}</summary>
             {reading}

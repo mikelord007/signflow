@@ -69,9 +69,11 @@ async function fixture(scale=1){
      close(){}
    }
    if(query.has('bar')){
-     window.quickBar={name,localLive:true,ready:async()=>({autoStart:true,preview:'always',dismissSeconds:5,autoFrame:false}),
+     const draft=query.has('draft')
+     window.quickBar={name,localLive:true,ready:async()=>({draft,autoStart:true,preview:'always',dismissSeconds:5,autoFrame:false}),
        sounds:async()=>false,resize:async(w,h)=>{window.size=[w,h]},preview:async()=>true,onCancel:listen,onDestination:listen,
-       destination:async()=>'',onRepeat:listen,pending:async()=>true,close(){},editor(){}}
+       destination:async()=>draft?'Your draft':'',onRepeat:cb=>{window.repeat=cb;return ()=>{}},
+       pending:async()=>true,insert:value=>window.deliver(value),close(){window.finished=true},editor(){}}
    }else window.platform={name,localLive:live,version:'fixture',liveSetup:async()=>live?'shared':'practice',
      mySigns:async()=>({signs:[]}),
      draftFocus:async value=>{window.draftFocused=value},
@@ -163,6 +165,13 @@ try{
    const settings=p.getByRole('dialog')
    const camera=settings.getByRole('tab',{name:'Camera'})
    const shortcuts=settings.getByRole('tab',{name:'Shortcuts'})
+   await settings.getByRole('tab',{name:'Writing'}).click()
+   await settings.getByLabel('New spelling').fill('Eloise')
+   await click(p,'Save spelling')
+   await button(p,'Edit Eloise').waitFor()
+   await settings.getByRole('tab',{name:'Privacy'}).click()
+   await settings.getByLabel('Shortcut source').waitFor()
+   await camera.click()
    await camera.press('ArrowRight')
    assert(await shortcuts.evaluate(el=>el===document.activeElement))
    assert.equal(await settings.getByRole('tabpanel').count(),1)
@@ -269,6 +278,26 @@ try{
    await p.evaluate(()=>draftEvent({id:3,phase:'insert',text:'Tomorrow?'}))
    await p.evaluate(()=>draftEvent({id:3,phase:'end'}))
    assert.equal(await draft.inputValue(),'Hello Ada, let’s meet. Tomorrow?')
+   // Exercise both shipped renderers together. Substitute only the desktop IPC
+   // bridge and camera/provider, leaving Finish and the editor commit intact.
+   const bar=await fixture()
+   const delivered=[]
+   await bar.exposeFunction('deliver',async text=>{
+     delivered.push(text)
+     return p.evaluate(text=>draftEvent({id:4,phase:'insert',text}),text)
+   })
+   await p.evaluate(()=>draftEvent({id:4,phase:'start'}))
+   await bar.setViewportSize({width:164,height:170})
+   await bar.goto(origin+'?bar&draft')
+   await bar.locator('.quickLive').waitFor()
+   assert(await draft.isVisible())
+   await bar.evaluate(()=>window.repeat())
+   await bar.evaluate(()=>peer.emit('slr.transcript.done','Thursday works.'))
+   await bar.waitForFunction(()=>window.finished)
+   await p.evaluate(()=>draftEvent({id:4,phase:'end'}))
+   assert.deepEqual(delivered,['Thursday works.'])
+   assert.equal(await draft.inputValue(),'Hello Ada, let’s meet. Tomorrow? Thursday works.')
+   await bar.close()
  }
  await draft.fill('A long editable draft. '.repeat(250))
  for(const [width,height] of [[348,440],[464,748],[1024,760]]){
@@ -277,7 +306,7 @@ try{
  assert.deepEqual(await p.evaluate(()=>edits),[])
  await p.goto(origin+'?practice')
  await button(p,'Use an example').waitFor()
- assert.equal(await button(p,'Start signing').count(),0)
+ assert.equal(await start.count(),0)
  await click(p,'Use an example')
  assert((await draft.inputValue()).includes('second one'))
  await p.close()
@@ -304,5 +333,5 @@ try{
    await bar.close()
  }
  assert.deepEqual(errors,[])
- console.log('Desktop bundle · synthetic camera, consent, denied access, review, long draft, practice, recovery and 1–2× overlays passed')
+ console.log('Desktop bundle · synthetic camera, consent, denied access, floating draft insertion, Nova examples, long draft, practice, recovery and 1–2× overlays passed')
 }finally{await browser.close()}

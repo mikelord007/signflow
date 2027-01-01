@@ -1,5 +1,15 @@
 # Mac handoff • Windows desktop refinements
 
+## Floating Flowbar in the Windows draft and unified Nova requests
+
+This supersedes the editor layout below. Windows now has **Dictation**, **Flow Dive** and the independently added **My Signs** tab. The Mac UI and native insertion path are unchanged.
+
+- **Dictation.** `windows-draft.tsx` replaces the Windows editor and Draft tools sidebar with a full-width textarea, word count, undo, redo, clear, copy, Start Flowbar and local camera preview. The draft stays mounted across tabs. Screen context for other apps moved to Settings → Privacy. Saved spellings and contact preferences are under Settings → Writing. There is no pasted reading or reference lookup panel in the draft.
+- **Window behavior.** Clicking Start Flowbar focuses the draft and uses editor camera consent. The configured shortcut works with the draft focused. Both open the real floating bar on the editor display and keep the window visible. Outside the editor the existing field capture, context and recovery behavior still applies.
+- **Delivery.** See `main.cjs`, `preload.cjs`, `platform.ts` and `quick-bar.tsx`. The Windows bridge reports draft focus, assigns a session ID and sends start, insert and end events. The renderer freezes the selection and revision at start, then acknowledges one insertion. Undo reverses it as a unit. Cancel, hide, minimize or stale events cannot redirect text to another app. Draft takes skip the clipboard, OS targeting helper, recovery shortcut and screen context. Preserve the Mac nonactivating window behavior when porting.
+- **Flow Dive.** `flow-dive.tsx` and `windows.css` show Ask Nova with Sign a request, the configured shortcut, Examples and a compact disclosure. Open Examples for “Show me where the Bluetooth settings are in the Settings app.” and “Search YouTube for cooking videos.” Windows uses command mode. The existing search interpreter infers the service and query. Review remains required before opening the search. The separate Command and Search controls remain on Mac.
+- **Checks.** `tests/desktop-bar.test.mjs` covers the Electron boundary, including cancellation and search review. `tests/desktop-design.mjs` uses the production panel and floating bar renderers with simulated camera, recognition and IPC. Test a real Caps Lock double tap, selected text, Escape, screen placement and external app insertion on the target OS.
+
 ## Windows navigation and purple app icons
 
 - The main Windows window now has two tabs, **Dictation** and **Flow Dive**. Switching tabs keeps the draft and context mounted. The header centers both tabs at desktop widths. This supersedes the three-tab layout below. The separate practice lesson, web form and Mac navigation are unchanged.

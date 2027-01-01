@@ -38,6 +38,7 @@ function fixture(t,proxy,initial) {
     setBounds(bounds){Object.assign(this,bounds)}
     isVisible(){return !!this.visible}
     isMinimized(){return false}
+    getBounds(){return {x:-800,y:0,width:464,height:640}}
     hide(){this.visible=false;this.focused=false;events.push('hide')}
     showInactive(){this.visible=true;events.push('showInactive')}
     isFocused(){return !!this.focused}
@@ -814,6 +815,7 @@ for(const manual of [false,true])test('Windows draft '+(manual?'button':'shortcu
   const ready=invoke(win,'bar-ready')
   win.emit('ready-to-show')
   assert((await ready).draft)
+  assert(win.x<0,'Use the display containing the editor, even with the pointer elsewhere')
   assert(panel.isVisible()&&panel.isFocused()&&win.isVisible()&&!win.isFocused())
   assert.equal(await invoke(win,'bar-destination'),'Your draft')
   assert.equal(await invoke(win,'bar-insert','Early'),false)

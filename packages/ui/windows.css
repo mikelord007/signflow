@@ -73,7 +73,8 @@
 .windows .draftActive {min-height:58px}
 .windows .winSettings :is(.screenOptions,.writing) :is(input,textarea,select,button) {max-width:100%;min-width:0}
 .windows .winSettings :is(.screenOptions,.writing) .row {flex-wrap:wrap;gap:6px}
-.windows .winSettings .writing fieldset {display:grid;gap:10px}
+.windows .winSettings .writing fieldset {display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.windows .winSettings .writing form input {flex:1 1 140px}
 .windows .winSettings .writing h3 {display:flex;align-items:center;gap:8px}
 @media(min-width:900px){
   .sfDesktop .panel.windows {--gutter:clamp(22px,2.2vw,44px)}
