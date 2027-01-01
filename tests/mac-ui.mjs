@@ -95,6 +95,13 @@ try{
   const click=name=>button(name).click()
   const dialog=page.getByRole('dialog')
   const calls=()=>page.evaluate(()=>window.calls)
+  // The bridge acknowledges the history change before React paints it.
+  // Wait for both the text and the unlocked field, then verify the caret.
+  async function expectDraft(field,value){
+    await page.waitForFunction(({el,value})=>!el.readOnly&&el.value===value,
+      {el:await field.elementHandle(),value})
+    assert.equal(await field.inputValue(),value)
+  }
   const fit=async()=>{
     await page.evaluate(()=>document.fonts.ready)
     assert(await dialog.evaluate(el=>[el,...el.querySelectorAll('.tourBody,.tourFoot')].every(e=>
@@ -150,7 +157,7 @@ try{
   assert(await page.evaluate(()=>draftEvent({id:1,phase:'insert',text:'Ada'})))
   assert(!await page.evaluate(()=>draftEvent({id:1,phase:'insert',text:'Duplicate'})))
   await page.evaluate(()=>draftEvent({id:1,phase:'end'}))
-  assert.equal(await practice.inputValue(),'Hi Ada.')
+  await expectDraft(practice,'Hi Ada.')
   await desktopOnly()
   await click('Continue')
   await dialog.getByText('Caps Lock',{exact:true}).waitFor()
@@ -277,12 +284,12 @@ try{
   assert(await page.evaluate(()=>draftEvent({id:2,phase:'insert',text:'Mac'})))
   assert(!await page.evaluate(()=>draftEvent({id:2,phase:'insert',text:'Duplicate'})))
   await page.evaluate(()=>draftEvent({id:2,phase:'end'}))
-  assert.equal(await draft.inputValue(),text)
+  await expectDraft(draft,text)
   assert.equal(await draft.evaluate(el=>el.selectionStart),10)
   await draft.press('Meta+z')
-  assert.equal(await draft.inputValue(),'Hello, Maya.')
+  await expectDraft(draft,'Hello, Maya.')
   await draft.press('Meta+Shift+z')
-  assert.equal(await draft.inputValue(),text)
+  await expectDraft(draft,text)
   await click('Copy draft')
   assert.equal(await button('Support form').count(),0)
   await desktopOnly()
