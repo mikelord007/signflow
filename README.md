@@ -43,7 +43,7 @@ Choose **Try a translation change** to resolve a simulated disagreement or **Add
 
 ### Publish the website
 
-Vercel builds the repository root with `vercel.json` and serves only `dist/web`. The homepage illustrates the Windows desktop flow. Browser practice at `/try` uses sample translations. Leave `SIGNFLOW_ORIGIN` unset for this static deployment. Connected signing requires the separate service described below. Set `SIGNFLOW_WINDOWS_DOWNLOAD` only when a public installer is available.
+Vercel builds the repository root with `vercel.json` and serves only `dist/web`. The homepage illustrates the Windows desktop flow. Browser practice at `/try` uses sample translations. Leave `SIGNFLOW_ORIGIN` unset for this static deployment. Connected signing requires the separate service described below. The desktop installers and checksums are public Vercel Blob files linked from `apps/web/downloads.tsx`. Set `SIGNFLOW_WINDOWS_DOWNLOAD` to override the default Windows download. Leave `videoUrl` in `apps/web/landing.tsx` empty until the film is published.
 
 ### Run checks and package
 

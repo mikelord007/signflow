@@ -1,10 +1,10 @@
-import {useState,type ReactNode} from 'react'
-import {ArrowUpRight,ShieldCheck,Menu,X} from 'lucide-react'
+import {useRef,useState,type ReactNode} from 'react'
+import {Download,ArrowUpRight,ShieldCheck,Menu,X} from 'lucide-react'
+import {Downloads} from './downloads'
 import {Landing} from './landing'
 import {Brand} from '../../packages/ui/brand'
 import {enabled} from '../../packages/ui/camera'
 
-declare const WINDOWS_DOWNLOAD:string
 const standalone=location.protocol==='file:'
 const here=standalone?(location.hash.slice(1).split('#')[0]||'/'):location.pathname
 if(standalone){
@@ -27,14 +27,15 @@ if(standalone){
   addEventListener('load',()=>document.getElementById(location.hash.split('#')[2])?.scrollIntoView())
 }
 const practice=here.endsWith('/try')||here==='/try/'
-function Nav(){
+function Nav({openDownloads}:{openDownloads:()=>void}){
   const [open,toggle]=useState(false)
   return <nav aria-label="Main" onKeyDown={e=>{if(e.key==='Escape'){
     toggle(false)
-    e.currentTarget.querySelector('button')?.focus()
+    e.currentTarget.querySelector<HTMLButtonElement>('.hamburger')?.focus()
   }}}><a className="logo" href="/" aria-label="SignFlow home"><Brand/></a>
     <div id="siteLinks" className={'links '+(open?'open':'')} onClick={()=>toggle(false)}><a href="/#how">How it works</a><a href="/#features">Features</a><a href="/#engineering">Under the hood</a><a href="/privacy">Privacy</a></div>
-    <a className="button primary" href={practice?'/':'/#platforms'}>{practice?'Home':'Get SignFlow'}<ArrowUpRight/></a>
+    {practice||standalone?<a className="button primary" href="/">Home<ArrowUpRight/></a>:
+      <button className="button primary" aria-haspopup="dialog" onClick={()=>{toggle(false);openDownloads()}}>Downloads<Download/></button>}
     <button className="hamburger icon" aria-controls="siteLinks" aria-expanded={open} aria-label="Menu" onClick={()=>toggle(!open)}>{open?<X/>:<Menu/>}</button>
   </nav>
 }
@@ -72,29 +73,29 @@ function Privacy(){return <>
 function Help(){return <>
   <h2>Questions & support</h2>
   {[
-    ['Can I try SignFlow without a camera?', 'Yes. Try the demo with sample translations. In Maya’s invitation, turn on context to see which time “the second one” means. Try changing the last sentence and then undoing the change.'],
+    ['Which download do I need?', 'Choose Downloads for Windows x64, Apple silicon or Intel Mac. On macOS, open Apple menu → About This Mac to check the chip. Verify the SHA-256 checksum before installing. The Windows preview is unsigned and the Mac preview is not notarized.'],
+    ['How do I use the Mac shortcut?', 'Double-tap Caps Lock or press Command + Shift + Space. Wait for “Sign now,” then sign and repeat the shortcut to finish. Grant Camera access to sign and Accessibility access to insert into another app.'],
     ['How do I use the Windows shortcut?', 'Tap Caps Lock twice or press Ctrl + Shift + Space. With live signing connected and permitted, your camera starts immediately. Wait for “Sign now” before signing. Repeat the shortcut or choose ✓ to finish and insert. Repeating while you wait cancels. You can also cancel with × or Escape. If you signed without a field, click a text box after translation and press Alt + Shift + Z to insert your text. Open SignFlow from Start for the full editor.'],
     ['Which text boxes work?', 'Windows supports standard text boxes, some rich text fields and plain text inputs in Chrome, Edge and Electron when their accessibility information is complete. Some sites hide the caret, the current tab or the identity of the conversation. If the destination changes or SignFlow cannot verify it, check the field before you copy and paste.'],
     ['What if I lose my place in a draft?', 'Check the conversation and place the cursor again. If SignFlow can’t verify the destination, use Copy and paste the text yourself.'],
-    ['What if the question changes?', 'Share the newer message to compare the two invitations. Pick the original or the new options, then review the time before you approve the reply. In the demo, choose New message arrives to try it.'],
-    ['How do I check a return policy?', 'In the practice inbox, choose Returns policy, then Use this passage. Ask how long you have for a refund or an exchange. Choose the exact sentence you want to include in your reply.'],
-    ['How do I fill out a form?', 'In the demo, open Support form and pin the order line. Check each answer and deselect any you want to skip. Choose Fill selected fields. Undo works while the values are unchanged. In your own form on Windows, check each error and copy or insert one answer at a time.'],
     ['Can I use my phone as a camera?', 'If you see Use phone camera, select it and open the address shown on your own phone. Enter the pairing code and compare the device names and numbers on both screens. Disconnect if anything differs.'],
-    ['Where can I get SignFlow?', 'Try the demo here without installing anything. For the private Windows preview, use the installer from your invitation. Verify its checksum with the owner before running the unsigned installer.'],
-    ['Why is my camera unavailable?',enabled?'Check your access code and camera permissions. Close any other apps using the camera and try again.':'This page offers practice only. Use SignFlow with live translation enabled to sign with your camera.'],
+    ['Why is my camera unavailable?', 'Check camera permissions for SignFlow in your system settings. Close any other app using your webcam and try again. The webcam picture on this website is an illustration.'],
     ['What if the translation is wrong?', 'In the editor, type a correction or select the phrase and sign it again. Check names, dates and amounts before inserting. If you already inserted text with the Windows shortcut, use Undo in the destination app.'],
-    ['How can I report a problem?', 'Contact the person who invited you. Include your device, the app you were writing in and what happened. Leave out private messages, videos, passwords and access codes.']
   ].map(([q,a])=><details key={q}><summary>{q}</summary><p>{a}</p></details>)}
 </>}
 
 export function Site({children}:{children:ReactNode}){
-  return <div className="webSite"><Nav/><main>
+  const dialog=useRef<HTMLDialogElement>(null)
+  const openDownloads=()=>dialog.current?.showModal()
+  return <div className="webSite"><Nav openDownloads={openDownloads}/><main>
     {here==='/privacy'?<article className="read"><Privacy/></article>:here==='/support'?<article className="read"><Help/></article>:
       practice?<><header className="practice"><h1>Try SignFlow</h1>
         <p>Maya suggested two times. Turn on context to see how “the second one” becomes a specific time in your reply.</p>
       </header>
       {children}
       <p className="caption"><ShieldCheck/> Practice uses sample translations. No camera or ASL experience needed.</p></>:
-      <Landing download={standalone?'':WINDOWS_DOWNLOAD} standalone={standalone}/>}
-  </main><footer><Brand/><a href="/privacy">Privacy</a><a href="/support">Support</a><a href="/try">Practice</a></footer></div>
+      <Landing openDownloads={openDownloads} standalone={standalone}/>}
+  </main><footer><Brand/><a href="/privacy">Privacy</a><a href="/support">Support</a></footer>
+    {!standalone&&<Downloads dialog={dialog}/>}
+  </div>
 }

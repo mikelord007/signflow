@@ -1,14 +1,12 @@
 import {useState} from 'react'
-import {ArrowRight,ArrowUpRight,Bluetooth,Check,ChevronDown,FileText,Hand,MousePointer2,RefreshCw,Undo2,X} from 'lucide-react'
+import {Play,Video,Bluetooth,Check,ChevronDown,FileText,Hand,MousePointer2,RefreshCw,Undo2,X} from 'lucide-react'
 import {Nova} from '../../packages/ui/pip'
-import {WelcomeArt} from '../../packages/ui/tour-art'
+import {WavingSigner,WelcomeArt} from '../../packages/ui/tour-art'
 import {Portrait} from './portrait'
+import {DownloadButton} from './downloads'
 
-function Windows(){
-  return <svg width="17" height="17" viewBox="0 0 17 17" fill="currentColor" aria-hidden="true">
-    <path d="M0 0h8v8H0zM9 0h8v8H9zM0 9h8v8H0zM9 9h8v8H9z"/>
-  </svg>
-}
+// Supply the public film URL when the captioned demo is available.
+const videoUrl=''
 
 function How(){
   return <section className="howBlock" id="how" tabIndex={-1}>
@@ -17,8 +15,14 @@ function How(){
       <ol className="walkthrough">
         <li><div aria-hidden="true"><kbd>Caps Lock</kbd><strong>× 2</strong></div>
           <h3>Place your cursor</h3><p>Click a text field and double-tap Caps Lock to bring up the Flowbar.</p></li>
-        <li><div aria-hidden="true"><span className="sampleBar"><X/><Hand/>Sign now<Check/></span></div>
-          <h3>Sign your message</h3><p>Wait for “Sign now,” then sign in ASL. Double-tap again to finish.</p></li>
+        <li><div className="sampleCapture" aria-hidden="true">
+          <div className="webcamPreview">
+            <svg viewBox="20 0 320 186" fill="none"><WavingSigner/></svg>
+            <Video/>
+          </div>
+          <span className="sampleBar"><X/><Hand/>Sign now<Check/></span>
+        </div>
+          <h3>Sign your message</h3><p>When you see “Sign now,” sign to your webcam. Double-tap again to finish.</p></li>
         <li><div aria-hidden="true"><span className="sampleText">Thursday works for me.</span></div>
           <h3>Check your words</h3><p>Your English draft appears in supported apps. Edit it there and send it when you’re ready.</p></li>
       </ol>
@@ -86,19 +90,24 @@ function Engineering(){
       <details><summary>Protecting the rest of your draft <ChevronDown/></summary>
         <p>The Windows editor remembers the selected text, the draft version and the signing session. It applies a matching edit once, restores the cursor and leaves your clipboard alone.</p>
       </details>
+      <details><summary>What leaves your device? <ChevronDown/></summary>
+        <p>Live ASL translation sends camera video to Sign-Speak without microphone audio. For screen tasks, Nova shares the active display with OpenAI. <a href="/privacy">Read the privacy guide</a>.</p>
+      </details>
     </div>
   </div></section>
 }
 
-export function Landing({download,standalone}:{download:string,standalone:boolean}){
+export function Landing({openDownloads,standalone}:{openDownloads:()=>void,standalone:boolean}){
   return <div className="landing">
     <header className="introBlock">
       <div className="wrap">
         <div className="headline">
           <h1>Sign in ASL. <span>Write and control <br/>your computer<span>.</span></span></h1>
           <p>Turn American Sign Language into editable English, or ask Nova to open apps and show you where to click.</p>
-          <div className="cta"><a className="button primary" href="/try">Try the demo <ArrowRight/></a>
-            <a className="button secondary" href={download||'/#windows'}><Windows/>{download||standalone?'Download for Windows':'Windows preview'}</a></div>
+          <div className="cta">
+            {standalone?<a className="button primary" href="/try">Open practice inbox</a>:<DownloadButton open={openDownloads}/>}
+            {videoUrl&&!standalone&&<a className="button secondary" href={videoUrl}><Play/>Watch demo</a>}
+          </div>
         </div>
         <Portrait/>
       </div>
@@ -106,14 +115,5 @@ export function Landing({download,standalone}:{download:string,standalone:boolea
     <How/>
     <Features/>
     <Engineering/>
-    <section className="availability wrap" id="platforms">
-      <h2>Try SignFlow</h2>
-      <div>
-        <div><h3>In your browser</h3><p>Practice replying to a message with sample translations. No camera, account or ASL experience needed.</p><a href="/try">Open the practice inbox <ArrowRight/></a></div>
-        <div id="windows" tabIndex={-1}><h3>On Windows</h3><p>The unsigned Windows x64 preview is available by invitation. Verify the checksum before installing.</p>
-          {standalone?<p>Use the installer included with your invitation.</p>:<a href={download||'https://github.com/mikelord007/signflow/releases/tag/v0.7.0-windows-c506189'}>{download?'Get the installer':'Open private GitHub release'} <ArrowUpRight/></a>}</div>
-      </div>
-      <p className="dataNote">Live ASL translation sends camera video to Sign-Speak. For screen tasks, Nova shares the active display with OpenAI. <a href="/privacy">Privacy guide <ArrowRight/></a></p>
-    </section>
   </div>
 }

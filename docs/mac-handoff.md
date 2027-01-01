@@ -2,7 +2,8 @@
 
 ## SignFlow website
 
-- The public landing page uses the Windows palette, Nova and the onboarding signer. Browser practice remains at `/try` and uses sample translations. The Windows preview link requires repository access.
+- The public landing page uses the Windows palette, Nova and the onboarding signer. Browser practice remains at `/try` and uses sample translations. The landing page has no practice links. The hero offers the Windows x64 installer or a Mac download picker. The second step shows an illustrated webcam above the Flowbar without requesting camera permission.
+- `apps/web/downloads.tsx` contains the public Vercel Blob links and checksums. Mac builds are the existing, unmodified Apple silicon and Intel ZIPs from successful run `53082226146`, revision `a6cc674`. They require macOS 13 or later and are not notarized. The source repository remains private. Replace both links and checksums together for a new Mac build.
 - `WavingSigner` in `packages/ui/tour-art.tsx` and the My Signs motion rules in `packages/ui/sign-animation.css` are shared with the website. The desktop tour and Mac shortcuts are unchanged. No Mac port is required for the site.
 
 ## My Signs in the Windows Quick tour
