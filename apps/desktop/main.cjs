@@ -1045,7 +1045,9 @@ function configureBar(){
     // sends visibilitychange and cancels the pending command. Keep the
     // nonactivating panel visible through review while yielding key input.
     if(!mac&&item.typed&&!expanded&&item.win.isFocused())item.win.blur()
-    item.win.setFocusable(expanded)
+    // A Nova approval is already non-focusable. Setting false again on
+    // Windows can move foreground ownership off the approved control.
+    if(expanded||item.win.isFocusable?.()!==false)item.win.setFocusable(expanded)
     if(restore)promptFocus(restore)
     if(yieldFocus)syncMascot()
     if(expanded){

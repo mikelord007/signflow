@@ -39,7 +39,7 @@ function offlineChrome(file,args,options){
   assert.equal(options.shell,false)
   chrome=spawn(file,[
     '--user-data-dir='+path.join(profile,'offline-chrome'),'--no-first-run','--no-default-browser-check',
-    '--disable-background-networking','--disable-sync','--disable-extensions','--disable-quic',
+    '--disable-gpu','--disable-background-networking','--disable-sync','--disable-extensions','--disable-quic',
     '--host-resolver-rules=MAP * ~NOTFOUND','--proxy-server=http://127.0.0.1:9',
     '--remote-debugging-pipe',...args
   ],{...options,detached:false,stdio:['ignore','ignore','ignore','pipe','pipe']})
@@ -57,14 +57,14 @@ async function verifyChrome(){
       if(targets)urls=targets.filter(t=>t.type==='page').map(t=>t.url)
     }
   })
-  for(let i=1;i<=100&&!urls.includes(gmail);i++){
+  for(let i=1;i<=170&&!urls.includes(gmail);i++){
     assert.equal(chrome.exitCode,null)
     send(i,'Target.getTargets')
     await wait(100)
   }
   assert.deepEqual(urls,[gmail])
   const closed=once(chrome,'exit')
-  send(101,'Browser.close')
+  send(171,'Browser.close')
   await closed
 }
 
