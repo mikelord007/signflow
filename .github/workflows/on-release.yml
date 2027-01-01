@@ -1,12 +1,107 @@
-name: Update public installer links
+name: Build and publish installers
 on:
   release:
     types: [published]
+  # Manual runs exercise the selected ref without changing a release or the site.
+  workflow_dispatch:
 permissions:
   contents: read
-  id-token: write
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.plan.outputs.targets }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - id: plan
+        run: node scripts/attach-installers.mjs plan
+  build:
+    needs: plan
+    if: needs.plan.outputs.targets != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.targets) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      SIGNFLOW_REQUIRE_SIGNING_ORIGIN: 'true'
+      SIGNFLOW_SIGNING_ORIGIN: ${{ vars.SIGNFLOW_SIGNING_ORIGIN }}
+    steps:
+      # On release events checkout resolves the tagged commit, even if main advances.
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - name: Build and validate Windows setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          npm run build
+          if ($LASTEXITCODE) { throw 'Renderer build failed' }
+          $env:MAKENSIS = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $env:MAKENSIS) -or (Get-Item $env:MAKENSIS).VersionInfo.FileVersionRaw -lt [version]"3.11") {
+            choco upgrade nsis -y --no-progress
+            if ($LASTEXITCODE) { throw 'Could not install NSIS' }
+          }
+          ./scripts/desktop.ps1
+          ./scripts/install-local.ps1 -CheckOnly
+      - name: Build and validate the Mac archive
+        if: runner.os == 'macOS'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          test "mac-$(node -p process.arch)" = "$PLATFORM"
+          bash scripts/build-mac.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-${{ matrix.platform }}
+          overwrite: true
+          path: |
+            release/${{ matrix.name }}
+            release/${{ matrix.name }}.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+  attach:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'release' && 'main' || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: release-*
+          path: packages-to-attach
+      - name: Check all pairs and attach only on release publication
+        env:
+          TARGETS: ${{ needs.plan.outputs.targets }}
+          GH_TOKEN: ${{ github.event_name == 'release' && github.token || '' }}
+        run: node scripts/attach-installers.mjs verify
   publish:
+    needs: [plan, attach]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'release' && needs.plan.result == 'success' &&
+        (needs.attach.result == 'success' || needs.plan.outputs.targets == '[]') }}
+    permissions:
+      contents: read
+      id-token: write
     uses: mikelord007/signflow/.github/workflows/publish-installers.yml@main
     with:
       tag: ${{ github.event.release.tag_name }}
