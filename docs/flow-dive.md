@@ -1,4 +1,6 @@
-# Flow Dive on Windows
+# Flow Dive on Windows and Mac
+
+See [Mac shortcuts, permissions and installation](macos.md) for the platform-specific steps. The following examples use Windows shortcuts.
 
 Nova has no built-in command list. Whatever you sign becomes a goal. Nova takes a screenshot of the active display, asks the model for the next step, performs it with the pointer and keyboard, and looks again. SignFlow supplies the OpenAI connection for screen control, signed follow-ups and the drawing and search overlays.
 
@@ -24,7 +26,7 @@ Nova observes the display after each group of actions. It can navigate with the 
 
 Nova checks what an action will do. For example, pressing Enter in a text editor can start a new line, while pressing Enter in a chat can send the message. When Nova identifies a send, deletion, purchase or similar commitment, it asks before proceeding. Choose **Confirm** or use **Ctrl + Alt + Enter** when shown. That decision covers one action. Check the recipient, selected files or total on screen first. Choose **Cancel** or press **Esc** to stop. If Nova cannot establish the effect of an input, it stops. Windows controls and model decisions can be misleading, so supervise the task.
 
-The current limits are four queued goals, 16 model responses for screen actions and 32 actions in a task including queued goals. The service answers each screenshot as a continuation of the model’s previous step, so a step is normally one model request. Plainly named controls run without a separate check. Unnamed controls, Start and Search results, and buttons such as OK, Save, Close or Install are checked against a fresh screenshot first. A queued goal begins only when the model reports completion of the preceding goal. Check the outcome yourself. Protected fields, elevated windows, unrecognized controls, unsupported keys and display changes can interrupt a task.
+The current limits are four queued goals, 24 planning turns and 40 actions in a task including queued goals. The service answers each screenshot as a continuation of the model’s previous step, so a step is normally one model request. Plainly named controls run without a separate check. Unnamed controls, Start and Search results, and buttons such as OK, Save, Close or Install are checked against a fresh screenshot first. A queued goal begins only when the model reports completion of the preceding goal. Check the outcome yourself. Protected fields, elevated windows, unrecognized controls, unsupported keys and display changes can interrupt a task.
 
 ## Try it
 

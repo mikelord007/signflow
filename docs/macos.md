@@ -1,6 +1,6 @@
 # SignFlow for Mac
 
-This private preview targets macOS 13 or later. The GitHub workflow uses macOS 15. SignFlow shares the Windows editor, Flowbar, Flow Dive, camera and signing pipeline, model selection, review, context controls, support form, mascot and ink surfaces. The Mac has its own permission prompts, application menu, window controls and keyboard conventions.
+This private preview targets macOS 13 or later. The GitHub workflow uses macOS 15. SignFlow shares the Windows editor, Flowbar, Flow Dive, camera and signing pipeline, model selection, review, context controls, practice form, mascot and ink surfaces. The desktop has two tabs, Dictation and Flow Dive. The support form remains in the practice lesson and on the web. The Mac has its own permission prompts, application menu, window controls and keyboard conventions.
 
 ## Install a private build
 
@@ -13,7 +13,7 @@ This private preview targets macOS 13 or later. The GitHub workflow uses macOS 1
 | --- | --- |
 | Camera | Preview or sign with video. SignFlow does not request microphone access. |
 | Accessibility | Insert into another app, read selected or window text, or let Flow Dive point to or press a supported control. |
-| Screen Recording | Add this to Accessibility for local OCR and selected-display context. Screen images stay local. |
+| Screen Recording | Needed alongside Accessibility for OCR, display context and Nova screen control. Context OCR runs locally. Nova screen tasks share images of the active display with OpenAI through Cloudflare. |
 
 You can skip permissions and use the features that remain available. Return to Settings after granting access, or quit and reopen if macOS requests it. A replacement ad hoc build can need fresh approval.
 
@@ -26,11 +26,25 @@ You can skip permissions and use the features that remain available. Return to S
 | Recover the last pending draft into the focused field | Command + Option + Z | Alt + Shift + Z |
 | Flow Dive | Control + Option + Space or the mascot | Ctrl + Alt + Space or the mascot |
 | Typed Flow Dive test | Control + Shift + Option + Space | Ctrl + Shift + Alt + Space |
-| Confirm a reviewed click | Control + Option + Return or the review button | Ctrl + Alt + Enter or the review button |
+| Confirm one proposed action | Control + Option + Return or the review button | Ctrl + Alt + Enter or the review button |
 
 The Mac watcher reads just the Caps Lock state. Apple keyboards can filter brief presses and remote desktops may intercept modifier keys. Pick a custom combination in Settings if necessary. VoiceOver uses Control + Option, so its users can prefer the visible Flow Dive and review buttons.
 
-With context off, focus the desired editor at Finish. With context on, SignFlow binds the original field and source for review. A missing or changed destination leaves the draft available to copy. No operation presses Return to submit a message. Screen text must be reviewed before sharing. Flow Dive uses the existing model-driven tool catalog. Chrome, Comet, Edge, Brave and Firefox resolve to fixed app paths under Applications. Links without a preferred browser use the Mac default. Windows app identifiers map to TextEdit, Calculator, Preview, Finder and Screenshot. Preview provides markup with different tools from Paint. The updated Cloudflare interpreter recognizes these Mac names after the owner deploys it. The previous service retains the Windows vocabulary.
+Use **Settings & privacy → Shortcuts** to change dictation, Flow Dive, recovery and confirmation. The Mac accepts Command with Shift or Option. The three action shortcuts also accept Control with Shift or Option. Escape and the typed test remain reserved. The app registers recovery and confirmation only while those actions are available.
+
+### Dictation
+
+With context off, focus the desired editor at Finish. A manual Finish accepts the final wording. An early stop, incomplete translation or re-sign can still require review. With context on, SignFlow binds the original field and source for review. A missing or changed destination leaves the draft available to copy. Dictation never presses Return to submit a message.
+
+Quick insertion and draft recovery send one Command+V to an eligible field. The Mac checks the receiving app, window and text field, so protected and unidentified fields can require Copy even where Windows dispatches Ctrl+V. SignFlow briefly stages text on the local pasteboard, then attempts restoration unless a new copy intervened. Clipboard managers may see the temporary text. Some formats cannot be preserved. Successful dispatch cannot prove the receiving editor accepted a paste. Check the result before retrying.
+
+### Live Flow Dive
+
+Click Nova or use the shortcut. With **Keep signing while Nova works** enabled, pause after a request to finish it automatically. The panel stays open for follow-ups. Sign another request, redirect work or stop it. Press Escape to stop immediately. A submitted action cannot be recalled. The typed prompt works without a webcam.
+
+Conversation uses text only. A screen task can share the **entire active display**, including other visible apps, with OpenAI through the owner's Cloudflare service. Close private windows first. Navigation and routine input can run immediately. A detected commitment such as sending, buying or deleting requires a single confirmation. Verify the proposed action. The model and native control labels can be wrong. Search and sketch requests retain their separate review and overlay paths.
+
+**Owner setup.** Use the [Nova updater](shared-signing.md#update-nova-on-the-existing-service) from this revision once to enable Mac-specific planning. The desktop sends the macOS platform header. Earlier Workers can advertise Nova yet still instruct the model to use Windows keys. The updater reuses existing secrets and allowance. Do not distribute owner utilities with the app.
 
 ## Interactive testing on Revyl
 
@@ -45,8 +59,15 @@ With context off, focus the desired editor at Finish. With context on, SignFlow 
 
 Use Node 24 and Xcode command-line tools on a Mac. Run `npm ci` and `bash scripts/build-mac.sh`. The output is under `release/mac-<arch>/SignFlow.app` with its private ZIP and checksum under `release/`. No publishing step is included.
 
-The shared Electron main process handles IPC, scoped camera lifetime, non-activating windows, guarded review and explicit recovery. Swift uses [Apple Accessibility](https://developer.apple.com/documentation/applicationservices/axuielement) to bind the app, window, field, text and selection. A helper accepts one edit via stdin, revalidates, and reads back the result. An ambiguous write is never retried. macOS can withhold writable attributes, especially in web editors. Secure or ambiguous fields fail closed. The clipboard changes only on explicit Copy.
+Electron shares the same renderer, IPC, shortcut lifecycle, camera, recognition, activity timing, Nova planner and confirmation state on both platforms. The Mac bundle includes four Swift executables.
 
-Context starts off. AX reads selected text or visible static labels. For OCR, eligible windows are enumerated separately, clipped to the chosen region, masked and rechecked. Vision receives local pixels. Protected, covered or unclassified areas may be absent. A failed recheck cannot silently switch documents. The Flow Dive locator requires one visible match, a fresh foreground and geometry check and a reviewed allowlisted button for AXPress. It never accepts model-generated coordinates or shell commands.
+| Helper | Responsibility |
+| --- | --- |
+| SignFlowAX | Caps Lock, foreground and field identity, quick paste, reviewed text and selection edits, and bounded text sources. If paste preparation is unavailable before input, ordinary printable single-line dictation can use a verified Accessibility edit. Never retry ambiguous delivery. |
+| SignFlowVision | Local OCR of eligible, clipped and masked sources with identity rechecks. Context starts off. |
+| SignFlowLocate | Foreground focus restoration and the catalog overlay path for named controls. |
+| SignFlowNova | ScreenCaptureKit observation, Accessibility target checks, allowed pointer and keyboard input, transient pointer and click feedback. The pointer panel closes when its pipe closes. Where cursor hiding is denied, the helper draws a halo. |
+
+Nova translates model coordinates into macOS display points, including display offsets. The helper binds a proposed input to its target and checks again before acting. It can use AXPress for a button, AXSelectedText for native text, or guarded paste for Chromium. Display changes, unsupported keys, protected controls and user pointer movement can interrupt work. The service keeps the model and credentials server-side. Local activity diagnostics omit screenshots, user goals and typed content.
 
 GitHub Actions checks native binaries and signatures before and after extraction, launches the unmodified app on a temporary profile, and exercises a separate re-signed copy with a fake camera and local WebRTC peer. No real webcam or paid API is used. The Cocoa, Vision and Chrome fixtures run separately. Read runner logs for permission skips or unsupported browser fields. The renderer comparison uses one Chromium engine with each platform bridge. A matching image does not measure OS window decorations, actual display scaling, camera quality or physical-key delivery.
