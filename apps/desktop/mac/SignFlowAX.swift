@@ -282,7 +282,7 @@ private struct Binding: Equatable {
         a.path.count == b.path.count && zip(a.path, b.path).allSatisfy { CFEqual($0.0, $0.1) }
     }
 
-    init(_ window: Window, selectionOnly: Bool = false, expectedPage: AXUIElement? = nil) throws {
+    init(_ window: Window, selectionOnly: Bool = false, expectedPage: AXUIElement? = nil, quick: Bool = false) throws {
         let field = try window.focused()
         try checkVisible(field)
         guard let role = try string(field, "AXRole") else { throw refuse() }
@@ -331,10 +331,17 @@ private struct Binding: Equatable {
             let addressLabels = ["address and search bar", "address bar", "search or enter web address",
                                  "smart search field", "location bar", "omnibox"]
             guard hints.contains(where: { addressLabels.contains($0) }) else { throw refuse() }
-            guard let current = try documentRoot(window, matching: expectedPage) else { throw refuse() }
-            page = current
-            path.append(current)
-            info.append(try route(current))
+            // The omnibox belongs to the browser window. Suggestions can
+            // add a second web area. Quick paste targets the focused toolbar
+            // field itself, while reviewed AX edits still bind the page.
+            if quick {
+                page = nil
+            } else {
+                guard let current = try documentRoot(window, matching: expectedPage) else { throw refuse() }
+                page = current
+                path.append(current)
+                info.append(try route(current))
+            }
         } else {
             page = nil
         }
@@ -590,7 +597,7 @@ private func paste(_ text: String, binding: Binding, own: pid_t) throws -> Bool 
 }
 
 private func pasteBinding(_ own: pid_t, required: pid_t?) throws -> Binding {
-    let binding = try Binding(Window(excluding: own, required: required))
+    let binding = try Binding(Window(excluding: own, required: required), quick: true)
     // The app owns the splice. Rich text, placeholders and layout breaks
     // don't have to round-trip through AXValue for an ordinary paste.
     var writable = DarwinBoolean(false)

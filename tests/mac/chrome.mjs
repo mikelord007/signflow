@@ -3,7 +3,7 @@ import {chromium} from 'playwright'
 import {build} from 'esbuild'
 import {spawn,spawnSync,execFileSync} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdtempSync,rmSync} from 'node:fs'
+import {existsSync,mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -251,6 +251,39 @@ try{
     assert.equal(splice.code,0)
     assert.equal(splice.value,'Hello Maceep suffix')
     console.log('PASS native Command+V preserves the suffix during a growing splice')
+    const nova='dist/mac/SignFlowNova'
+    if(existsSync(nova)){
+      function type(op,stamp){
+        const request={op,kind:'type',value:'A short draft',stamp}
+        const input=Buffer.from(JSON.stringify(request)).toString('base64')+'\n'
+        const child=spawnSync(nova,['--nova',String(process.pid)],{input,encoding:'utf8',timeout:5000})
+        assert.ifError(child.error)
+        assert.equal(child.signal,null)
+        if(child.status!==0){
+          if(child.stderr)console.log('Nova fixture refusal:',child.stderr.slice(0,200))
+          return null
+        }
+        return JSON.parse(child.stdout)
+      }
+      await simple.fill('')
+      await delay(300)
+      const planned=type('prepare')
+      assert(planned?.stamp,'Expected Nova to find an editable Chrome input')
+      await page.locator('textarea').focus()
+      await delay(300)
+      assert.equal(type('apply',planned.stamp),null,'Stale Nova input was accepted')
+      assert.equal(await simple.inputValue(),'')
+      assert.equal(await page.locator('textarea').inputValue(),'Hello Mac')
+      await simple.focus()
+      await delay(300)
+      const current=type('prepare')
+      assert(current?.stamp)
+      assert.equal(type('apply',current.stamp)?.ok,true)
+      await delay(400)
+      assert.equal(await simple.inputValue(),'A short draft')
+      assert.equal(await page.evaluate(()=>window.submitKeys),0)
+      console.log('::notice::PASS Nova typed into Chrome and refused a stale target')
+    }
   }else console.log('::warning::SKIP native Command+V. Event posting permission unavailable.')
   // The browser may consume Meta+L or leave it in the page. Send a test
   // edit only when the native helper identifies Chrome's actual address bar.

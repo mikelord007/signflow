@@ -1,6 +1,6 @@
 // Replaces start.cjs in a disposable, re-signed app on a hosted macOS runner.
 // Keep the packaged start path, shortcuts, preload, IPC, renderer and WebRTC.
-// No TCC prompts, system key injection, real camera, remote API or app launch.
+// No TCC prompts, personal data, real camera, remote API or app launch.
 'use strict'
 const {app,session,globalShortcut}=require('electron')
 const assert=require('node:assert/strict')
@@ -46,6 +46,15 @@ globalThis.fetch=async(url,options)=>{
     assert.equal(options.headers.Authorization,'Bearer '+lease)
     return new Response(null,{status:204})
   }
+  if(route==='/desktop/status'||route==='/desktop/nova'){
+    assert.equal(options.headers['X-SignFlow-Platform'],'macOS')
+    if(route==='/desktop/status')return Response.json({remaining:null},{headers:{'X-SignFlow-Nova':'1'}})
+    const turn=JSON.parse(options.body)
+    assert.equal(turn.op,'talk')
+    assert.equal(turn.goal,'Hello Mac')
+    assert(!turn.image)
+    return Response.json({kind:'reply',reply:turn.history.length?'Welcome back.':'Hello from Nova.'})
+  }
   if(route==='/desktop/dive'){
     const command=JSON.parse(options.body)
     assert.equal(command.mode,'command')
@@ -87,10 +96,10 @@ function installPeer(){
       void sink.play()
     }
     peer.ondatachannel=({channel})=>{
-      const send=type=>channel.send(JSON.stringify({type,item_id:'one',text:'Hello Mac'}))
+      const send=type=>channel.send(JSON.stringify({type,item_id:'turn-'+f.starts,text:'Hello Mac'}))
       channel.onmessage=event=>{
         const {type}=JSON.parse(event.data)
-        if(type==='slr.start'){f.starts++;send('slr.transcript.delta')}
+        if(type==='slr.start'){f.starts++;if(f.starts<=2)send('slr.transcript.delta')}
         else if(type==='slr.stop'){f.stops++;send('slr.transcript.done')}
         else f.unexpected++
       }
@@ -184,6 +193,14 @@ app.whenReady().then(async()=>{
   assert(!globalShortcut.isRegistered('Command+Shift+Space'))
   assert(await editor("platform.shortcut('Double Caps Lock')"))
   assert(await editor('platform.diveKey()'))
+  assert.deepEqual(await editor('platform.actionKeys()'),{dive:'Ctrl+Option+Space',recover:'Command+Option+Z',confirm:'Ctrl+Option+Enter'})
+  assert.equal(await editor("platform.setActionKey('dive','Command+Option+Z')"),false)
+  assert.equal(await editor("platform.setActionKey('dive','Ctrl+Shift+Option+Space')"),false)
+  assert.equal((await editor("platform.setActionKey('dive','Command+Option+K')")).dive,'Command+Option+K')
+  assert.equal((await editor("platform.setActionKey('dive',null)")).dive,'Ctrl+Option+Space')
+  assert.equal(await editor('platform.novaFollowUps()'),true)
+  assert.equal(await editor('platform.novaFollowUps(false)'),false)
+  assert.equal(await editor('platform.novaFollowUps(true)'),true)
   await until('floating mascot',()=>mascot?.isVisible()&&run(mascot,
     "!!document.querySelector('.mascotOrb')&&!!window.mascot&&!window.platform&&!window.quickBar&&!window.require"))
   assert(!mascot.isFocused())
@@ -282,6 +299,21 @@ app.whenReady().then(async()=>{
   await run(typed,"document.querySelector('.quickCancel').click()")
   await until('close typed review',()=>typed.isDestroyed())
   assert.deepEqual(requests,[...expected,'/desktop/dive'])
+  // Two automatic finishes must retain a single camera, connection and lease.
+  const live=await until('Nova standby',()=>bars.shift())
+  assert(await run(live,'('+installPeer+')()'))
+  assert(await editor('platform.preview(true)'))
+  press('Ctrl+Option+Space')
+  await until('live caption',()=>live.isVisible()&&run(live,"!!document.querySelector('.novaLive .novaCaption')"))
+  assert(!live.isFocused()&&!mascot.isVisible())
+  await until('two automatic Nova replies',()=>run(live,
+    "fixture.starts===3&&document.querySelector('.novaLive[data-phase=signing] .novaTurns')?.innerText.includes('Welcome back.')"))
+  assert(await run(live,"fixture.calls===1&&fixture.stops===2&&fixture.frames>0&&fixture.unexpected===0&&fixture.tracks[0].readyState==='live'"))
+  assert.equal(live.getBounds().width,308)
+  await capture(live,'nova-live')
+  press('Escape')
+  await until('Nova shutdown',()=>live.isDestroyed()&&mascot.isVisible())
+  assert.deepEqual(requests,[...expected,'/desktop/dive','/desktop/session','/desktop/status','/desktop/nova','/desktop/nova','/desktop/session/release'])
   assert.equal(external,0)
   finish(0,'Packaged Mac editor, permissions, shortcuts, mascot, synthetic WebRTC signing, recovery and typed Flow Dive review.')
 }).catch(error=>finish(1,error.message))

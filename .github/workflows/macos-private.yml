@@ -61,6 +61,7 @@ jobs:
         run: |
           mkdir -p dist/mac
           xcrun swiftc -parse-as-library apps/desktop/mac/SignFlowAX.swift -o dist/mac/SignFlowAX
+          xcrun swiftc -parse-as-library -D AX_LIBRARY apps/desktop/mac/{SignFlowAX,SignFlowNova}.swift -o dist/mac/SignFlowNova
           node tests/mac/chrome.mjs
   native:
     needs: [accessibility, browser]

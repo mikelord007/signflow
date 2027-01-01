@@ -105,12 +105,24 @@ private func shellName(_ id: pid_t) throws -> String {
 private func foregroundID() throws -> pid_t {
     CFRunLoopRunInMode(.defaultMode,0.001,false)
     guard let app = NSWorkspace.shared.frontmostApplication else { throw Stop.target }
-    if let focus = try? element(axSystem,"AXFocusedUIElement"),
-       let id = try? pid(focus), id != app.processIdentifier {
-        guard let owner = NSRunningApplication(processIdentifier:id),
-              ["com.apple.Spotlight","com.apple.SpotlightUIService"].contains(owner.bundleIdentifier),
-              try flag(focus,"AXFocused") == true else { throw Stop.target }
+    let panels = ["com.apple.Spotlight","com.apple.SpotlightUIService"]
+    if let focus = try? element(axSystem,"AXFocusedUIElement"), let id = try? pid(focus) {
+        if id == app.processIdentifier { return id }
+        guard let bundle = NSRunningApplication(processIdentifier:id)?.bundleIdentifier,
+              panels.contains(bundle), try flag(focus,"AXFocused") == true else { throw Stop.target }
         return id
+    }
+    // AXSystemWide can return AXCannotComplete even with Accessibility
+    // granted. An on-screen Spotlight panel takes precedence only if its
+    // own AX application also reports a genuinely focused control.
+    for panel in panels {
+        for candidate in NSRunningApplication.runningApplications(withBundleIdentifier:panel) {
+            let id = candidate.processIdentifier
+            guard id != app.processIdentifier, !candidate.isHidden, (try? visibleID(id,box:nil)) != nil,
+                  let focus = try? element(AXUIElementCreateApplication(id),"AXFocusedUIElement"),
+                  (try? pid(focus)) == id, (try? flag(focus,"AXFocused")) == true else { continue }
+            return id
+        }
     }
     return app.processIdentifier
 }
@@ -196,6 +208,26 @@ private func inspect(_ node: AXUIElement, typing: Bool = false) throws -> String
     let hints = try metadata(node,field:typing,appKit:true)
     var state = [String(id),String(try processStart(id)),try JSONEncoder().encode(hints).base64EncodedString()]
     if let box = try? bounds(node) { state.append(String(describing:box)) }
+    // Bind associated labels and the document route locally. A different
+    // page can reuse the same title, window, AX role and control geometry.
+    if let label = try? element(node,"AXTitleUIElement") {
+        guard try pid(label) == id else { throw Stop.target }
+        let descriptor = try metadata(label,field:typing,appKit:true)
+        state.append(try JSONEncoder().encode(descriptor).base64EncodedString())
+        if let title = try attribute(label,"AXValue") as? String {
+            guard !FieldPolicy.sensitive(title,field:typing) else { throw Stop.target }
+            state.append(title)
+        }
+    }
+    var current = node
+    for _ in 0..<32 {
+        guard let raw = try? string(current,"AXRole"), raw != "AXWindow" else { break }
+        if raw == "AXWebArea", let url = (try? attribute(current,"AXURL")) as? URL {
+            state.append(url.absoluteString)
+        }
+        guard let parent = try? element(current,"AXParent"), (try? pid(parent)) == id else { break }
+        current = parent
+    }
     if let win = try? element(node,"AXWindow") {
         state.append(try string(win,"AXTitle",appKitHint:true) ?? "")
         if let frame = try? bounds(win) {
@@ -356,8 +388,14 @@ private struct Plan {
                     func settable(_ attribute: String) -> Bool {
                         AXUIElementIsAttributeSettable(node,attribute as CFString,&writable) == .success && writable.boolValue
                     }
+                    let bundle = NSRunningApplication(processIdentifier:scene.owner)?.bundleIdentifier ?? ""
+                    // Chromium reports a writable AXSelectedText but ignores
+                    // writes. Select one delivery method before any input.
+                    let chromium = ["com.google.Chrome","com.microsoft.edgemac","ai.perplexity.comet",
+                                    "com.brave.Browser","org.chromium.Chromium"].contains(bundle)
                     if settable("AXSelectedText") {
-                        if kind == "type" { splice = node }
+                        if chromium && !settable("AXValue") { throw Stop.target }
+                        if kind == "type" && !chromium { splice = node }
                     } else {
                         guard settable("AXValue") || app == "Spotlight" else { throw Stop.target }
                     }
