@@ -391,6 +391,9 @@ export function QuickBar(){
   // The initial command and subsequent turns share one camera and lease.
   async function beginNova(){
     let first=true,last=''
+    // For finding where the time goes: signing, the pause that ends a
+    // sentence, and Sign-Speak finishing the translation.
+    let began=0,heard=0,asked=0
     const active=()=>!closed.current&&(take.current===live||monitor.current===live)
     const live:Live=new Live({
       followUps:followUps.current,manualFinish:true,
@@ -407,11 +410,14 @@ export function QuickBar(){
         if(!active()||!value.trim()||value===last)return
         if(!first&&!last&&working.current)void bar.novaFollow?.(null).catch(()=>{})
         last=value
+        if(!began)began=performance.now()
+        heard=performance.now()
         if(session.current)setCaption(value)
         if(!first)setWatchStatus('Camera on · Signing')
         window.clearTimeout(pauseTimer.current)
         pauseTimer.current=window.setTimeout(()=>{
           if(!active())return
+          asked=performance.now()
           if(first)finish()
           else live.stop()
         },1800)
@@ -420,6 +426,11 @@ export function QuickBar(){
         if(!active())return
         window.clearTimeout(pauseTimer.current)
         last=''
+        if(began){
+          const now=performance.now()
+          void bar.novaTiming?.({signing:Math.round(heard-began),pause:Math.round((asked||now)-heard),translate:Math.round(now-(asked||heard))}).catch(()=>{})
+        }
+        began=heard=asked=0
         setCaption('')
         if(session.current&&!value.trim()){
           // Nothing was recognised. Keep the camera and wait for more.
@@ -890,8 +901,7 @@ export function QuickBar(){
         <span className={'novaStatus'+(stream?' on':'')} role="status">{state}</span>
         <span hidden><Motion stream={stream} live={sensing} video={video}/></span>
       </div>
-      {caption&&<p className="novaCaption" aria-live="off"><b>You</b>{caption}</p>}
-      {turns.length>0?<ol className="novaTurns" aria-live="polite">{turns.slice(caption?-2:-4).map((turn,i)=>
+      {turns.length>0?<ol className="novaTurns" aria-live="polite">{turns.slice(caption?-1:-2).map((turn,i)=>
         <li key={i+turn.text} data-who={turn.who}><b>{turn.who==='you'?'You':'Nova'}</b>{turn.text}</li>)}</ol>:
         !caption&&phase!=='error'&&<p className="novaHint">Sign to me. Say hi, ask something, or tell me what to do on this PC. Pause when you finish. Esc closes me.</p>}
       {phase==='error'&&message&&<p role="status">{message}</p>}
@@ -904,6 +914,7 @@ export function QuickBar(){
           <button type="button" className="quickPrimary" disabled={planning} onClick={()=>void runDive(plan)}>{plan.computer?'Confirm':'Run'}</button>
         </div>
       </div>}
+      {caption&&<p className="novaCaption" aria-live="off"><b>Reading your signs<i/><i/><i/></b>{caption}</p>}
     </main>
   }
   return <><main data-nova={nova||undefined} data-context={contextual||undefined} data-dive={dive} data-phase={phase} className={'quickBar '+(expanded?'quickDetail':'quickPill')} ref={root} aria-label="SignFlow">

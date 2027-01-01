@@ -413,7 +413,9 @@ function taskCard(item,task,label,review){
 // Nova keeps no command list. Whatever was signed becomes the goal, and each
 // step is chosen by the model from a fresh screenshot. Only the drawing and
 // search overlays, which are not screen control, stay with the catalog.
-const overlay=/^(?:draw|circle|mark|highlight|point (?:to|at)|search)\b/i
+// Sketches and reviewed web searches keep their own path. Pointing at
+// something on screen is Nova's decision, made from what it sees.
+const overlay=/^(?:draw|search)\b/i
 async function planComputer(item,text,signal){
   if(!item.redirect&&overlay.test(text))return
   const enabled=await nova.available(signal)
@@ -480,7 +482,7 @@ async function runComputer(item,task){
   item.computer=task
   task.started=true
   const {screen}=require('electron')
-  let expected
+  let expected,pointed=false
   // Every look, check and input goes through here. Once Nova has placed the
   // pointer, finding it somewhere else means the user took the mouse.
   const run=async(data,quit)=>{
@@ -488,7 +490,7 @@ async function runComputer(item,task){
       const now=screen.getCursorScreenPoint()
       if(Math.hypot(now.x-expected.x,now.y-expected.y)>24)throw Object.assign(Error(),{notice:'You moved the mouse, so I stopped.'})
     }
-    try{return await nova.native(data,quit)}
+    try{return await nova.native(data.op==='apply'&&novaPointer?{...data,ripple:true}:data,quit)}
     finally{if(data.op==='apply'&&!['type','key'].includes(data.kind))expected=screen.getCursorScreenPoint()}
   }
   try{
@@ -504,6 +506,8 @@ async function runComputer(item,task){
         // A new signing turn must not block ongoing navigation. Only defer
         // closing the finished task until we know if there is another goal.
         if(item.hearing)await item.hearing.promise
+        if(!active())return {count:0,superseded:true}
+        if(await nova.review(task,result,signal,run))continue
         if(!active())return {count:0,superseded:true}
         if(nova.nextGoal(task,result))continue
         if(task.after.length)result.done+=' I didn’t start the queued request. Please check the first task and sign again.'
@@ -522,6 +526,15 @@ async function runComputer(item,task){
     if(result.done){
       item.diveComplete=true
       recall(item,'Nova',result.done)
+      if(result.point){
+        // Draw a circle around what the user asked to be shown. It stays
+        // until the next request, Esc or twenty seconds.
+        const {x,y,width,height}=result.point
+        pointed=true
+        wearPointer(false)
+        await drawingSurface().show({kind:'mark',control:'Here',style:'circle'},[x,y,width,height,1,1,1].join(','),signal).catch(()=>{pointed=false})
+        setTimeout(()=>{if(bar===item&&item.planning?.signal===signal&&!item.computer)ink?.clear()},20000).unref?.()
+      }
       return {count:0,message:result.done}
     }
     const {target,step}=result
@@ -542,7 +555,7 @@ async function runComputer(item,task){
   }finally{
     wearPointer(false)
     // A live session keeps its camera connection for the next request.
-    if(active()&&item.diveComplete){item.computer=undefined;item.watching=false;if(!item.live)item.lifetime.abort();ink?.clear()}
+    if(active()&&item.diveComplete){item.computer=undefined;item.watching=false;if(!item.live)item.lifetime.abort();if(!pointed)ink?.clear()}
   }
 }
 
@@ -977,6 +990,10 @@ function configureBar(){
       turn.count--
       if(item.hearing===turn&&!turn.count&&!turn.listening)finishHearing(item)
     }
+  })
+  // How long the signing, the pause and the translation of one request took.
+  handle('nova-timing',(item,value)=>{
+    if(item.dive&&value&&typeof value==='object')nova?.trace('signing',Object.fromEntries(Object.entries(value).filter(([k,v])=>/^[a-z]{1,12}$/.test(k)&&Number.isFinite(v)).slice(0,6)))
   })
   handle('dive-plan',divePlan)
   handle('dive-run',diveRun)

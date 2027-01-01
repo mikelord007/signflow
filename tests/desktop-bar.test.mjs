@@ -13,6 +13,7 @@ const label='Sample - text field'
 function fixture(t,proxy,initial) {
   const screenService=t.mock.method(require('../apps/desktop/nova.cjs'),'available',async()=>false)
   const talk=t.mock.method(require('../apps/desktop/nova.cjs'),'talk',async()=>undefined)
+  t.mock.method(require('../apps/desktop/nova.cjs'),'review',async()=>false)
   mkdirSync('.work',{recursive:true})
   const profile=mkdtempSync(resolve('.work/test-bar-'))
   const windows=[],helpers=[],keys=new Map(),handlers=new Map(),sessions=new Map(),events=[]

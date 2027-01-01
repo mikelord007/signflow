@@ -397,7 +397,7 @@ test('Nova chains each screenshot to the model’s last call, one provider reque
   assert.equal((await (await post(step)).json()).actions[0].type,'click')
   assert.equal(bodies.length,3)
   assert.equal(bodies[2].input[1].encrypted_content,'opaque-2')
-  assert.equal(JSON.parse(bodies[2].input[0].content[0].text).history[0],'Click')
+  assert.equal(JSON.parse(bodies[2].input[0].content[0].text.split('\n\n')[0]).history[0],'Click')
   answered(bodies[2],'private-2','/9j/BBBB')
   assert.equal(used(),3)
   // Another app, another goal, a restarted task or a restarted service start fresh.

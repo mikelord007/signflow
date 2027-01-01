@@ -23,6 +23,7 @@ internal static class NovaComputer {
         public int y {get;set;}
         public int toX {get;set;}
         public int toY {get;set;}
+        public bool ripple {get;set;}
     }
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
@@ -46,46 +47,71 @@ internal static class NovaComputer {
     // scheme comes back when the task ends, when SignFlow exits and at the
     // next start, so a crash cannot leave it behind.
     static void RestorePointer(){SystemParametersInfo(0x57,0,IntPtr.Zero,0);}
-    static IntPtr NovaPointer(){
+    // ring is 0 for the resting pointer. From 0 to 1 it draws one frame of a
+    // ripple spreading out from the tip, shown as the pointer clicks.
+    static IntPtr NovaPointer(double ring=0){
         float k;
         using(var g=Graphics.FromHwnd(IntPtr.Zero))k=Math.Max(1f,g.DpiX/96f);
-        int size=(int)(44*k);
+        int pad=ring>0?34:0;
+        int size=(int)((30+2*pad)*k);
         using(var bitmap=new Bitmap(size,size,PixelFormat.Format32bppArgb))
         using(var g=Graphics.FromImage(bitmap))
         using(var arrow=new System.Drawing.Drawing2D.GraphicsPath()){
             g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             g.ScaleTransform(k,k);
-            // The same mint arrow with an indigo edge as the pointer in the Flowbar.
-            arrow.AddPolygon(new[]{new PointF(4,3),new PointF(4,31),new PointF(11.5f,24.5f),new PointF(17,37),
-                new PointF(23,34.5f),new PointF(17.5f,22),new PointF(27.5f,22)});
-            using(var glow=new Pen(Color.FromArgb(150,255,255,255),6.5f){LineJoin=System.Drawing.Drawing2D.LineJoin.Round})g.DrawPath(glow,arrow);
-            using(var edge=new Pen(Color.FromArgb(0x24,0x24,0x56),3.6f){LineJoin=System.Drawing.Drawing2D.LineJoin.Round})g.DrawPath(edge,arrow);
-            using(var fill=new SolidBrush(Color.FromArgb(0x94,0xf2,0xcb)))g.FillPath(fill,arrow);
-            using(var spark=new SolidBrush(Color.FromArgb(0x94,0xf2,0xcb)))
-            using(var edge=new Pen(Color.FromArgb(0x24,0x24,0x56),1.6f)){
-                g.FillEllipse(spark,31,7,8,8);g.DrawEllipse(edge,31,7,8,8);
-                g.FillEllipse(spark,35,19,5,5);g.DrawEllipse(edge,35,19,5,5);
+            g.TranslateTransform(pad,pad);
+            if(ring>0){
+                float r=(float)(5+26*ring);
+                int fade=(int)(235*(1-ring*ring));
+                using(var halo=new Pen(Color.FromArgb(fade*3/4,255,255,255),5f))g.DrawEllipse(halo,4-r,3-r,2*r,2*r);
+                using(var wave=new Pen(Color.FromArgb(fade,0x5b,0x55,0xe0),2.6f))g.DrawEllipse(wave,4-r,3-r,2*r,2*r);
+                if(ring<.5)using(var core=new SolidBrush(Color.FromArgb((int)(120*(1-2*ring)),0x5b,0x55,0xe0)))g.FillEllipse(core,4-r,3-r,2*r,2*r);
             }
+            // A small rounded pointer in SignFlow's iris with a white edge, which
+            // reads on light and dark backgrounds, and a soft shadow under it.
+            arrow.AddPolygon(new[]{new PointF(4,3),new PointF(4,24.5f),new PointF(10.2f,18.8f),new PointF(19.6f,18.8f)});
+            var round=System.Drawing.Drawing2D.LineJoin.Round;
+            using(var shade=new System.Drawing.Drawing2D.GraphicsPath()){
+                shade.AddPath(arrow,false);
+                using(var move=new System.Drawing.Drawing2D.Matrix()){move.Translate(.8f,1.8f);shade.Transform(move);}
+                using(var soft=new Pen(Color.FromArgb(34,0,0,20),5.4f){LineJoin=round})g.DrawPath(soft,shade);
+                using(var dark=new Pen(Color.FromArgb(52,0,0,20),3f){LineJoin=round})g.DrawPath(dark,shade);
+            }
+            using(var edge=new Pen(Color.White,3.6f){LineJoin=round})g.DrawPath(edge,arrow);
+            using(var fill=new System.Drawing.Drawing2D.LinearGradientBrush(new PointF(4,3),new PointF(16,24),Color.FromArgb(0x5b,0x55,0xe0),Color.FromArgb(0x3a,0x35,0xa8)))
+            using(var body=new Pen(fill,1.2f){LineJoin=round}){g.FillPath(fill,arrow);g.DrawPath(body,arrow);}
             IntPtr icon=bitmap.GetHicon();
             IconInfo info;
             GetIconInfo(icon,out info);
-            info.icon=false;info.x=(int)(4*k);info.y=(int)(3*k);
+            info.icon=false;info.x=(int)((4+pad)*k);info.y=(int)((3+pad)*k);
             IntPtr cursor=CreateIconIndirect(ref info);
             DeleteObject(info.mask);DeleteObject(info.color);DestroyIcon(icon);
             return cursor;
         }
+    }
+    static bool Wear(double ring){
+        IntPtr cursor=NovaPointer(ring);
+        if(cursor==IntPtr.Zero)return false;
+        // Arrow, text, wait, cross, hand, working, help, unavailable and the resize pointers.
+        foreach(uint id in new uint[]{32512,32513,32514,32515,32516,32642,32643,32644,32645,32646,32648,32649,32650,32651})
+            SetSystemCursor(CopyIcon(cursor),id);
+        DestroyIcon(cursor);
+        return true;
+    }
+    // The pointer is a system surface, so the ripple shows over Start and
+    // Search too, where an ordinary overlay window cannot be seen.
+    static void Ripple(){
+        try{
+            foreach(double ring in new[]{.12,.3,.48,.66,.84,1})
+            {Wear(ring);System.Threading.Thread.Sleep(42);}
+        }finally{Wear(0);}
     }
     internal static void WearPointer(uint owner,Func<bool> enablePhysicalCoordinates){
         RestorePointer();
         if(owner==0)return;
         enablePhysicalCoordinates();
         AppDomain.CurrentDomain.ProcessExit+=(a,b)=>RestorePointer();
-        IntPtr cursor=NovaPointer();
-        if(cursor==IntPtr.Zero)return;
-        // Arrow, text, wait, cross, hand, working, help, unavailable and the resize pointers.
-        foreach(uint id in new uint[]{32512,32513,32514,32515,32516,32642,32643,32644,32645,32646,32648,32649,32650,32651})
-            SetSystemCursor(CopyIcon(cursor),id);
-        DestroyIcon(cursor);
+        if(!Wear(0))return;
         Console.Write("on");
         Console.Out.Flush();
         // Ends when SignFlow closes the pipe or is no longer running.
@@ -391,11 +417,19 @@ internal static class NovaComputer {
                 Reply(new{stamp,window,x=point.X,y=point.Y,app=process.ProcessName,navigation,roleName,control=control.Length>100?"":control});
             return;
         }
-        if(r.op!="apply"||stamp!=r.stamp)return;
+        // Why a step was not performed goes to the local activity record only.
+        if(r.op!="apply")return;
+        if(stamp!=r.stamp){Console.Error.Write("target changed");return;}
         var events=Events(r,point);
-        if(events==null||!InputIdle()||GetForegroundWindow()!=hwnd)return;
-        if(r.kind!="type"&&r.kind!="key"&&!Glide(point))return;
-        if(!InputIdle()||GetForegroundWindow()!=hwnd)return;
-        if(SendInput((uint)events.Length,events,Marshal.SizeOf(typeof(Input)))==events.Length)Reply(new{ok=true});
+        if(events==null)return;
+        if(!InputIdle()){Console.Error.Write("a key or mouse button is held");return;}
+        if(GetForegroundWindow()!=hwnd){Console.Error.Write("another window came forward");return;}
+        if(r.kind!="type"&&r.kind!="key"&&!Glide(point)){Console.Error.Write("the mouse was moved");return;}
+        if(!InputIdle()){Console.Error.Write("a key or mouse button is held");return;}
+        if(GetForegroundWindow()!=hwnd){Console.Error.Write("another window came forward");return;}
+        if(SendInput((uint)events.Length,events,Marshal.SizeOf(typeof(Input)))!=events.Length)return;
+        Reply(new{ok=true});
+        Console.Out.Flush();
+        if(r.ripple&&(r.kind=="click"||r.kind=="double_click"||r.kind=="right_click"))Ripple();
     }
 }

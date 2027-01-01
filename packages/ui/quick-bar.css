@@ -245,8 +245,24 @@ button.quickHide svg.lucide{width:13px;height:13px}
 .novaStatus.on{background:#133f38;color:#baffdd;border-color:#94f2cb}
 .novaLive p{margin:0;color:#c8c8cb;font-weight:450}
 .novaLive p b,.novaTurns b{display:block;font-size:10.5px;line-height:14px;font-weight:700;letter-spacing:.02em;color:#9a9ca3}
-.novaCaption{padding:6px 10px;border-radius:10px;border:1px dashed #5c5d66;color:#e9eaee!important}
-.novaTurns{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:190px;overflow:hidden;justify-content:flex-end}
+/* Not final yet: the words can still change until the signer pauses. */
+.novaCaption{
+  padding:6px 10px;border-radius:10px;border:1px dashed #6f7080;font-style:italic;
+  color:#b9bbc6!important;background:linear-gradient(100deg,#ffffff00 30%,#ffffff14 50%,#ffffff00 70%) 0 0/220% 100%;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden
+}
+.novaCaption b{font-style:normal}
+.novaCaption b i{display:inline-block;width:3px;height:3px;margin-left:3px;border-radius:50%;background:currentColor;vertical-align:middle}
+@media(prefers-reduced-motion:no-preference){
+  .novaCaption{animation:novaShimmer 1.6s linear infinite}
+  .novaCaption b i{animation:novaDot 1.1s ease-in-out infinite}
+  .novaCaption b i:nth-child(2){animation-delay:.18s}
+  .novaCaption b i:nth-child(3){animation-delay:.36s}
+}
+@keyframes novaShimmer{from{background-position:120% 0}to{background-position:-100% 0}}
+@keyframes novaDot{0%,100%{opacity:.25}40%{opacity:1}}
+.novaTurns{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.novaTurns li{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
 .novaTurns li{padding:6px 10px;border-radius:10px;background:#1d1e22;color:#e9eaee;user-select:text}
 .novaTurns li[data-who=nova]{background:#37386e;color:#fff}
 .novaTurns li[data-who=nova] b{color:#cbcfff}

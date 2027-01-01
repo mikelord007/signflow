@@ -89,3 +89,21 @@ Run `npm run check` and `npm run test:packaged-camera` for isolated checks. Host
 ## Diagnosing a task
 
 SignFlow keeps a local activity record of each helper call, service call and step in `nova-activity.log` in its data folder (`%APPDATA%\SignFlow`). It holds goals and outcomes, never screenshots or the text Nova typed, stays on the PC and is cut back at about 400 KB. `node scripts/nova-live.cjs "open settings"` runs the same loop from a terminal; add `--act` to send the input. `SIGNFLOW_NOVA_LOG` names a different record file for development.
+
+## Going all the way, and showing where things are
+
+Nova used to stop one page short: asked for the Wi-Fi settings in Control Panel it opened Control Panel or the Network and Internet category and said it was done. Three things now push it to the thing itself, for any app:
+
+- The finishing rules (reach the exact setting, item, file or view; add a `POINT x y w h` line when the user asked to be shown something) travel with every `plan` request rather than sitting in the long system text, where the model often ignored them.
+- After the model says it is done, a `verify` request looks at the final screenshot and compares it with the goal. If it stopped at an app, a home page, a category or a menu, Nova is sent back with what is still missing, at most twice per task. This costs about two seconds per task. A text-only check was tried first and wrongly doubted finished tasks, because steps in Start have no control names.
+- If the model calls a task done right after a step Windows did not perform, it is sent back to do that step (at most twice) instead of ending with "Not finished".
+
+When the user asks to be shown where something is, Nova decides that from the request, not from a keyword: the word "draw" is not needed. The model's `POINT` line, or, when it leaves that out, the box returned by the same `verify` request, gives the item's box. The desktop then traces a circle around it on the transparent full-screen overlay over about a second, so it reads as being drawn. The circle clears on the next request, on Esc, or after 20 seconds. A plain "where is X?" is answered in words by the `talk` step; "show me where X is", or anything about what is on the screen right now, becomes a task.
+
+## The Nova pointer and the click ripple
+
+While Nova works, the Windows pointer is drawn as a small rounded iris arrow with a white edge. Each click plays a short expanding ring at the pointer (six cursor frames, about a quarter of a second), after the click has been sent, so it adds no delay to the step.
+
+## Why a step was refused
+
+The helper now writes the reason a step was not performed to the local activity record: `target changed`, `a key or mouse button is held`, `another window came forward`, or `the mouse was moved`.

@@ -39,10 +39,10 @@ function native(data,signal){
   const began=Date.now()
   return new Promise((resolve,reject)=>{
     const child=execFile(join(__dirname,'SignFlowLocate.exe'),['--nova',String(process.pid)],
-      {signal,shell:false,windowsHide:true,timeout:5500,maxBuffer:1500000},(error,result)=>{
+      {signal,shell:false,windowsHide:true,timeout:5500,maxBuffer:1500000},(error,result,why)=>{
         const what=[data.op,data.kind,data.kind==='type'?'('+String(data.value||'').length+' characters)':data.value,Number.isInteger(data.x)?data.x+','+data.y:''].filter(Boolean).join(' ')
         if(error||!result||signal.aborted){
-          trace('helper',what,'refused',error?.killed?'timeout':error?.code??'',Date.now()-began+'ms')
+          trace('helper',what,'refused',error?.killed?'timeout':error?.code??'',String(why||'').slice(0,60),Date.now()-began+'ms')
           return reject(desktopError(data))
         }
         try{
@@ -212,6 +212,42 @@ async function talk(text,chat,signal,request=fetch,pause){
   if(!['reply','task'].includes(result?.kind)||typeof result.reply!=='string')return
   return {kind:result.kind,reply:result.reply.replace(/\s+/g,' ').trim().slice(0,600)}
 }
+// The model tends to stop one page short (the category, not the setting)
+// and to forget to mark what it was asked to show. A quick text-only check
+// of its report against the goal sends it back to carry on, at most twice.
+async function review(task,result,signal,run=native,request=fetch){
+  // The model gave up and called it done right after a step Windows did
+  // not perform. Send it back to do that step rather than stop there.
+  if(result.refused&&(task.retried||0)<2){
+    task.retried=(task.retried||0)+1
+    task.queue=[]
+    task.history.push('Not done: the last step was NOT performed, so the goal is not reached. Look at the screen and do that step again.')
+    return true
+  }
+  // An answer without the done mark gets the same look: the model also
+  // stops early by describing a half-way screen.
+  if(typeof result.done!=='string'||!result.done)return false
+  // One look at the final screen answers both questions: is the exact
+  // thing really open, and where is the item the user asked to be shown.
+  let verdict,frame
+  try{
+    frame=await run({op:'look'},signal)
+    verdict=await shared({op:'verify',goal:task.goal,history:task.history.slice(-12),answer:result.done.slice(0,1200),image:frame.image},signal,request)
+  }catch{signal.throwIfAborted();return false}
+  trace('finish check',{...verdict})
+  if(verdict?.complete===false&&(task.reviews||0)<2){
+    task.reviews=(task.reviews||0)+1
+    task.queue=[]
+    task.history.push('Not done: finishing — the goal is not reached yet. '+String(verdict.next||'').replace(/\s+/g,' ').slice(0,300)+
+      ' Keep going until the exact thing the user named is itself open.')
+    return true
+  }
+  if(verdict?.show===true&&!result.point&&verdict.found&&verdict.w>=2&&verdict.h>=2&&verdict.x+verdict.w<=frame.w&&verdict.y+verdict.h<=frame.h){
+    const sx=frame.width/frame.w,sy=frame.height/frame.h
+    result.point={x:Math.round(frame.left+verdict.x*sx),y:Math.round(frame.top+verdict.y*sy),width:Math.round(verdict.w*sx),height:Math.round(verdict.h*sy)}
+  }
+  return false
+}
 function nextGoal(task,result){
   if(!task.after.length||!result.completed)return false
   task.previous={goal:task.goal,outcome:result.done.replace(/\s+/g,' ')}
@@ -224,14 +260,26 @@ async function suggest(task,frame,signal,request=fetch){
   const data=await shared({op:'plan',image:frame.image,goal:task.goal,history:task.history.slice(-12),
     prior:task.prior,previous:task.previous},signal,request)
   if(typeof data?.answer==='string'&&data.answer.trim()){
-    const answer=data.answer.trim()
+    let answer=data.answer.trim()
     trace('model answer',answer)
+    // The model can end with the box of the thing it was asked to show, in
+    // screenshot pixels. Turn it into screen pixels for the drawn circle.
+    let point
+    const mark=/\s*\bPOINT[ :]+(\d{1,4})[ ,]+(\d{1,4})[ ,]+(\d{1,4})[ ,]+(\d{1,4})\s*$/.exec(answer)
+    if(mark){
+      answer=answer.slice(0,mark.index).trim()
+      const [x,y,w,h]=mark.slice(1).map(Number)
+      if(w>=2&&h>=2&&x+w<=frame.w&&y+h<=frame.h){
+        const sx=frame.width/frame.w,sy=frame.height/frame.h
+        point={x:Math.round(frame.left+x*sx),y:Math.round(frame.top+y*sy),width:Math.round(w*sx),height:Math.round(h*sy)}
+      }
+    }
     const text=answer.replace(/^\[DONE\]\s*/,'').slice(0,1200)||'Finished.'
     // The model can claim success right after Windows refused its last
     // step (for example typing into a password field). Don't pass that on.
     if(answer.startsWith('[DONE]')&&task.stuck)
-      return {done:'Not finished. Windows refused the last step, so check the screen. Nova reported: '+text,completed:false}
-    return {done:text,completed:answer.startsWith('[DONE]')}
+      return {done:'Not finished. Windows refused the last step, so check the screen. Nova reported: '+text,completed:false,refused:true}
+    return {done:text,completed:answer.startsWith('[DONE]'),...(point?{point}:{})}
   }
   if(!Array.isArray(data?.actions)||!data.actions.length||data.actions.length>8)
     fail('Nova couldn’t verify the next steps.')
@@ -391,7 +439,11 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
       }
       // Picking something in Start or Search launches an app. Looking too
       // soon shows the old desktop and the model opens Start again.
-      else if(step.kind!=='type'&&/^(?:StartMenuExperienceHost|SearchHost|SearchApp)$/i.test(target.app||''))settle=1600
+      // Wait for the launched window instead of a fixed time: see below.
+      else if(step.kind!=='type'&&/^(?:StartMenuExperienceHost|SearchHost|SearchApp)$/i.test(target.app||'')){
+        settle=550
+        task.leaving={window:target.window,until:Date.now()+3200}
+      }
       // Search results arrive a moment after the last letter. A look taken
       // too early shows an empty or half-filled list.
       else if(step.kind==='type'&&/^(?:StartMenuExperienceHost|SearchHost|SearchApp)$/i.test(target.app||''))settle=1100
@@ -412,7 +464,7 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
     active()
     if(!task.queue.length){
       continuingBatch=false
-      if(++task.turns>16)fail('Nova reached the task limit. Check your screen before continuing.')
+      if(++task.turns>24)fail('Nova reached the task limit. Check your screen before continuing.')
       let frame
       try{frame=await run({op:'look'},signal)}
       catch(error){
@@ -425,6 +477,17 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
         frame=await run({op:'look'},signal)
       }
       active()
+      // After picking something in Start, look again until another window
+      // has come to the front. A fast launch is seen at once and a slow one
+      // is not mistaken for nothing having happened.
+      const leaving=task.leaving
+      task.leaving=undefined
+      while(leaving&&frame.window===leaving.window&&Date.now()<leaving.until){
+        await pause(300,undefined,{signal})
+        active()
+        frame=await run({op:'look'},signal).catch(()=>frame)
+        active()
+      }
       const display=[frame.left,frame.top,frame.width,frame.height].join(',')
       if(task.display&&task.display!==display)fail('The active display changed. Start again on that display.')
       task.display=display
@@ -442,7 +505,7 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
       continue
     }
     if(step.kind==='note'){setback(task,step.value);continue}
-    if(task.acted>=32)fail('Nova reached the action limit. Please check your screen.')
+    if(task.acted>=40)fail('Nova reached the action limit. Please check your screen.')
     let target
     try{target=await run({...step,op:'prepare'},signal)}
     catch(error){
@@ -463,4 +526,4 @@ async function advance(task,{signal,run=native,show,model=suggest,pause=delay}){
     return task.pending={label:label(step,target),target,step}
   }
 }
-module.exports={trace,record,talk,available,mapAction,native,createTask,advance,suggest,label,describe,routine,assess,follow,nextGoal}
+module.exports={trace,record,talk,review,available,mapAction,native,createTask,advance,suggest,label,describe,routine,assess,follow,nextGoal}

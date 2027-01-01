@@ -1,5 +1,15 @@
 # Mac handoff • Windows desktop refinements
 
+## Depth, pointing, the click ripple and the live panel caption on Windows (1 Jan 2027)
+
+Service changes in `apps/signing/nova.mjs` apply to both platforms once deployed:
+
+- New op `verify` (final screenshot: `{complete, next, show, found, x, y, w, h}`), and the finishing rules appended to each `plan` input. The Mac loop does not call `verify` yet. On Windows `nova.review()` in `apps/desktop/nova.cjs` calls it after the model says it is done; `main.cjs` continues the task when it returns true.
+- `talk` now treats "show me…", "take me…" and anything about the user's own screen as a task, and never offers to do something instead of doing it.
+- A final answer can end with `POINT x y w h` in screenshot pixels. `suggest()` strips it and returns `point` in screen pixels; `main.cjs` draws a circle with the existing ink overlay (`kind:'mark'`). `highlight`, `circle`, `mark` and `point at` no longer bypass Nova; only `draw` and `search` keep the overlay path.
+
+Windows only: `Nova.cs` draws the new pointer and the click ripple (`ripple:true` on `apply`), and reports refusal reasons on stderr. The live panel keeps the tentative translation at the bottom (dashed, italic, shimmer, "Reading your signs") and shows at most two earlier lines. `bar-nova-timing` records signing, pause and translation times from the renderer. Limits are 24 turns and 40 actions.
+
 ## Live Flow Dive sessions, the Nova pointer and direct replies on Windows
 
 - **Live session.** With follow-ups on, the Windows signed command bar is a persistent panel (`.novaLive` in `quick-bar.tsx`, 308 px wide, never focusable): camera preview, interim caption and a You/Nova transcript. `ready()` returns `live`, `resize` takes a third `live` argument and `DivePlan` gains `ack`. After a reply or a finished task the renderer returns to listening on the same camera connection. `main.cjs` marks the bar `item.live`, lets `divePlan` run again after a task, keeps the camera lease at completion and accepts a confirmation without an expanded window. Mac is unchanged: `live` is never set there, and the one-request bar remains when the setting is off.

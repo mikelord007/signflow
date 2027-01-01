@@ -30,6 +30,7 @@ if(process.argv.includes('--signflow-ink')){
     divePlan: text => invoke('bar-dive-plan',text),
     novaWatch: id=>invoke('bar-nova-watch',id),
     novaFollow: value=>invoke('bar-nova-follow',value),
+    novaTiming: value=>invoke('bar-nova-timing',value),
     diveRun: id => invoke('bar-dive-run',id),
     ready: () => invoke('bar-ready'),
     source:()=>invoke('bar-source'),

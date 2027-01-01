@@ -61,6 +61,7 @@ type QuickBarBridge=TextBridge & {
   divePhase?:(value:string)=>void
   divePlan:(text:string)=>Promise<DivePlan|{message:string}|null>
   novaWatch?:(id:string|null)=>Promise<boolean>
+  novaTiming?:(value:Record<string,number>)=>Promise<void>,
   novaFollow?:(value:string|null)=>Promise<'listening'|'continue'|'append'|'replace'|'stop'|'unclear'|'gone'|'full'>
   diveRun:(id:string)=>Promise<{count:number,error?:string,superseded?:boolean,next?:DivePlan,message?:string}>
   ready:()=>Promise<{handsFree?:boolean,followUps?:boolean,live?:boolean,actionKeys?:Partial<ActionKeys>,scope?:Scope,dive?:DiveMode,typed?:boolean,label:string,autoStart:boolean,dismissSeconds?:number,preview?:'always'|'off',autoFrame?:boolean}>
