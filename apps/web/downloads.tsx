@@ -52,7 +52,7 @@ export function Downloads({dialog}:{dialog:RefObject<HTMLDialogElement>}){
   </dialog>
   <dialog className="downloads macPreview" ref={prompt} aria-labelledby="macTitle" aria-describedby="macNotice">
     <h2 id="macTitle">Before you download for Mac</h2>
-    <p id="macNotice">We’ve tested SignFlow for Mac less extensively than the Windows version. You may encounter bugs.</p>
+    <p id="macNotice">We’ve tested SignFlow for Mac less extensively than the Windows version. You may encounter bugs. For the best experience, install SignFlow on Windows.</p>
     <div className="macActions">
       <button onClick={()=>prompt.current?.close()}>Cancel</button>
       <a href={selected.url} onClick={()=>prompt.current?.close()}><Download aria-hidden="true"/>Download for {selected.name}</a>

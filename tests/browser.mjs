@@ -106,6 +106,7 @@ try{
      const notice=page.getByRole('dialog',{name:'Before you download for Mac'})
      await notice.waitFor()
      assert.match(await notice.innerText(),/less extensively than the Windows version.*bugs/)
+     assert.match(await notice.innerText(),/For the best experience, install SignFlow on Windows\./)
      assert.equal(await notice.getByRole('link',{name:'Download for '+chip}).getAttribute('href'),url)
      assert(await notice.evaluate(el=>el.scrollWidth<=el.clientWidth))
      if(arch==='arm64')await notice.getByText('Cancel').click()
