@@ -1,78 +1,163 @@
-# SignFlow
+<h1 align="center">
+  <img src="docs/images/signflow.svg" alt="SignFlow — Sign in ASL. Write and control your computer." width="100%">
+</h1>
 
-[Download SignFlow for Windows or Mac](https://signflow-ashen.vercel.app/) or [see the installers and checksums on GitHub](https://github.com/mikelord007/signflow/releases/latest). The Mac preview has had less testing than Windows and may contain bugs. First launch opens the illustrated ASL tour. Returning users open directly to the signing status and draft.
 
-**[Flow Dive](docs/flow-dive.md)** on Windows and macOS lets you sign commands to a floating mascot, locate controls and draw on screen. The owner connects OpenAI for basic commands. On Windows, a personal OpenAI API key also enables screen-guided tasks with optional signed interruptions.
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=rTanwYhrasY"><strong>Watch the 2:59 demo</strong></a> ·
+  <a href="https://signflow-ashen.vercel.app/try"><strong>Try it in your browser</strong></a> ·
+  <a href="https://signflow-ashen.vercel.app/">Website</a> ·
+  <a href="https://signflow-ashen.vercel.app/support">Support</a> ·
+  <a href="https://signflow-ashen.vercel.app/privacy">Privacy</a>
+</p>
 
-**Sign in ASL. Write where you work.**
+**SignFlow** turns American Sign Language (ASL) into editable English in supported apps. Sign a reply at your cursor, ask Nova to find a setting, or teach SignFlow a personal sign for a sentence you use every day.
 
-Review an English draft, resolve a reference from context you choose, correct just one sentence and insert the result without sending it. This repository contains the shared React editor, Windows and macOS overlays, a practice website and a Node session service.
+## Download SignFlow
 
-### Quick signing on macOS
+[**Version 0.7.1**](https://github.com/mikelord007/signflow/releases/tag/v0.7.1) · [Latest release](https://github.com/mikelord007/signflow/releases/latest) · [All releases](https://github.com/mikelord007/signflow/releases)
 
-The [private Mac preview](docs/macos.md) uses the same editor, Flowbar and Flow Dive. Choose Apple silicon or Intel, move SignFlow to Applications and use the permission setup in the tour. Double-tap Caps Lock or use Command+Shift+Space. Command+Option+Z recovers a pending draft.
+| Your computer | Download | Verify |
+| :--- | :--- | :--- |
+| **Windows 10 or 11** | [Windows setup (.exe)](https://github.com/mikelord007/signflow/releases/download/v0.7.1/SignFlow-0.7.1-Setup.exe) | [SHA-256](https://github.com/mikelord007/signflow/releases/download/v0.7.1/SignFlow-0.7.1-Setup.exe.sha256) |
+| **Mac with Apple silicon** | [Mac Apple silicon (.zip)](https://github.com/mikelord007/signflow/releases/download/v0.7.1/SignFlow-0.7.1-mac-arm64.zip) | [SHA-256](https://github.com/mikelord007/signflow/releases/download/v0.7.1/SignFlow-0.7.1-mac-arm64.zip.sha256) |
+| **Mac with Intel** | [Mac Intel (.zip)](https://github.com/mikelord007/signflow/releases/download/v0.7.1/SignFlow-0.7.1-mac-x64.zip) | [SHA-256](https://github.com/mikelord007/signflow/releases/download/v0.7.1/SignFlow-0.7.1-mac-x64.zip.sha256) |
 
-### Quick signing on Windows
+> [!NOTE]
+> We’ve tested SignFlow for Mac less extensively than the Windows version. You may encounter bugs. For the best experience, install SignFlow on Windows.
 
-Open SignFlow from Start. Double-tap Caps Lock or press Ctrl+Shift+Space. With live signing enabled, the small bar opens and video-only signing starts immediately. Sign-Speak receives the video and sessions can consume credits. Wait for **Sign now**. With context off, repeat the shortcut or choose ✓ to finish and insert once in a verified field. With context on, check the approved excerpt and the draft before inserting. Cancel with × or Escape. Started without a field? Click a text box after translation and press **Alt+Shift+Z**. See the [0.6.3 guide and private upgrade instructions](docs/quick-signing.md).
+**Want to try it first?** [Open the practice inbox](https://signflow-ashen.vercel.app/try) to edit a sample translation and try a reply. It uses scripted text and needs no camera. For live ASL recognition, install the desktop app. The desktop app uses a shared service with usage limits. You don’t need a personal API key.
 
-[Windows screen context](docs/windows-context.md) · [Real ASL camera test](docs/quick-signing.md#real-asl-camera-test)
+### Install on Windows
 
-### Try a changing invitation
+1. Download **Windows setup** above. The installer automatically selects x64, ARM64 or 32-bit x86.
+2. If SignFlow is already running, quit it from the system tray. Run `SignFlow-0.7.1-Setup.exe` and follow the prompts. This preview is unsigned, so Windows may show a warning.
+3. Open **SignFlow** from Start and choose **Quick tour** to practice in a blank reply.
 
-In scripted practice, choose **Start scripted take** and **New message arrives**. Compare Maya’s two invitations, pick which one to answer and approve the updated draft. The editor also offers a written alternative to phone-only instructions, restart review, unusual-result warnings and passage search. Use the Windows shortcut in supported Chrome and Edge fields. If the cursor moves or the field changes, check the destination and retarget or use Copy. See the [30-second walkthrough](docs/judges.md) and [private build notes](docs/judge-build.md).
+### Install on Mac
 
-### Start with the guided tour
+1. Check **Apple menu → About This Mac**. If **Chip** shows an Apple M-series chip, choose **Apple silicon**. If **Processor** says Intel, choose **Intel**. Both builds require **macOS 13 or later**.
+2. Quit any running copy of SignFlow. Open the ZIP, drag **SignFlow.app** to **Applications**, then open it from there. This preview is ad hoc signed and Apple hasn’t notarized it.
+3. In **System Settings → Privacy & Security**, allow **Camera** for signing, **Accessibility** for inserting text and controlling apps, and **Screen Recording** for screen context and Nova’s screen tasks. Enable only the features you plan to use.
 
-**SignFlow 0.7.0** introduces webcam signing, selected context, spelling suggestions, meaning review and insertion one step at a time. Choose **Quick tour** to start again. The [first-run guide](docs/onboarding.md) includes three starter signs, setup for a private Windows live session and instructions for enabling it in the existing SignFlow app.
+<details>
+<summary><strong>How to verify a download</strong></summary>
 
-### Try it locally
+Download the matching **SHA-256** file from the same row. From your Downloads folder, run the command for your system before installing.
 
-Use Node 22.14 or newer and npm. Run these commands from the project root.
+**Windows PowerShell**
+
+```powershell
+Get-FileHash .\SignFlow-0.7.1-Setup.exe -Algorithm SHA256
+Get-Content .\SignFlow-0.7.1-Setup.exe.sha256
+```
+
+Compare the two hashes, ignoring capitalization. They should match exactly.
+
+**Mac Terminal**
+
+```sh
+# Apple silicon
+shasum -a 256 -c SignFlow-0.7.1-mac-arm64.zip.sha256
+
+# Intel
+shasum -a 256 -c SignFlow-0.7.1-mac-x64.zip.sha256
+```
+
+Run only the line for your chip and look for `OK`. If verification fails, discard the download and get a fresh copy from [GitHub Releases](https://github.com/mikelord007/signflow/releases).
+
+</details>
+
+## Sign your first message
+
+1. Open a blank document in **Notepad** or **TextEdit** and click where you want your text.
+2. Double-tap <kbd>Caps Lock</kbd> to open the **Flowbar**. Allow camera access and wait for **Sign now**.
+3. Sign a short sentence. Double-tap <kbd>Caps Lock</kbd> again or choose **✓** to finish.
+4. With screen context off, SignFlow checks the destination and inserts the translation once. With context on, review the excerpt and draft before inserting. **You decide when to send.**
+
+If the destination changes, check the field before retrying. You can recover a pending draft with the shortcut below or use **Copy**.
+
+| Action | Windows | Mac |
+| :--- | :--- | :--- |
+| Start or finish dictation | Ctrl + Shift + Space | Command + Shift + Space |
+| Open Flow Dive | Ctrl + Alt + Space | Control + Option + Space |
+| Recover a pending draft | Alt + Shift + Z | Command + Option + Z |
+| Cancel | Esc | Esc |
+
+Change shortcuts in **Settings & privacy → Shortcuts**. You can also start the Flowbar from **Dictation**.
+
+## Three things to try
+
+### [Dictation with screen context](docs/windows-context.md)
+
+A colleague offers Tuesday at 10 or Thursday at 3. Sign “the later one works” and approve the invitation text as context. SignFlow can suggest “Thursday at 3 works for me.” Check the source or re-sign a sentence before inserting.
+
+### [Flow Dive with Nova](docs/flow-dive.md)
+
+Sign “Show me Bluetooth in Settings.” Nova can open Settings, find Bluetooth and highlight it on screen. Move the mouse to interrupt a task. Check the highlighted control before acting, especially on the Mac preview.
+
+### [My Signs](docs/my-signs.md)
+
+Choose **Add a sign**, enter a phrase such as “Please send the meeting link and turn on live captions,” then record the same personal sign twice. Choose **Test it now** to check the match before using it in a draft.
+
+## What leaves your device?
+
+- **Live signing** sends webcam video to Sign-Speak’s IRIS 5 for translation. The microphone stays off.
+- **My Signs** enrollment and testing run on your device. During live signing, video still goes to Sign-Speak.
+- **Screen context** sends the draft and excerpts you approve to OpenAI for [contextual rewriting](docs/context.md).
+- **Nova screen tasks** can send images of the active display to OpenAI through Cloudflare. Close private windows before starting.
+
+[Privacy details](https://signflow-ashen.vercel.app/privacy) · [Camera and shortcut help](https://signflow-ashen.vercel.app/support) · [Practice walkthrough](docs/judges.md)
+
+## For developers
+
+The desktop app pairs a React editor with Electron and native helpers for Windows and macOS. [Session setup](apps/api/mint.mjs) issues short-lived credentials, [the WebRTC client](packages/media/live.ts) handles video and translations, and [Nova](apps/desktop/nova.cjs) coordinates screen actions.
+
+<details>
+<summary><strong>Run the practice app locally</strong></summary>
+
+With Node.js 22.14 or newer and npm installed, run these commands from the repository root.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open [the inbox](http://127.0.0.1:4173/try) or [the homepage](http://127.0.0.1:4173/). The default build runs scripted practice without a camera, API account or credits. You can also open `release/SignFlow-0.6.3-Practice.html` directly after building. Rebuild after changes.
+Open [the local homepage](http://127.0.0.1:4173/) or [the local practice inbox](http://127.0.0.1:4173/try). The default build works without credentials. You can also open `release/SignFlow-0.7.1-Practice.html` after building.
 
-Turn on **Use context**, click the highlighted time and choose **Re-sign last sentence** to simulate a correction. Try **Undo**, **Redo** and **Insert into Maya’s reply**. Choose **AI prompt** to compare two pinned products. [Judge guide](docs/judges.md)
+Try **Start scripted take → New message arrives** to compare two invitations. Use **Re-sign last sentence** to simulate a correction. The support form and AI prompt examples use fictional data.
 
-Choose **Try a translation change** to resolve a simulated disagreement or **Add a missing thought** to preview an edit. **Support form** maps a single explanation and an order line into five proposed answers. Pin the line, inspect the source of each answer, then fill or undo. **Spellings & preferences** offers local corrections and optional saved contact instructions.
+</details>
 
-### Publish the website
-
-Vercel builds the repository root with `vercel.json` and serves `dist/web` plus the download and release functions in `api/`. The homepage illustrates the Windows desktop flow. Browser practice at `/try` uses sample translations. Leave `SIGNFLOW_ORIGIN` unset for the landing page. Connected signing requires the separate service described below. [Publishing a GitHub release](docs/installer-releases.md) builds the tagged Windows and Mac installers, attaches each package and checksum, then updates the public downloads automatically. Leave `SIGNFLOW_WINDOWS_DOWNLOAD` unset to follow releases. The hero links directly to the [SignFlow demo](https://youtu.be/rTanwYhrasY).
-
-### Run checks and package
-
-On x64 Windows, double-click [Build SignFlow.cmd](Build%20SignFlow.cmd) to build the latest Windows branch in a separate checkout. See [first-run setup and output folders](docs/windows-local-build.md).
+<details>
+<summary><strong>Test and package the desktop apps</strong></summary>
 
 ```sh
+npm ci
+npx playwright install chromium
 npm run check
 npm run test:packaged-camera
-npm run package:win
 ```
 
-- The first command runs TypeScript, offline tests, a build, browser automation and a simulated camera session. Install Chromium with `npx playwright install chromium` or set `CHROME_PATH` to a recent Chrome executable. The Windows default is Chrome in Program Files. Tests use disposable profiles. The second command exercises the connected web bundle with a local WebRTC receiver, a canvas camera and scripted recognition.
-- The single Windows 10/11 installer selects x64, ARM64 or 32-bit x86 automatically. Building the installer needs PowerShell 7 on x64 Windows with .NET Framework 4.x, the Windows SDK .NET Framework tools (Tlbimp.exe), Electron 32.3.3 and NSIS 3.11 or newer. Packaging downloads matching Electron and Node runtimes and verifies pinned checksums. Set `MAKENSIS` to the compiler path if necessary. It verifies the native helper and checks the installer payload against staging. Run `./scripts/desktop.ps1 -Smoke -SkipInstaller` for the isolated renderer and first-paint checks on a disposable Windows runner. The cached Electron version is for a local preview. Update it and retest before distribution.
-- Release files and SHA-256 digests are in `release/`. The generated packages, browser profiles, credentials, SQLite ledger and node_modules stay outside source control. [Verification and release gates](docs/release.md)
+The checks cover TypeScript, offline tests, builds and browser flows. The camera test uses a local WebRTC receiver and simulated input. Set `CHROME_PATH` to use an existing Chrome installation.
 
-### Install the Windows preview
+- **Windows** — Run `npm run package:win` on x64 Windows with PowerShell 7, .NET Framework 4.x, the Windows SDK .NET Framework tools and NSIS 3.11 or newer. Set `MAKENSIS` if necessary. The [standalone builder](docs/windows-local-build.md) uses a separate checkout of the Windows workspace branch.
+- **macOS** — Run `bash scripts/build-mac.sh` on the target architecture with the Swift toolchain installed. See the [Mac development guide](docs/macos.md) for permissions, native helpers and tests.
+- **Outputs** — Look in `release/` for installers and checksums. Keep local profiles, test evidence, credentials and usage ledgers out of source control.
 
-**Download for Windows** follows the latest verified Windows release. The standalone practice file always runs offline.
+</details>
 
-**Windows** — Quit from the tray before upgrading. The unsigned per-user installer updates the app and its signing service together. Open SignFlow from Start. A connected installer signs automatically without a login or API key. The [Cloudflare owner setup](docs/shared-signing.md) supplies the shared signing address at build time. A test installer with no address opens practice mode on fresh profiles. Older live setups keep their existing configuration and usage ledger. [Installation guide](docs/onboarding.md#private-windows-live-preview) Right-click the bar to open the editor. Remap the shortcut or disable shortcut camera use in **Settings & privacy**. Check the original field before using Copy if insertion cannot be confirmed.
+<details>
+<summary><strong>Configure live signing and publish a release</strong></summary>
 
-### Enable connected camera builds
+For connected desktop builds, follow the [shared signing setup](docs/shared-signing.md). Only the public service address belongs in the app. Keep provider keys on the server.
 
-1. Review the [privacy and release checks](docs/release.md). Confirm authorization for video processing and a hard provider-side spending limit. Use a dedicated key. Never put a key or access code in a client bundle.
-2. Copy `.env.example` to `.env` on the server. Configure the exact HTTPS origin without a trailing slash. Set comma-separated allowed client origins, including `app://signflow` only when required. Use separate private random access codes of at least 16 characters. Set reservation allowances, persistent SQLite storage and the provider cap confirmation only after verifying the cap.
-3. Build clients with only the public `SIGNFLOW_ORIGIN` setting. Run `npm start` on the server behind an HTTPS reverse proxy on the same host. Keep logs free of access codes, bodies, session material and sensitive query strings. Serve the website and API together. Verify access and retention terms before a real test.
-4. After camera consent, the server reserves capacity and requests a one-use Sign-Speak session. Video goes directly to Sign-Speak. The client sends no microphone track. The sign-only data channel starts after admission. Stop ends video capture while awaiting the final translation. A completed or canceled session releases its slot. Failed reservations still count toward the configured take allowance.
-5. To enable **View in ASL**, set separate positive request allowances in `SIGNFLOW_AVATARS` and `SIGNFLOW_JUDGE_AVATARS`. Both default to zero. The server accepts only a confirmed short selection and returns MP4 bytes. [Phone setup](docs/phone.md) uses the existing recognition allowance.
+For a self-hosted web build, copy `.env.example` to `.env` on the server. Configure the HTTPS origin, allowed client origins, separate random access codes, persistent SQLite storage and usage limits. Verify the provider spending cap and video permissions before enabling live sessions. Build clients with the public `SIGNFLOW_ORIGIN` and serve the Node service with `npm start` behind HTTPS. See [phone pairing](docs/phone.md) and [release checks](docs/release.md).
 
-### Scope
+Vercel builds the website from the repository root and serves `dist/web`. Leave `SIGNFLOW_ORIGIN` unset for the public landing page and `SIGNFLOW_WINDOWS_DOWNLOAD` unset to follow releases. The [release workflow](docs/installer-releases.md) builds and verifies the tagged installers and checksums. Update the versioned links and filenames in this README when publishing a new version.
 
-The browser demo writes only into its fictional inbox and form. Live web signing requires a configured service. Windows insertion uses Win32 and UI Automation. If a selection, field or conversation cannot be verified, supply the text manually and use Copy. See the [retirement inventory](docs/windows-migration.md), [release checks](docs/release.md) and [contest materials](docs/submission.md).
+</details>
+
+---
+
+**Sign-Speak IRIS 5 Hackathon** · [Windows build from the submission period](https://github.com/mikelord007/signflow/releases/tag/v0.7.0-windows-c506189) · [Matching source](https://github.com/mikelord007/signflow/tree/c506189)

@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 310" width="1120" height="310" role="img" aria-labelledby="title description">
+  <title id="title">SignFlow</title>
+  <desc id="description">A signer uses SignFlow at a laptop with Nova hovering nearby. A draft reads “Thursday works for me.”</desc>
+  <!-- Static artwork from apps/web/portrait.tsx and packages/ui/brand.tsx -->
+  <defs>
+    <linearGradient id="paper" x2="1" y2=".45">
+      <stop stop-color="#f7f7ff"/>
+      <stop offset="1" stop-color="#ededff"/>
+    </linearGradient>
+  </defs>
+  <rect width="1120" height="310" rx="30" fill="url(#paper)"/>
+  <g font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif">
+    <g color="#4e46bf" transform="translate(55 59)">
+      <svg width="80" height="80" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <path d="M4 21C9 21 10 6 18 6H27M4 31C18 31 15 16 25 16H36M13 36C27 36 25 25 36 25" stroke="currentColor" stroke-width="5.7" stroke-linecap="round"/>
+        <circle cx="35" cy="6" r="3.6" fill="#ec713e"/>
+      </svg>
+    </g>
+    <text x="149" y="128" fill="#4e46bf" font-size="84" font-weight="700" letter-spacing="-4">SignFlow</text>
+    <text x="60" y="197" font-size="36" font-weight="700" letter-spacing="-.9" fill="#1d1c44">Sign in ASL.</text>
+    <text x="60" y="242" font-size="36" font-weight="700" letter-spacing="-.9" fill="#1d1c44">Write and control your computer<tspan fill="#e57442">.</tspan></text>
+    <svg x="657" y="1" width="424" height="322" viewBox="0 0 660 502" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="#dfdffc" d="M89 404C-17 283 75 102 210 55C361 1 530 101 595 218C644 309 612 373 557 404Z"/>
+      <g stroke="#fff" stroke-width="2" opacity=".8">
+        <path transform="translate(0 0)" d="M30 206Q97 135 180 208T369 257C500 214 520 128 646 196"/>
+        <path transform="translate(0 11)" d="M30 206Q97 135 180 208T369 257C500 214 520 128 646 196"/>
+        <path transform="translate(0 22)" d="M30 206Q97 135 180 208T369 257C500 214 520 128 646 196"/>
+      </g>
+      <ellipse cx="337" cy="405" rx="307" ry="15" fill="#ceceef"/>
+      <path d="M43 399H623" stroke="#7974c1" stroke-width="3"/>
+      <g transform="translate(-106 12) scale(2.08)">
+        <circle cx="179" cy="99" r="85" fill="#aaaafa"/>
+        <path fill="#171736" d="M114 148Q101 125 118 97C124 85 112 65 132 54C123 29 158 11 179 27C206 22 217 42 213 62C232 82 216 100 227 113Q244 139 225 153Z"/>
+        <path fill="#ff995f" d="M159 92H192L196 124L219 130L169 168L145 121L158 116Z"/>
+        <path fill="#b94d35" d="M159 94L192 93L194 117Q168 115 159 94"/>
+        <path fill="#ffb789" d="M143 78Q146 55 170 45Q186 63 206 62L205 86C205 123 154 110 151 89C137 91 134 72 143 78"/>
+        <g stroke="#242143" stroke-width="2.7" stroke-linecap="round">
+          <path d="M161 76q3 -4 7 -1m20 0q4 -4 7 1M175 94q8 6 14 -2"/>
+          <path d="M181 76l3 9h-4" stroke="#b5563c" stroke-width="2"/>
+        </g>
+        <circle cx="146" cy="90" r="4" fill="#fff"/>
+        <path fill="#91f0cc" d="M85 186Q99 139 121 131L155 115Q181 149 198 118L232 127L254 186Z"/>
+        <path fill="#42b69a" d="M117 186L129 154L138 186M221 149L243 166L248 186H218Z"/>
+        <path d="M158 124Q178 149 198 126" stroke="#218773" stroke-width="2.6" stroke-linecap="round"/>
+        <g class="waveArm">
+          <g class="waveHand">
+            <path fill="#ffb789" d="M239 122L231 106Q221 103 215 91L206 76C202 69 209 66 214 71L224 81L215 54C213 47 221 45 224 51L234 72L230 43C229 36 238 34 240 42L245 69L245 46C245 38 254 39 254 46L255 72L261 58C264 51 271 55 269 61L262 91Q260 99 253 104L259 116Z"/>
+            <path d="M223 81Q239 78 239 93" stroke="#cb6247" stroke-width="2" stroke-linecap="round"/>
+          </g>
+          <path fill="#91f0cc" d="M217 155L230 112L259 105L276 158Q281 177 263 186H227Z"/>
+          <path d="M217 155L230 112L259 105" stroke="#218773" stroke-width="2.6" stroke-linecap="round"/>
+        </g>
+        <path class="waveLines" d="M267 34q12 2 15 13m-10 -25q18 3 23 21" stroke="#ffad86" stroke-width="4" stroke-linecap="round"/>
+      </g>
+      <g transform="translate(77 394)">
+        <path d="M-1-42C-2-111-55-112-58-112C-56-91-47-60-1-42" fill="#3db39a"/>
+        <path d="M0-46C-22-83-5-131 16-146Q40-97 0-46" fill="#25937e"/>
+        <path d="M3-46Q14-93 53-94Q49-55 3-46" fill="#57cbb0"/>
+        <path d="M1-35L10-121M1-41Q-10-71-42-96M1-39Q17-71 37-80" stroke="#196756" stroke-width="3"/>
+        <path d="M-31-48H31L25-8Q24 5 14 5H-14Q-24 5-25-8Z" fill="#ffac7e"/>
+        <path d="M-31-48H31L29-37H-30Z" fill="#eb8255"/>
+        <rect x="-36" y="-56" width="72" height="12" rx="5" fill="#ffb68c"/>
+      </g>
+      <path d="M290 390L321 252Q323 241 335 241H585Q602 241 598 258L569 390Z" fill="#8886d8"/>
+      <path d="M298 390L329 254Q331 244 343 244H588Q602 244 599 258L570 390Z" fill="#34336d"/>
+      <path d="M214 386H570V390Q570 401 556 401H231Q214 401 214 386" fill="#242456"/>
+      <path d="M220 386H305V390H220Z" fill="#7674bf"/>
+      <g transform="translate(431 295) skewX(-11)" color="white">
+        <svg width="48" height="48" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+          <path d="M4 21C9 21 10 6 18 6H27M4 31C18 31 15 16 25 16H36M13 36C27 36 25 25 36 25" stroke="currentColor" stroke-width="5.7" stroke-linecap="round"/>
+          <circle cx="35" cy="6" r="3.6" fill="#ec713e"/>
+        </svg>
+      </g>
+      <path d="M590 99C634 91 650 37 627 36C598 35 620 99 665 61" stroke="#8481d0" stroke-dasharray="5 8" stroke-width="2.5"/>
+      <g class="flyingNova">
+        <g transform="translate(510 46) rotate(13 44 44) scale(1.9)">
+          <svg class="pip" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="48" height="48" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <g stroke="#fff" stroke-width="8">
+              <path d="M43 33C28 7 5 2 5 21S9 47 18 54C-1 80 29 90 39 81Q48 94 57 81C67 90 97 80 78 54C87 47 91 40 91 21S68 7 53 33Z" fill="#242456"/>
+              <path d="M44 32Q44 19 36 11M52 32Q52 19 60 11"/>
+              <circle cx="36" cy="11" r="6"/>
+              <circle cx="60" cy="11" r="6"/>
+            </g>
+            <g class="pipWings" stroke="#242456" stroke-width="4">
+              <g>
+                <path d="M43 49C15 40 1 69 17 80C33 91 44 76 43 49Z" fill="#94f2cb"/>
+                <path d="M45 50C42 30 4 -4 5 21Q4 57 30 58Z" fill="#c9ceff"/>
+                <path d="M14 24Q25 30 29 42Q16 42 14 24Z" fill="white" stroke="none"/>
+                <ellipse cx="22" cy="67" rx="4" ry="6" transform="rotate(38 22 67)" fill="#fff" stroke="none"/>
+              </g>
+              <g transform="translate(96) scale(-1 1)">
+                <path d="M43 49C15 40 1 69 17 80C33 91 44 76 43 49Z" fill="#94f2cb"/>
+                <path d="M45 50C42 30 4 -4 5 21Q4 57 30 58Z" fill="#c9ceff"/>
+                <path d="M14 24Q25 30 29 42Q16 42 14 24Z" fill="white" stroke="none"/>
+                <ellipse cx="22" cy="67" rx="4" ry="6" transform="rotate(38 22 67)" fill="#fff" stroke="none"/>
+              </g>
+            </g>
+            <ellipse cx="48" cy="70" rx="12" ry="17" fill="#ffad86" stroke="#242456" stroke-width="4"/>
+            <path d="M40 75Q48 79 56 75" stroke="#242456" stroke-width="4"/>
+            <g class="mascotFace">
+              <path d="M44 33Q44 19 36 11M52 33Q52 19 60 11" stroke="#242456" stroke-width="4"/>
+              <circle cx="36" cy="11" r="5.5" fill="#ffad86" stroke="#242456" stroke-width="3"/>
+              <circle cx="60" cy="11" r="5.5" fill="#ffad86" stroke="#242456" stroke-width="3"/>
+              <path d="M48 26C33 26 22 37 22 49C22 64 34 68 48 68S74 64 74 49C74 37 63 26 48 26Z" fill="#fff9ec" stroke="#242456" stroke-width="4"/>
+              <ellipse cx="31" cy="55" rx="5" ry="3.5" fill="#ffad86"/>
+              <ellipse cx="65" cy="55" rx="5" ry="3.5" fill="#ffad86"/>
+              <g>
+                <ellipse cx="36" cy="46" rx="5" ry="6.6" fill="#242456"/>
+                <circle cx="35" cy="44" r="1.9" fill="white"/>
+              </g>
+              <g>
+                <ellipse cx="60" cy="46" rx="5" ry="6.6" fill="#242456"/>
+                <circle cx="59" cy="44" r="1.9" fill="white"/>
+              </g>
+              <path d="M43 54Q48 61 53 54" stroke-width="3.5" stroke="#242456"/>
+            </g>
+          </svg>
+        </g>
+      </g>
+      <path fill="#ff9161" d="M100 78Q102 102 124 103Q102 106 100 128Q96 106 76 103Q96 100 100 78"/>
+      <path fill="#7773cb" d="M567 174Q570 191 585 193Q570 195 567 212Q565 195 550 193Q565 191 567 174"/>
+      <path fill="#aaa7eb" d="M54 147Q56 160 67 161Q56 163 54 175Q52 163 41 161Q52 160 54 147"/>
+      <circle cx="612" cy="215" r="6" fill="#ffac7e"/>
+    </svg>
+    <g transform="translate(720 250)">
+      <rect y="4" width="290" height="46" rx="15" fill="#44418a" opacity=".1"/>
+      <rect width="290" height="46" rx="15" fill="white"/>
+      <path d="M20 32V16Q20 13 23 13H37Q40 13 40 16V25Q40 28 37 28H24L20 32ZM25 18H33M25 23H35" stroke="#4e46bf" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="52" y="30" font-size="19" font-weight="600" letter-spacing="-.25" fill="#1d1c44">Thursday works for me.</text>
+    </g>
+  </g>
+</svg>
